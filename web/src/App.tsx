@@ -9,6 +9,7 @@ import { Stage } from './Stage';
 import { TruthDialog } from './TruthDialog';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, type BlockType, EXAMPLES, isEmpty } from './project';
+import { NEURAL } from './neurons';
 import { REFLEXES } from './reflexes';
 import { CHOICES, type Choice, PALETTE } from './wiring';
 
@@ -31,6 +32,7 @@ const PART_ICONS: Record<Choice, React.ReactNode> = {
   button: <><path d="M2 18h9M27 18h9M9 11h20M19 11V4" /><circle cx="12" cy="18" r="1.6" /><circle cx="26" cy="18" r="1.6" /></>,
   input: <><rect x="5" y="6" width="16" height="16" rx="3" /><path d="M21 14h14M11 11l2-1v8" /></>,
   gate: <path d="M2 9h9M2 19h9M11 4h8a10 10 0 010 20h-8zM29 14h7" />,
+  opamp: <path d="M9 3l20 11L9 25zM3 9h6M3 19h6M29 14h6M12 9h4M12 19h4M14 17v4" />,
   decoder: <path d="M11 3h16v22H11zM5 7h6M5 12h6M5 17h6M5 22h6M27 6h6M27 11h6M27 17h6M27 22h6" />,
   driver: <path d="M11 4h16v20H11zM5 9h6M5 19h6M27 9h6M27 19h6M19 0v4M15 11h8l-2-2M23 17h-8l2 2" />,
   timer: <path d="M10 3h18v22H10zM4 8h6M4 14h6M4 20h6M28 8h6M28 14h6M28 20h6" />,
@@ -90,13 +92,14 @@ export function App({ editor }: { editor: Editor }) {
         <span className="space" />
         <select
           aria-label="New project or example" value=""
-          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else if (e.target.value === 'circuit') editor.clearCircuit(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value]); }}
+          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else if (e.target.value === 'circuit') editor.clearCircuit(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value] ?? NEURAL[e.target.value]); }}
         >
           <option value="" disabled>New</option>
           <option value="new">Empty project</option>
           <option value="circuit">Empty circuit</option>
           <optgroup label="Block diagrams">{Object.keys(EXAMPLES).map((name) => <option key={name}>{name}</option>)}</optgroup>
           <optgroup label="Primal Layers reflexes">{Object.keys(REFLEXES).map((name) => <option key={name}>{name}</option>)}</optgroup>
+          <optgroup label="Neural circuits">{Object.keys(NEURAL).map((name) => <option key={name}>{name}</option>)}</optgroup>
         </select>
         <button onClick={() => file.current!.click()}>Open</button>
         <input

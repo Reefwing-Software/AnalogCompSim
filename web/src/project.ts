@@ -1,6 +1,6 @@
 // The project: what the user draws, and what is saved in a file.
 
-import { type Part, type Schematic, netsOf } from './schematic';
+import { type Part, STEPS, type Schematic, netsOf } from './schematic';
 
 export type BlockType = 'integrator' | 'summer' | 'inverter' | 'coefficient' | 'source';
 type Placed = { id: string; name: string; x: number; y: number; flip: boolean };
@@ -137,6 +137,8 @@ export function parseProject(text: string): Project {
   if (data.schematic !== undefined) {
     if (!isObject(data.schematic) || blocks.length) return bad('it mixes blocks with a schematic');
     schematic = { parts: list(data.schematic.parts, 'the parts list').map((q) => readPart(q, bad)) };
+    const { step } = data.schematic;
+    if (step !== undefined) schematic.step = STEPS.includes(step as number) ? step as number : bad('its time step is not one of the choices');
     if (new Set(schematic.parts.map((q) => q.id)).size < schematic.parts.length) bad('two parts share an id');
   }
   const probeNames = schematic ? new Set(netsOf(schematic).names) : byId;
@@ -174,6 +176,7 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
     }
     case 'timer': return { ...placed, type: q.type, pitch: one('pitch', 16, 32), resetPin: flag('resetPin'), groundPin: flag('groundPin') };
     case 'decoder': return { ...placed, type: q.type, high: above('high') };
+    case 'opamp': { const high = above('high'); return high <= 15 ? { ...placed, type: q.type, high, mirror: flag('mirror') } : bad(`${id} has no valid high`); }
     case 'driver': {
       const high = above('high'), limit = above('limit');
       if (high < 3 || limit > 3.5) throw new Error(`${q.id}: a motor driver needs logic of 3 V or more and a limit of 3.5 A or less.`);

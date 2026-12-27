@@ -7,15 +7,15 @@ import { looksLikeFalstad, openFalstad } from './falstad';
 import { saveFile } from './figure';
 import { diagramBox } from './geometry';
 import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
-import { SLOW } from './reflexes';
+import { VIEWS } from './examples';
 import { Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Part, carryNets, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
-export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1];
+export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1, 2];
 /** Seconds of circuit time per second of viewing. */
-export const SPEEDS = [0.5e-3, 2e-3, 5e-3, 20e-3, 100e-3];
+export const SPEEDS = [0.5e-3, 2e-3, 5e-3, 20e-3, 100e-3, 500e-3];
 const HISTORY = 100, KEY = 'analogcompsim.project';
 
 export type State = {
@@ -157,7 +157,7 @@ export class Editor {
   get selectedPart(): Part | undefined { const s = this.state.selection; return s && 'block' in s ? this.part(s.block) : undefined; }
   #withPart(id: string, values: object): Project {
     const { project } = this.state;
-    return { ...project, schematic: { parts: project.schematic!.parts.map((p) => (p.id === id ? { ...p, ...values } as Part : p)) } };
+    return { ...project, schematic: { ...project.schematic, parts: project.schematic!.parts.map((p) => (p.id === id ? { ...p, ...values } as Part : p)) } };
   }
   editPart(id: string, values: object) { this.setParts(this.#withPart(id, values).schematic!.parts, {}, `${id}.${Object.keys(values)}`); }
   /** Changes the parts of a circuit. The scope stays on the same nets, whose names can change with the wiring. */
@@ -168,7 +168,7 @@ export class Editor {
     const held = this.#pressed?.id; // an edit lets go of a button
     this.#pressed = null;
     if (held) parts = parts.map((p) => (p.id === held && p.type === 'switch' ? { ...p, closed: false } : p));
-    this.change({ ...project, schematic: { parts }, probes: [...new Set(kept)] }, extra, key);
+    this.change({ ...project, schematic: { ...project.schematic, parts }, probes: [...new Set(kept)] }, extra, key);
   }
   addPart(choice: Choice) {
     const parts = this.state.project.schematic?.parts;
@@ -184,7 +184,7 @@ export class Editor {
     if (p && next !== p) this.setParts(reshape(this.state.project.schematic!.parts, p.id, next!));
   }
   turn() { this.#alter(turned); }
-  flip() { this.#alter((p) => (p.type === 'transistor' || p.type === 'mosfet' ? { ...p, mirror: !p.mirror } : p)); }
+  flip() { this.#alter((p) => (p.type === 'transistor' || p.type === 'mosfet' || p.type === 'opamp' ? { ...p, mirror: !p.mirror } : p)); }
   swap() { this.#alter(swapped); }
   /** Works a logic input or a switch. That is using the circuit, not changing its design, so it adds no undo step. */
   operate(id: string) {
@@ -215,14 +215,17 @@ export class Editor {
   }
 
   // ---- whole projects
+  /** Whether the project that is open chose its own speed and window. */
+  #ownView = false;
   load(project: Project) {
     this.hold(false);
     this.#pressed = null;
     // Reflex pulses last milliseconds, so circuits run faster than block diagrams.
-    const usual = project.schematic ? 20e-3 : 2e-3, long = this.state.window === 1;
-    const speed = !long && !project.schematic === !this.state.project.schematic ? this.state.speed : usual;
-    // The reflex of a shield lasts half a second, and one second is too long a view for the others.
-    const view = SLOW.has(project) ? { speed: 100e-3, window: 1 } : { speed, window: long ? 0.04 : this.state.window };
+    const usual = project.schematic ? 20e-3 : 2e-3, own = VIEWS.get(project), left = this.#ownView;
+    const speed = !left && !project.schematic === !this.state.project.schematic ? this.state.speed : usual;
+    // The view that a slow circuit starts with is too long for the others.
+    const view = own ?? { speed, window: left ? 0.04 : this.state.window };
+    this.#ownView = !!own;
     this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, fit: this.state.fit + 1 });
     this.restart();
   }

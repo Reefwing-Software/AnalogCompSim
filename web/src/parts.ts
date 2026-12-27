@@ -42,6 +42,8 @@ export const LOGIC_CHIPS: Record<Logic, Part> = {
 };
 /** Pins 4 and 5 are enables that are active low, and pin 6 is the one that is active high. */
 export const DECODER_CHIP = chosen({ lcsc: 'C5602', mpn: '74HC138D,653', maker: 'Nexperia', value: '74HC138', footprint: 'SOIC-16_L9.9-W3.9-P1.27-LS6.0-BL', footprintId: '5cafa9ae5a9e4b2ab529c9f08b47eb94' });
+/** Two op amps on one supply of 1.8 V to 6 V, whose inputs and outputs reach both ends of it. */
+export const RAIL_OP_AMP = chosen({ lcsc: 'C7377', mpn: 'MCP6002T-I/SN', maker: 'Microchip', value: 'MCP6002', footprint: 'SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL', footprintId: '806a55eb4d3c40ab838f70f86785d85e' });
 /** A bridge for one motor, up to 37 V and 3.5 A peak. The DRV8874 has the same pins and less than a third of the resistance, but was not in stock at LCSC. */
 export const DRIVER_CHIP = chosen({ lcsc: 'C575551', mpn: 'DRV8876PWPR', maker: 'Texas Instruments', value: 'DRV8876', footprint: 'HTSSOP-16_L5.0-W4.4-P0.65-LS6.4-BL-EP', footprintId: '2b0fe88bf9e34ad094f44688a2941809' });
 /** For the supply of motors, 35 V. Pin 1 is positive. */

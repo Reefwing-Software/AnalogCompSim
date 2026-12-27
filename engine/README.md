@@ -30,6 +30,7 @@ The default op amp uses generic round values and is not a model of any particula
 - **Matrix:** sparse LU. The pivot order is chosen once and reused while the circuit's structure stays the same.
 - **Square waves:** steps are split at each edge, so edges are not rounded to the time grid.
 - **555 timers:** a step in which a timer switches is halved until the moment is known to 1/256 of a step.
+- **Op amps that switch:** a step in which an op amp suddenly leaves its present slope is halved, down to a quarter of its unity-gain time constant. In a long step, a comparator with positive feedback has more than one solution, and the iteration could switch it before its input reached the threshold.
 
 If a step does not converge, it is halved, up to 14 times, before an error is reported. The step size is otherwise fixed and there is no automatic error control. Effects shorter than a step, such as an op amp settling after an edge, are damped rather than drawn accurately.
 

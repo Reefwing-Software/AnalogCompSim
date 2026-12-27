@@ -29,24 +29,34 @@ export type Part = Common & (
   | { type: 'decoder'; high: number }
   /** A DRV8876: `from` is the enable, and the rest is at fixed distances. `limit` is the motor current that it holds, and `high` the level of its inputs. */
   | { type: 'driver'; limit: number; high: number }
+  /** Half of an MCP6002: `from` is midway between the inputs and `to` is the output. It runs from ground and `high`. The inverting input is on the left of the line from start to end, or on the right with `mirror`. */
+  | { type: 'opamp'; high: number; mirror: boolean }
   | { type: 'motor'; henries: number; ohms: number; torque: number; emf: number; inertia: number; friction: number }
 );
 export type PartType = Part['type'];
 export type PartOf<T extends PartType> = Extract<Part, { type: T }>;
-export type Schematic = { parts: Part[] };
+/** Seconds between the points that the engine solves. Circuits that work in milliseconds can take a longer step than the usual one. */
+export const STEPS = [5e-6, 10e-6, 25e-6];
+export type Schematic = { parts: Part[]; step?: number };
 
 export const PART_NAMES: Record<PartType, string> = {
   wire: 'Wire', ground: 'Ground', output: 'Output', diode: 'Diode', label: 'Label', rail: 'Supply', input: 'Logic input', resistor: 'Resistor',
-  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor', decoder: 'Decoder', driver: 'Motor driver', text: 'Text',
+  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor', decoder: 'Decoder', driver: 'Motor driver', opamp: 'Op amp', text: 'Text',
 };
 
 /** What the id of a part starts with. */
 export const PREFIX: Record<PartType, string> = {
   wire: 'W', ground: 'GND', output: 'OUT', diode: 'D', label: 'N', rail: 'V', input: 'IN', resistor: 'R', capacitor: 'C',
-  switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M', decoder: 'U', driver: 'U', text: 'T',
+  switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M', decoder: 'U', driver: 'U', opamp: 'U', text: 'T',
 };
 /** Models of the MOSFETs that the board uses, from the typical values in the data sheets of the AO3400A and AO3401A. */
 export const MOSFETS = { n: { threshold: 1.05, k: 95, ohms: 0.016 }, p: { threshold: 0.9, k: 36, ohms: 0.039 } } as const;
+
+/**
+ * MCP6002 from the Microchip data sheet (DS21733): typical gain, bandwidth and slew rate. The output reaches 25 mV from each
+ * supply, and its resistance is what the short-circuit current of 23 mA at 5.5 V gives.
+ */
+export const opAmpModel = (high: number) => ({ gain: 4e5, bandwidth: 1e6, slew: 0.6e6, maxOut: high - 0.05, minOut: 0.05, offset: 0, outputOhms: 240 });
 
 // ---- where the ends of a part are
 
@@ -69,12 +79,13 @@ export const DECODER = { width: 96, height: 112 } as const;
 export const DRIVER = { width: 112, height: 64, above: 32 } as const;
 /** Resistance of each transistor of the DRV8876: typical value from the data sheet. */
 export const DRIVER_OHMS = 0.35;
-/** The ends of a part. A motor driver lists enable, direction, motor supply and outputs 1 and 2. A decoder lists A0, A1, A2, E and then outputs 0 to 7. A gate lists its inputs then its output, a transistor its collector, base and emitter, a MOSFET its drain, gate and source, and a timer pins 1 to 8. */
+/** The ends of a part. An op amp lists its non-inverting input, its inverting input and its output. A motor driver lists enable, direction, motor supply and outputs 1 and 2. A decoder lists A0, A1, A2, E and then outputs 0 to 7. A gate lists its inputs then its output, a transistor its collector, base and emitter, a MOSFET its drain, gate and source, and a timer pins 1 to 8. */
 export function ends(p: Part): At[] {
   switch (p.type) {
     case 'ground': case 'label': case 'rail': case 'input': case 'output': return [p.from];
     case 'text': return [];
     case 'gate': return [...(p.inputs === 1 ? [p.from] : inputOffsets(p).map((across) => offset(p, 0, across))), p.to];
+    case 'opamp': { const side = p.mirror ? -16 : 16; return [offset(p, 0, -side), offset(p, 0, side), p.to]; }
     case 'transistor': case 'mosfet': {
       const reversed = p.type === 'mosfet' ? p.pChannel : p.pnp;
       const length = lengthOf(p), [dx, dy] = [p.to[0] - p.from[0], p.to[1] - p.from[1]];
@@ -196,6 +207,10 @@ export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Cir
         elements.push({ id, type: 'gate', kind: p.kind, invert: p.invert, out: n.at(-1)!, inputs: n.slice(0, -1), high: p.high });
         terminals.push({ point: p.to, element: id, k: 0 });
         break;
+      case 'opamp':
+        elements.push({ id, type: 'opamp', plus: n[0], minus: n[1], out: n[2], model: opAmpModel(p.high) });
+        terminals.push({ point: p.to, element: id, k: 2 });
+        break;
       case 'decoder': {
         // Three inverters, and a NAND for each output.
         const inside = (k: number) => `${id} not A${k}`;
@@ -231,7 +246,10 @@ export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Cir
       default: break; // wires, labels, grounds and outputs only join nets
     }
   }
-  return { circuit: { elements, step: elements.length > LARGE ? LONG_STEP : STEP }, terminals };
+  // The input of an op amp takes no current, so one that nothing drives has no voltage of its own. It reads 0 V.
+  const driven = new Set(s.parts.flatMap((p) => (['wire', 'label', 'output'].includes(p.type) ? [] : ends(p).filter((_, i) => p.type !== 'opamp' || i === 2).map((e) => nets.at(e)))));
+  for (const n of new Set(s.parts.flatMap((p) => (p.type === 'opamp' ? ends(p).slice(0, 2).map((e) => nets.at(e)!) : [])))) if (n !== 'gnd' && !driven.has(n)) elements.push({ id: `open ${n}`, type: 'resistor', nodes: [n, 'gnd'], ohms: 1e6 });
+  return { circuit: { elements, step: s.step ?? (elements.length > LARGE ? LONG_STEP : STEP) }, terminals };
 }
 
 /** The part of the circuit that decides whether it can run at all. */
@@ -330,7 +348,7 @@ export function partAt({ parts }: Schematic, p: Point): Part | undefined {
     if (q.type === 'driver') { const [x, y] = q.from; return p.x > x + 8 && p.x < x + DRIVER.width - 8 && p.y > y - 16 && p.y < y + DRIVER.height + 16 ? 0 : Infinity; }
     if (q.type === 'timer') { const [x, y] = q.from, w = 4 * q.pitch; return p.x > x + 8 && p.x < x + w - 8 && p.y > y - 8 && p.y < y + w + 8 ? 0 : Infinity; }
     if (q.type === 'pot') { const [a, b] = ends(q); return toSegment(p, a, b) - 6; }
-    const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'motor' || q.type === 'transistor' || q.type === 'mosfet' ? 10 : 6;
+    const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'opamp' || q.type === 'motor' || q.type === 'transistor' || q.type === 'mosfet' ? 10 : 6;
     return toSegment(p, q.from, q.to) - slack;
   };
   const nearest = (list: Part[]) => list.map((q) => [q, reach(q)] as const).filter(([, d]) => d < 5).sort((a, b) => a[1] - b[1])[0]?.[0];
@@ -339,7 +357,7 @@ export function partAt({ parts }: Schematic, p: Point): Part | undefined {
 
 /** Where a part is probed: its output if it has one, or else its first end that is not grounded. */
 export function probeNet(p: Part, nets: Nets): string | undefined {
-  const points = ends(p), first = p.type === 'gate' ? points.at(-1)! : p.type === 'timer' ? points[2] : p.type === 'decoder' ? points[4] : p.type === 'driver' ? points[3] : undefined;
+  const points = ends(p), first = p.type === 'gate' || p.type === 'opamp' ? points.at(-1)! : p.type === 'timer' ? points[2] : p.type === 'decoder' ? points[4] : p.type === 'driver' ? points[3] : undefined;
   return (first ? [first] : points).map((e) => nets.at(e)).find((n) => n && n !== 'gnd');
 }
 
@@ -355,6 +373,7 @@ export function titleOf(p: Part, nets: Nets): string {
 export const pinName = (p: Part, i: number): string => (p.type === 'timer' ? ['ground', 'trigger', 'output', 'reset', 'control', 'threshold', 'discharge', 'supply'][i]
   : p.type === 'decoder' ? ['input A0', 'input A1', 'input A2', 'enable'][i] ?? `output ${i - 4}`
   : p.type === 'driver' ? ['enable', 'direction', 'motor supply', 'output 1', 'output 2'][i]
+  : p.type === 'opamp' ? ['input +', 'input −', 'output'][i]
   : p.type === 'transistor' ? ['collector', 'base', 'emitter'][i] : p.type === 'mosfet' ? ['drain', 'gate', 'source'][i]
     : p.type === 'gate' ? (i === p.inputs ? 'output' : `input ${i + 1}`) : p.type === 'pot' && i === 2 ? 'wiper' : `end ${i + 1}`);
 /** Name of a net for the scope. */
@@ -363,7 +382,7 @@ export function netTitle(s: Schematic, net: string): string {
   const nets = netsOf(s), at = (type: PartType) => s.parts.find((p) => p.type === type && nets.at(p.from) === net);
   if (at('output')) return 'Output';
   if (at('rail')) return 'Supply';
-  const order: PartType[] = ['timer', 'transistor', 'mosfet', 'gate', 'decoder', 'driver', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
+  const order: PartType[] = ['timer', 'opamp', 'transistor', 'mosfet', 'gate', 'decoder', 'driver', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
   const touching = [...s.parts].sort((a, b) => rank(a) - rank(b)).flatMap((p) => (p.type === 'wire' ? [] : ends(p).map((e, i) => [p, e, i] as const))).find(([, e]) => nets.at(e) === net);
   if (!touching) return net;
   const [p, , i] = touching;

@@ -193,6 +193,19 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: 
       break;
     }
     case 'gate': drawGate(g, p, t, colours, along, length); break;
+    case 'opamp': {
+      const a = (length - 44) / 2, h = 26, side = p.mirror ? -1 : 1;
+      along(() => {
+        stroke(colours[0], [0, side * 16], [a, side * 16]); stroke(colours[1], [0, -side * 16], [a, -side * 16]); stroke(colours[2], [a + 44, 0], [length, 0]);
+        g.fillStyle = t.fill; g.strokeStyle = t.ink;
+        g.beginPath(); g.moveTo(a, -h); g.lineTo(a + 44, 0); g.lineTo(a, h); g.closePath(); g.fill(); g.stroke();
+        g.lineWidth = 1.4;
+        for (const v of [-side, side]) line(g, [[a + 5, v * 14], [a + 12, v * 14]]);
+        line(g, [[a + 8.5, side * 14 - 3.5], [a + 8.5, side * 14 + 3.5]]);
+        g.lineWidth = STROKE;
+      });
+      break;
+    }
     case 'decoder': {
       const right = x + DECODER.width, names = ['A0', 'A1', 'A2', 'E'];
       // The outputs are active low, so each has a bubble.
@@ -275,6 +288,7 @@ export function reading(p: Part, run: SchematicRunner): string {
     case 'transistor': return `${volts(v[0] - v[2])} from collector to emitter, ${engineering(run.current(p.id), 'A')} into the collector, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'mosfet': return `${volts(v[0] - v[2])} from drain to source, ${engineering(run.current(p.id), 'A')} into the drain, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'gate': return `Output ${volts(v.at(-1)!)}.`;
+    case 'opamp': return `Output ${volts(v[2])}, with ${volts(v[0] - v[1])} between its inputs.`;
     case 'decoder': { const low = v.slice(4).findIndex((u) => u < p.high / 2); return low < 0 ? 'Every output is high.' : `Output ${low} is low.`; }
     case 'driver': return v[0] < p.high / 2 ? 'Braking.' : `${v[1] > p.high / 2 ? 'Forward' : 'Reverse'}, ${volts(v[3] - v[4])} across the motor.`;
     case 'timer': return `Output ${volts(v[2])}.`;

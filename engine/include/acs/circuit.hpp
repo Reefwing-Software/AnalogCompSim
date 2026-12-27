@@ -175,6 +175,7 @@ private:
     static Channel channel(const MosfetModel& m, double gate, double drain);
     bool timerWants(const Part& p) const;
     bool timersChange() const;
+    bool opAmpsJump(double h) const;
     void switchTimers();
     double source(const Waveform& w) const;
     double nextEdge(double from, double to) const;

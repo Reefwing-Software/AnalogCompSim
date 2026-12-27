@@ -129,6 +129,32 @@ test('a rectifier agrees with ngspice', async (t) => {
   assert.ok(await compare(t, circuit, { stop: 25e-3, probes: ['out', 'follow', 'low'] }) < 2e-3);
 });
 
+test('a comparator with positive feedback switches only when its input reaches the threshold', () => {
+  // The threshold of the second is 9 mV above the peak of its input.
+  const schmitt = (id, input, down) => [
+    { id: `${id}1`, type: 'resistor', nodes: ['supply', `${id}t`], ohms: 100e3 },
+    { id: `${id}2`, type: 'resistor', nodes: [`${id}t`, 'gnd'], ohms: down },
+    { id: `${id}3`, type: 'resistor', nodes: [`${id}o`, `${id}t`], ohms: 100e3 },
+    { id: `${id}U`, type: 'opamp', plus: `${id}t`, minus: input, out: `${id}o`, model: { maxOut: 5, minOut: 0, slew: 6e5, bandwidth: 1e6, gain: 4e5, outputOhms: 240 } },
+  ];
+  for (const step of [25e-6, 10e-6, 5e-6, 1e-6]) {
+    const sim = engine.simulate({
+      step,
+      elements: [
+        { id: 'V1', type: 'voltage', nodes: ['supply', 'gnd'], wave: { kind: 'dc', offset: 5 } },
+        { id: 'V2', type: 'voltage', nodes: ['in', 'gnd'], wave: { kind: 'sine', offset: 1.49, amplitude: 0.52, hertz: 50 } },
+        ...schmitt('a', 'in', 33e3), ...schmitt('b', 'in', 33.9e3),
+      ],
+    });
+    const rows = sim.run({ samples: Math.round(0.4 / 50e-6), stride: Math.round(50e-6 / step), probes: ['ao', 'bo'] });
+    let falls = 0;
+    // The first cycle of the sine brings both outputs high.
+    for (let i = 3 * 400; i < rows.length; i += 3) { falls += rows[i - 2] >= 2.5 && rows[i + 1] < 2.5 ? 1 : 0; assert.ok(rows[i + 2] > 4.9, `at ${rows[i]} s with a step of ${step} s`); }
+    assert.equal(falls, 19, `with a step of ${step} s`);
+    sim.dispose();
+  }
+});
+
 test('a switch changed during a run takes effect', () => {
   const sim = engine.simulate({
     elements: [

@@ -7,7 +7,7 @@ import { type Nets, type Part, type Terminal, carryNets, ends, hasSource, netsOf
 /** Seconds of circuit time between recorded points. */
 export const SAMPLE = 50e-6;
 /** Longest stretch of circuit time kept for the scope. */
-export const LONGEST_WINDOW = 1;
+export const LONGEST_WINDOW = 2;
 const STRIDE = Math.round(SAMPLE / STEP);
 const LEVELS = ['ideal', 'component'] as const;
 
@@ -166,7 +166,7 @@ export type Readings = Pick<SchematicRunner, 'project' | 'voltage' | 'current' |
 export function previewOf(run: SchematicRunner, parts: Part[]): Readings {
   const nets = netsOf({ parts }), { back } = carryNets(run.project.schematic!.parts, parts);
   return {
-    project: { ...run.project, schematic: { parts } }, voltage: (at) => run.level(back.get(nets.at(at) ?? '') ?? 'gnd'),
+    project: { ...run.project, schematic: { ...run.project.schematic, parts } }, voltage: (at) => run.level(back.get(nets.at(at) ?? '') ?? 'gnd'),
     current: (id) => run.current(id), speed: (id) => run.speed(id), wires: () => run.wires(),
   };
 }

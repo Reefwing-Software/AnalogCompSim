@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardProblem } from './circuitBoard';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, EXAMPLES, isEmpty } from './project';
+import { NEURAL } from './neurons';
 import { REFLEXES } from './reflexes';
 import { PART_NAMES, type Part, endUsed, ends, netsOf, pinName, titleOf } from './schematic';
 import { noTable } from './truth';
@@ -50,7 +51,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
       ['Save project', 'File', () => void editor.save()],
       ['New empty project', 'File', () => editor.clear()],
       ['New empty circuit', 'File', () => editor.clearCircuit()],
-      ...Object.entries({ ...EXAMPLES, ...REFLEXES }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
+      ...Object.entries({ ...EXAMPLES, ...REFLEXES, ...NEURAL }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
     ];
   }, [editor, onBoard, onFigure, onTruth, s]);
   const words = query.toLowerCase().split(/\s+/);

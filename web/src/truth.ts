@@ -13,7 +13,7 @@ const drivers = ({ parts }: Schematic) => parts.filter((p): p is Driver => p.typ
 /** Why a circuit has no truth table, or null if it has one. */
 export function noTable(s: Schematic): string | null {
   if (!s.parts.some((p) => p.type === 'gate' || p.type === 'decoder')) return 'It has no logic gates.';
-  const other = s.parts.find((p) => ['capacitor', 'timer', 'motor', 'driver'].includes(p.type) || (p.type === 'switch' && p.momentary) || (p.type === 'rail' && p.shape === 'sine'));
+  const other = s.parts.find((p) => ['capacitor', 'timer', 'motor', 'driver', 'opamp'].includes(p.type) || (p.type === 'switch' && p.momentary) || (p.type === 'rail' && p.shape === 'sine'));
   if (other) return `Its outputs depend on time, because of ${other.id}.`;
   const count = drivers(s).length;
   return !count ? 'It has no inputs to change.' : count > MAX_INPUTS ? `It has ${count} inputs. A table can have up to ${MAX_INPUTS}.` : null;

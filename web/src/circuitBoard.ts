@@ -3,7 +3,7 @@
 import { GND, type Placed, hasBoard, numbered } from './board';
 import { engineering } from './circuit';
 import {
-  BUTTON, CAPACITORS, DECODER_CHIP, DECOUPLING, DIODE, DRIVER_CHIP, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, MOSFET_AMPS, NMOS, NPN, PMOS, PNP, POWER_DIODE, RESERVOIR, TERMINAL, TIMER, TIMING,
+  BUTTON, CAPACITORS, DECODER_CHIP, DECOUPLING, DIODE, DRIVER_CHIP, RAIL_OP_AMP, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, MOSFET_AMPS, NMOS, NPN, PMOS, PNP, POWER_DIODE, RESERVOIR, TERMINAL, TIMER, TIMING,
   TRIMMERS, BULK, nearestIn, nearestOhms, resistor,
 } from './parts';
 import type { Project } from './project';
@@ -26,7 +26,8 @@ export type CircuitBoard = {
   drawn: Map<string, Placed | Unit | LogicUnit>;
   /** Gates that make up one that no single chip provides. */
   extraGates: (LogicUnit & { of: string })[];
-  chips: { chip: Placed; decoupling: Placed | null; grounded: string[]; open: string[] }[];
+  /** `power` is the pins of the supply and ground. Inputs that nothing uses are grounded, or raised to the supply. */
+  chips: { chip: Placed; decoupling: Placed | null; power: [string, string]; grounded: string[]; raised: string[]; open: string[] }[];
   supply: { header: Placed; bulk: Placed } | null;
   /** A terminal and a reservoir for each supply that only feeds motors. */
   motorSupplies: { header: Placed; bulk: Placed }[];
@@ -50,6 +51,8 @@ const CHIP_PINS: Record<Logic, string[][]> = (() => {
 })();
 /** Pins of A0 to A2, E and outputs 0 to 7, in the order of the ends of a decoder. */
 export const DECODER_PINS = ['1', '2', '3', '6', '15', '14', '13', '12', '11', '10', '9', '7'];
+/** Pins of the non-inverting input, inverting input and output. */
+const AMP_PINS = [['3', '2', '1'], ['5', '6', '7']];
 const DIP_PINS = [['1', '8'], ['2', '7'], ['3', '6'], ['4', '5']];
 const VOLTS = [3, 6] as const;
 /** From the least that the DRV8876 runs on to 80% of what the reservoir is rated for. */
@@ -58,7 +61,7 @@ const PULL_DOWN = 100e3;
 const MAX_SIGNALS = 9;
 
 /** Whether an end of a part only listens to its net, as the inputs of logic do. */
-const listens = (part: Part, end: number) => (part.type === 'gate' && end < part.inputs) || (part.type === 'decoder' && end < 4) || (part.type === 'driver' && end < 2);
+const listens = (part: Part, end: number) => (part.type === 'gate' && end < part.inputs) || (part.type === 'decoder' && end < 4) || ((part.type === 'driver' || part.type === 'opamp') && end < 2);
 const constantRails = ({ parts }: Schematic) => parts.filter((p): p is PartOf<'rail'> => p.type === 'rail' && p.shape === 'constant' && p.volts !== 0);
 /** Nets with a constant supply that feeds nothing but motor drivers, and the voltage of each. */
 function motorSupplies(s: Schematic, nets = netsOf(s)): Map<string, number> {
@@ -71,7 +74,7 @@ function motorSupplies(s: Schematic, nets = netsOf(s)): Map<string, number> {
 }
 /** Every supply voltage that the parts of a circuit expect, other than those of motors. */
 function supplies(s: Schematic): number[] {
-  const gates = s.parts.filter((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'driver').map((p) => p.high);
+  const gates = s.parts.filter((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'driver' || p.type === 'opamp').map((p) => p.high);
   const nets = netsOf(s), motors = motorSupplies(s, nets);
   return [...new Set([...constantRails(s).filter((p) => !motors.has(nets.at(p.from)!)).map((p) => p.volts), ...gates].map((v) => Number(v.toPrecision(6))))];
 }
@@ -141,12 +144,12 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
 
   // ---- parts that stand where they are drawn
   const drawn: CircuitBoard['drawn'] = new Map(), extraGates: CircuitBoard['extraGates'] = [], added: Placed[] = [];
-  const free = new Map<Logic | 'switch', { chip: Placed; pins: string[][] }>(), groups: { chip: Placed; logic: Logic | 'switch' }[] = [];
-  const unit = (logic: Logic | 'switch', on: string[]): Unit => {
+  const free = new Map<Logic | 'switch' | 'opamp', { chip: Placed; pins: string[][] }>(), groups: { chip: Placed; logic: Logic | 'switch' | 'opamp' }[] = [];
+  const unit = (logic: Logic | 'switch' | 'opamp', on: string[]): Unit => {
     let group = free.get(logic);
     if (!group?.pins.length) {
-      const chip = logic === 'switch' ? place('SW', DIP_SWITCH, {}) : place('U', LOGIC_CHIPS[logic], { 14: supplyNet!, 7: GND });
-      group = { chip, pins: [...(logic === 'switch' ? DIP_PINS : CHIP_PINS[logic])] };
+      const chip = logic === 'switch' ? place('SW', DIP_SWITCH, {}) : logic === 'opamp' ? place('U', RAIL_OP_AMP, { 8: supplyNet!, 4: GND }) : place('U', LOGIC_CHIPS[logic], { 14: supplyNet!, 7: GND });
+      group = { chip, pins: [...(logic === 'switch' ? DIP_PINS : logic === 'opamp' ? AMP_PINS : CHIP_PINS[logic])] };
       free.set(logic, group);
       groups.push({ chip, logic });
     }
@@ -157,8 +160,8 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
   const gate = (logic: Logic, on: string[]): LogicUnit => ({ ...unit(logic, on), logic });
   const drivers: { part: PartOf<'driver'>; placed: Placed }[] = [], terminals: string[] = [];
   const timers: Placed[] = [], decoders: Placed[] = [];
-  /** Nets whose voltage sets when a timer switches. */
-  const timing = new Set(all.flatMap((q) => (q.type === 'timer' ? [nets.at(ends(q)[5])!] : [])));
+  /** Nets whose voltage sets when a timer or an op amp switches. */
+  const timing = new Set(all.flatMap((q) => (q.type === 'timer' ? [nets.at(ends(q)[5])!] : q.type === 'opamp' ? ends(q).slice(0, 2).map((e) => nets.at(e)!) : [])));
   const nameOf = (q: Part) => (titleOf(q, nets) === q.id ? '' : ` (${titleOf(q, nets)})`);
   const replaced = (what: string, wanted: number, got: number, unitName: string) => {
     if (Math.abs(Math.log(got / wanted)) > 0.05) notes.push(`${what} is ${engineering(got, unitName)} on the board. The circuit uses ${engineering(wanted, unitName)}, which is not in the parts list.`);
@@ -258,6 +261,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
         // Pins 1 and 2 are joined inside the button, and so are 3 and 4.
         drawn.set(q.id, q.offBoard ? place('J', HEADER_2, { 1: n[0], 2: n[1] }) : q.momentary ? place('SW', BUTTON, { 1: n[0], 2: n[0], 3: n[1], 4: n[1] }) : unit('switch', n));
         break;
+      case 'opamp': drawn.set(q.id, unit('opamp', n)); break;
       case 'gate': {
         const inputs = n.slice(0, -1), out = n.at(-1)!, plain = q.kind, inverted: Logic | null = q.kind === 'and' ? 'nand' : q.kind === 'or' ? 'nor' : null;
         if (plain === 'and' && q.invert && (inputs.length === 3 || inputs.length === 4)) { drawn.set(q.id, gate(inputs.length === 3 ? 'nand3' : 'nand4', [...inputs, out])); break; }
@@ -290,10 +294,12 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
   // ---- parts that the drawing does not show
   const chips: CircuitBoard['chips'] = groups.map(({ chip, logic }) => {
     const spare = free.get(logic)!.chip === chip ? free.get(logic)!.pins : [], gates = logic !== 'switch';
-    const low = spare.flatMap((pins) => (gates ? pins.slice(0, -1) : pins)), open = gates ? spare.map((pins) => pins.at(-1)!) : [];
+    // An op amp that nothing uses compares ground with the supply, so its output stays low.
+    const amp = logic === 'opamp', low = spare.flatMap((pins) => (amp ? pins.slice(0, 1) : gates ? pins.slice(0, -1) : pins)), raised = amp ? spare.map((pins) => pins[1]) : [], open = gates ? spare.map((pins) => pins.at(-1)!) : [];
     for (const pin of low) chip.pins[pin] = GND;
+    for (const pin of raised) chip.pins[pin] = supplyNet!;
     for (const pin of open) chip.pins[pin] = `${OPEN}${chip.ref}.${pin}`;
-    return { chip, decoupling: gates ? place('C', DECOUPLING, { 1: supplyNet!, 2: GND }) : null, grounded: low, open };
+    return { chip, decoupling: gates ? place('C', DECOUPLING, { 1: supplyNet!, 2: GND }) : null, power: amp ? ['8', '4'] : ['14', '7'], grounded: low, raised, open };
   });
   for (const timer of timers) added.push(place('C', DECOUPLING, { 1: timer.pins[8], 2: GND }));
   for (const decoder of decoders) added.push(place('C', DECOUPLING, { 1: decoder.pins[16], 2: GND }));

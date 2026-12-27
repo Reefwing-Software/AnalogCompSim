@@ -76,6 +76,7 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
         </>
       );
     }
+    case 'opamp': return <><NumberField label="Supply (V)" value={p.high} limits={[1.8, 6]} step={0.5} onChange={(high) => edit({ high })} /><p>Half of an MCP6002, which runs from ground and this supply. Its output reaches both.</p></>;
     case 'decoder': return <><NumberField label="Supply (V)" value={p.high} limits={[1, 15]} step={0.5} onChange={(high) => edit({ high })} /><p>While E is high, the output whose number is A2 A1 A0 in binary is low. All the others are high.</p></>;
     case 'driver': return (
       <>
@@ -158,7 +159,7 @@ export function SchematicInspector({ editor, onTruth, onBoard }: { editor: Edito
           <button className="main" onClick={() => editor.set({ selection: null })}>Whole circuit</button>
           {(p.type === 'transistor' || p.type === 'mosfet') && <button title="Its wires stay joined" onClick={() => editor.swap()}>{p.type === 'mosfet' ? 'Use a bipolar' : 'Use a MOSFET'}</button>}
           {canTurn(p) && <button title="Turn a quarter turn (R)" onClick={() => editor.turn()}>Turn</button>}
-          {(p.type === 'transistor' || p.type === 'mosfet') && <button title={`Exchange the places of the ${p.type === 'mosfet' ? 'drain and source' : 'collector and emitter'}`} onClick={() => editor.flip()}>Flip</button>}
+          {(p.type === 'transistor' || p.type === 'mosfet' || p.type === 'opamp') && <button title={`Exchange the places of the ${p.type === 'opamp' ? 'inputs' : p.type === 'mosfet' ? 'drain and source' : 'collector and emitter'}`} onClick={() => editor.flip()}>Flip</button>}
           <button title="Delete this part (Delete)" onClick={() => editor.remove()}>Delete</button>
           {net && <button aria-pressed={probed} title={netTitle(schematic, net)} onClick={() => editor.toggleProbe(net)}>{probed ? 'Shown in scope' : 'Show in scope'}</button>}
         </div>

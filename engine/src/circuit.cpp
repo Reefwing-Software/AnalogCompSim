@@ -20,6 +20,8 @@ constexpr double kDividerOhms = 5e3;      // each of the three resistors in a 55
 constexpr double kDischargeOhms = 10.0;
 constexpr double kTimerReset = 0.7;       // volts
 constexpr double kEventStep = 1.0 / 256;  // fraction of a step to which a timer's switching is located
+constexpr double kOpAmpJump = 0.25;       // volts an op amp may move beyond its present slope before a step is halved
+constexpr double kOpAmpStep = 0.25;       // smallest step for that, as a fraction of the time constant of its unity gain
 constexpr double kJunctionAmps = 1e3;     // no iteration looks at a junction carrying more than this
 constexpr int kMaxIterations = 80;
 constexpr int kMaxHalvings = 14;
@@ -516,6 +518,18 @@ void Circuit::finishStage() {
     }
 }
 
+// Whether an op amp left its present slope during a step. An op amp with positive feedback has several solutions in a
+// step that is long beside its bandwidth, and the iteration can land on one that it could not have reached. A short step
+// has a single solution.
+bool Circuit::opAmpsJump(double h) const {
+    for (const Part& p : parts_) {
+        if (p.kind != Kind::OpAmp || h * 2.0 * kPi * p.op.bandwidth <= kOpAmpStep) continue;
+        const size_t s = static_cast<size_t>(p.state);
+        if (std::fabs(yStage_[s] - y_[s] - h * dy_[s]) > kOpAmpJump) return true;
+    }
+    return false;
+}
+
 // Advances from t0 by h, halving the step if the equations do not converge.
 bool Circuit::advance(double t0, double h, int depth) {
     const std::vector<double> x0 = x_;
@@ -544,8 +558,8 @@ bool Circuit::advance(double t0, double h, int depth) {
             if (ok) finishStage();
         }
     }
-    if (ok && timersChange() && h > kEventStep * step_) {
-        // A timer switches somewhere in this step. Halve towards the moment it does.
+    if (ok && ((timersChange() && h > kEventStep * step_) || opAmpsJump(h))) {
+        // A timer or an op amp switches somewhere in this step. Halve towards the moment it does.
         x_ = x0;
         restart_ = restarted;
         return advance(t0, 0.5 * h, depth) && advance(t0 + 0.5 * h, 0.5 * h, depth);
