@@ -1,7 +1,8 @@
 // Turns a project into the circuit the engine solves, and lists the parts it needs.
 import { expand } from '../../engine/js/blocks.mjs';
 import type { BlockElement, Circuit, Level, PrimitiveElement } from '../../engine/js/engine.mjs';
-import { AD633, FEEDBACK, MULTIPLIER_ERROR, MULTIPLIER_OFFSET, RESET_OHMS, SUPPLY, SWITCH_OHMS, TL072, TYPICAL_OFFSET, nearestOhms } from './parts';
+import { ROOM, USUAL, withNoise } from './conditions';
+import { AD633, DRIFT, FEEDBACK, MULTIPLIER_ERROR, MULTIPLIER_OFFSET, NOISE_DENSITY, RESET_OHMS, SUPPLY, SWITCH_OHMS, TL072, TYPICAL_OFFSET, nearestOhms } from './parts';
 import type { Block, Integrator, Project } from './project';
 
 export const STEP = 5e-6;
@@ -63,15 +64,18 @@ export function toCircuit(p: Project, level: Level, held = false): Circuit<Primi
     if (starts.some((b) => b.initial > 0)) elements.push({ id: MINUS, type: 'voltage', nodes: [MINUS, 'gnd'], wave: { kind: 'dc', offset: -SUPPLY } });
   }
   const circuit = { ...expand({ elements, opamp: TL072, multiplier: AD633, nearestOhms }, level), step: STEP };
-  if (level === 'ideal' || !p.partSet) return circuit;
+  if (level === 'ideal' || !(p.partSet || p.conditions)) return circuit;
+  const conditions = p.conditions ?? USUAL, warmer = conditions.celsius - ROOM;
   const multipliers = new Set(p.blocks.filter((b) => b.type === 'multiplier').map((b) => `${b.id}.U1`));
   const vary = (e: PrimitiveElement): PrimitiveElement => {
-    const s = spread(`${e.id}/${p.partSet}`);
     if (/\.S\d$/.test(e.id)) return e; // a switch
-    if (e.type === 'resistor') return { ...e, ohms: e.ohms * (1 + RESISTOR_TOLERANCE * s) };
-    if (e.type === 'capacitor') return { ...e, farads: e.farads * (1 + CAPACITOR_TOLERANCE * s) };
-    if (e.type === 'product') return { ...e, gain: e.gain * (1 + MULTIPLIER_ERROR * s) };
-    if (e.type === 'opamp') return { ...e, model: { ...e.model, offset: (multipliers.has(e.id) ? MULTIPLIER_OFFSET : TYPICAL_OFFSET) * s } };
+    // How far this part is from its nominal value, and which way it drifts. Both halves of a potentiometer drift together.
+    const s = p.partSet ? spread(`${e.id}/${p.partSet}`) : 0, d = warmer * spread(`${e.id.replace(/R(top|bottom)$/, 'P1')}/${p.partSet}/drift`);
+    if (e.type === 'resistor') return { ...e, ohms: e.ohms * (1 + RESISTOR_TOLERANCE * s) * (1 + DRIFT.resistor * d) };
+    // Every polyester capacitor rises with temperature.
+    if (e.type === 'capacitor') return { ...e, farads: e.farads * (1 + CAPACITOR_TOLERANCE * s) * (1 + (e.farads === 1e-6 ? DRIFT.polyester * warmer : DRIFT.c0g * d)) };
+    if (e.type === 'product') return { ...e, gain: e.gain * (1 + MULTIPLIER_ERROR * s) * (1 + DRIFT.multiplier * d) };
+    if (e.type === 'opamp') return { ...e, model: { ...e.model, offset: multipliers.has(e.id) ? MULTIPLIER_OFFSET * s : TYPICAL_OFFSET * s + DRIFT.offset * d } };
     return e;
   };
   const varied = new Map(circuit.elements.map((e) => [e.id, vary(e)])), ohms = (id: string) => { const e = varied.get(id); return e?.type === 'resistor' ? e.ohms : 0; };
@@ -80,7 +84,8 @@ export function toCircuit(p: Project, level: Level, held = false): Circuit<Primi
     const c = varied.get(`${b.id}.C1`);
     if (b.type === 'integrator' && c?.type === 'capacitor' && startOhms(b)) c.initial = (Math.sign(b.initial) * SUPPLY * ohms(`${b.id}.R3`)) / ohms(`${b.id}.R2`);
   }
-  return { ...circuit, elements: [...varied.values()] };
+  const noisy = withNoise([...varied.values()], conditions, (e) => (multipliers.has(e.id) ? NOISE_DENSITY.AD633 : NOISE_DENSITY.TL072));
+  return { ...circuit, elements: noisy, seed: p.partSet + 1 };
 }
 
 // ---- parts

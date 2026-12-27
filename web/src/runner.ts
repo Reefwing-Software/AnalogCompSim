@@ -1,6 +1,8 @@
 // Runs a project on the live engine twice, as ideal equations and as components, and records the results.
 import type { Engine, Level, Simulation } from '../../engine/js/engine.mjs';
 import { STEP, nodeOf, toCircuit } from './circuit';
+import { USUAL, withNoise } from './conditions';
+import { NOISE_DENSITY } from './parts';
 import type { Project } from './project';
 import { type Nets, type Part, type Terminal, carryNets, ends, hasSource, netsOf, potOhms, schematicCircuit, wireCurrents } from './schematic';
 
@@ -71,7 +73,7 @@ export class Runner implements Run {
   update(project: Project) {
     const before = this.#project;
     this.#project = project;
-    if (before.blocks === project.blocks && before.wires === project.wires && before.partSet === project.partSet) return;
+    if (before.blocks === project.blocks && before.wires === project.wires && before.partSet === project.partSet && before.conditions === project.conditions) return;
     const old = this.#columns;
     const voltages = this.#voltages(before);
     this.#build(project, this.time, voltages);
@@ -200,10 +202,10 @@ export class SchematicRunner implements Run {
 
   /** Switches, logic inputs and potentiometers change while the circuit runs. Anything else carries on in a new simulation. */
   update(project: Project) {
-    const before = this.#project.schematic!.parts, parts = project.schematic!.parts;
+    const quiet = this.#project.conditions === project.conditions, before = this.#project.schematic!.parts, parts = project.schematic!.parts;
     this.#project = project;
-    if (before === parts) return;
-    const live = this.#sim && before.length === parts.length && parts.every((p, i) => p === before[i] || this.#operate(before[i], p));
+    if (quiet && before === parts) return;
+    const live = quiet && this.#sim && before.length === parts.length && parts.every((p, i) => p === before[i] || this.#operate(before[i], p));
     if (live) return;
     const old = this.#columns, { back } = carryNets(before, parts);
     this.#build(this.time, true);
@@ -254,6 +256,7 @@ export class SchematicRunner implements Run {
     try {
       if (!hasSource(schematic)) throw new Error('It has no supply or logic input.');
       const { circuit, terminals } = schematicCircuit(schematic, this.#nets);
+      circuit.elements = withNoise(circuit.elements, this.#project.conditions ?? USUAL, () => NOISE_DENSITY.MCP6002);
       const known = new Set(old?.circuit.elements.map((e) => `${e.type} ${e.id}`));
       if (old)
         for (const e of circuit.elements) {

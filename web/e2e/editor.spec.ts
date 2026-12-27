@@ -156,6 +156,23 @@ test('a phone-sized window scrolls down but not sideways', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test('shows that a slow figure is being made, and makes it even if a font never loads', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Reflex shield');
+  await page.evaluate(() => Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) }));
+  await page.getByRole('button', { name: 'Create figure' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create figure' });
+  await dialog.getByRole('button', { name: 'Render' }).click();
+  await expect(dialog.getByRole('button', { name: 'Rendering…' })).toBeDisabled();
+  await expect(dialog.getByRole('status')).toContainText(/Rendering… \d+%/);
+  await expect(dialog.getByRole('status')).toContainText('1400 × 1120 px', { timeout: 30_000 });
+  await expect(dialog.getByRole('img', { name: 'Preview of the figure' })).toBeInViewport();
+  // Closing during the work stops it.
+  await dialog.getByRole('button', { name: 'Render' }).click();
+  await expect(dialog.getByRole('status')).toContainText(/Rendering… \d+%/);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
   await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
@@ -430,4 +447,26 @@ test('shows the Lorenz attractor in the X-Y view and opens a multiplier', async 
   // The view of this example does not stay for the next one.
   await page.getByLabel('New project or example').selectOption('Damped oscillator');
   await expect(page.getByRole('button', { name: 'X-Y' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('changes the temperature and noise, and shows the error they cause', async ({ page }) => {
+  await page.getByRole('button', { name: 'Error', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'X-Y' })).toBeDisabled();
+  await inspector(page).getByLabel('Temperature (°C)').fill('60');
+  await page.keyboard.press('Enter');
+  await inspector(page).getByLabel('Noise').selectOption('1000 times real');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(inspector(page).getByLabel('Noise')).toHaveValue('0');
+  await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveValue('60');
+  // The example opens in the error view, and the next one does not.
+  await page.getByLabel('New project or example').selectOption('Integrator drift');
+  await expect(page.getByRole('button', { name: 'Error', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveValue('45');
+  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await expect(page.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+  // A drawn circuit has noise but no temperature.
+  await page.getByLabel('New project or example').selectOption('Spiking neuron');
+  await expect(inspector(page).getByLabel('Noise')).toBeVisible();
+  await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveCount(0);
 });

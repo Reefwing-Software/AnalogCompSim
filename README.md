@@ -32,6 +32,28 @@ A multiplier gives $A B / 10$ V, so two inputs of 10 V give 10 V. It makes nonli
 
 On a board, each multiplier is an AD633. The simulation gives it the typical bandwidth and slew rate from its data sheet, and **Vary parts** adds its typical total error of 1% of full scale as a gain error and an output offset. Its nonlinearity and noise are not modelled. The data sheet specifies the chip on ±15 V, so the output limit of ±10 V on ±12 V is an estimate. The AD633 costs far more than any other part here, and LCSC holds only a few hundred.
 
+## Noise and drift
+
+The **Conditions** in the side panel show how far a real circuit strays from its equations.
+
+| Condition | What changes |
+| --- | --- |
+| Temperature, 0 °C to 70 °C | Op amp offsets by up to the typical 18 µV/°C, resistors by up to 100 ppm/°C, C0G capacitors by up to 30 ppm/°C, polyester capacitors by 600 ppm/°C and multiplier gains by up to 0.04%/°C |
+| Noise | Thermal noise $\sqrt{4kTR}$ in every resistor, and 37 nV/√Hz in each TL072, 28 nV/√Hz in each MCP6002 and 0.8 µV/√Hz in each AD633 |
+
+Drift is measured from 25 °C. Each part drifts by its own fixed fraction of the limit, and **Vary parts** picks another set. Real noise is microvolts, so it can also be made 10, 100 or 1000 times stronger. The same project always gives the same noise, so figures can be repeated.
+
+Choose **Error** above the scope to see the component circuit minus the ideal one, on a scale of its own and with its rms value over the time shown.
+
+The **Integrator drift** example has three integrators with nothing connected to their inputs, at 45 °C and with 1000 times the real noise. An offset $V_{os}$ makes an integrator of gain $k$ drift by $k V_{os}$ volts per second. The example starts from op amps that are exact at 25 °C. **Vary parts** adds offsets of up to the typical 3 mV, which make the drift about eight times faster.
+
+Limits:
+
+- Noise is white. The extra noise of real op amps at low frequencies is not modelled, so slow wandering is understated.
+- The noise reaches up to 100 kHz, half the rate of the 5 µs steps. A real TL072 passes noise at higher frequencies too.
+- The figures for polyester capacitors and multipliers are estimates. The others come from data sheets or the class of the part.
+- Drawn circuits, such as the neurons, have noise but no temperature. Diodes, transistors and logic have no noise.
+
 ## Reflex circuits
 
 Choose a reflex circuit from the **New** menu, or open a text file saved by the [Falstad simulator](https://www.falstad.com/circuit/).

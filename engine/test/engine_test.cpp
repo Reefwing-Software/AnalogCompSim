@@ -388,6 +388,43 @@ int main() {
         isTrue("a gain that is not a number", c.addProduct(v, v, v, NAN) == -1);
     }
 
+    begin("The noise of a resistor on a capacitor is kT/C, whatever the resistor and the step");
+    for (const double ohms : {1e3, 1e4})
+        for (const double step : {1e-6, 5e-6}) {
+            // The noise is made 1e12 times stronger in power, so that it is far above the solver's tolerance.
+            const double farads = 1e-7, kT = 1.380649e-23 * 300 * 1e12;
+            Circuit c;
+            const Node v = c.addNode();
+            c.set(c.addResistor(v, 0, ohms), Param::Noise, std::sqrt(4 * kT / ohms));
+            c.addCapacitor(v, 0, farads);
+            c.setStep(step);
+            c.reset();
+            const int count = static_cast<int>(3000 * ohms * farads / step);
+            double sum = 0;
+            for (int i = 0; i < count; ++i) { c.run(1); sum += c.voltage(v) * c.voltage(v); }
+            near("rms, relative to theory", std::sqrt(sum / count / (kT / farads)), 1, 0.05);
+        }
+
+    begin("The noise of an op amp makes an integrator walk at random");
+    {
+        // The output is the noise itself plus its integral, whose variance after a time t is t / 2 times the square of (density / RC).
+        const double density = 1e-5, rc = 1e-4, t = 20e-3, step = 5e-6;
+        double sum = 0;
+        for (std::uint32_t seed = 1; seed <= 200; ++seed) {
+            Circuit c;
+            const Node minus = c.addNode(), out = c.addNode();
+            c.addResistor(minus, 0, 1e3);
+            c.addCapacitor(minus, out, 1e-7);
+            c.set(c.addOpAmp(0, minus, out), Param::Noise, density);
+            c.setSeed(seed);
+            c.setStep(step);
+            c.reset();
+            c.run(4000);
+            sum += c.voltage(out) * c.voltage(out);
+        }
+        near("rms, relative to theory", std::sqrt(sum / 200 / (density * density * (t / 2 / (rc * rc) + 1 / (2 * step)))), 1, 0.12);
+    }
+
     begin("Mistakes are reported");
     {
         Circuit c;

@@ -1,24 +1,53 @@
 // Draws the scope: traces against time, or one block against another.
 import type { Level } from '../../engine/js/engine.mjs';
-import { FULL_SCALE, type Pen, label, line, volts } from './draw';
+import { engineering } from './circuit';
+import { FONT, FULL_SCALE, type Pen, label, line, volts } from './draw';
 import type { Project } from './project';
 import type { Row, Run } from './runner';
 import { netTitle, voltageRange } from './schematic';
 import type { Theme } from './theme';
 
-export type Compare = Level | 'both';
+/** `error` shows the component circuit minus the ideal one. */
+export type Compare = Level | 'both' | 'error';
 export type ScopeOptions = { compare: Compare; xy: boolean; window: number; hover?: number | null; print?: boolean };
 
 const minus = (v: number) => (v < 0 ? `−${-v}` : `${v}`);
+const small = (v: number) => `${v < 0 ? '−' : '+'}${engineering(Math.abs(v), 'V')}`;
+/** The next 1, 2 or 5 times a power of ten. */
+function niceAbove(v: number) {
+  const power = 10 ** Math.floor(Math.log10(Math.max(v, 1e-6)) + 1e-9);
+  return [1, 2, 5, 10].map((k) => k * power).find((k) => k >= v * 0.999)!;
+}
+/** Keeps the lowest and highest row of each of `columns` groups, which looks the same as drawing every row and is far quicker. */
+function thinned(rows: Row[], columns: number, value: (r: Row) => number): Row[] {
+  const size = rows.length / columns;
+  if (size <= 2) return rows;
+  const kept: Row[] = [];
+  for (let k = 0; k < columns; ++k) {
+    const from = Math.floor(k * size), to = Math.floor((k + 1) * size);
+    let low = from, high = from, gap = -1;
+    for (let i = from; i < to; ++i) {
+      const v = value(rows[i]);
+      if (Number.isNaN(v)) gap = i; else { if (!(v >= value(rows[low]))) low = i; if (!(v <= value(rows[high]))) high = i; }
+    }
+    kept.push(...[...new Set([low, high, gap])].filter((i) => i >= 0).sort((a, b) => a - b).map((i) => rows[i]));
+  }
+  if (kept.at(-1) !== rows.at(-1)) kept.push(rows.at(-1)!);
+  return kept;
+}
 const DASHES = [[], [8, 4], [2, 3], [10, 3, 2, 3]];
 
 export function drawScope(g: Pen, left: number, top: number, width: number, height: number, p: Project, run: Run, t: Theme, { compare, xy, window, hover = null, print = false }: ScopeOptions) {
   if (p.schematic) return drawLanes(g, left, top, width, height, p, run, t, window, hover);
   const probes = p.probes.flatMap((id) => { const b = p.blocks.find((q) => q.id === id); return b ? [{ name: b.name, column: run.column(id) }] : []; });
-  const levels: Level[] = compare === 'both' ? ['ideal', 'component'] : [compare];
+  const error = compare === 'error', levels: Level[] = compare === 'both' ? ['ideal', 'component'] : [error ? 'component' : compare];
+  const value = (r: Row, level: Level, column: number) => (error ? r.component[column] - r.ideal[column] : r[level][column]);
   const end = Math.max(run.time, window), start = end - window;
   const rows = run.rows.filter((r) => r.t >= start - 1e-9), last = rows.at(-1);
-  const clamp = (v: number) => Math.max(-10.8, Math.min(10.8, v));
+  // The error has a scale of its own, as it is usually far smaller than the signals.
+  const largest = error ? rows.reduce((most, r) => probes.reduce((m, q) => Math.max(m, Math.abs(value(r, 'component', q.column)) || 0), most), 0) : 0;
+  const scale = error ? niceAbove(largest) : FULL_SCALE, edge = 1.08 * scale;
+  const clamp = (v: number) => Math.max(-edge, Math.min(edge, v));
   g.save();
   g.lineJoin = 'round';
   if (!probes.length) {
@@ -40,7 +69,7 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
     g.setLineDash([]);
   };
 
-  if (xy && probes.length > 1) {
+  if (xy && !error && probes.length > 1) {
     const [a, b] = probes, size = Math.min(width - 90, height - 34), x0 = left + (width - size) / 2, y0 = top + 6;
     const x = (v: number) => x0 + (size * (v + 10.8)) / 21.6, y = (v: number) => y0 + (size * (10.8 - v)) / 21.6;
     g.strokeStyle = t.grid; g.lineWidth = 1;
@@ -60,13 +89,13 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
     return;
   }
 
-  const x0 = left + 42, x1 = left + width - 16, y0 = top + 26, y1 = top + height - 26;
-  const x = (time: number) => x0 + ((x1 - x0) * (time - start)) / window, y = (v: number) => y0 + ((y1 - y0) * (10.8 - v)) / 21.6;
+  const x0 = left + (error ? 62 : 42), x1 = left + width - 16, y0 = top + 26, y1 = top + height - 26;
+  const x = (time: number) => x0 + ((x1 - x0) * (time - start)) / window, y = (v: number) => y0 + ((y1 - y0) * (edge - v)) / (2 * edge);
   g.lineWidth = 1;
-  for (let v = -FULL_SCALE; v <= FULL_SCALE; v += 5) {
+  for (let v = -scale; v <= scale * 1.01; v += scale / 2) {
     g.strokeStyle = v ? t.grid : t.dim;
     line(g, [[x0, y(v)], [x1, y(v)]]);
-    label(g, minus(v) + (v === 10 ? ' V' : ''), x0 - 6, y(v), { align: 'right', colour: t.dim });
+    label(g, error ? (v ? small(v).replace('+', '') : '0') : minus(v) + (v === 10 ? ' V' : ''), x0 - 6, y(v), { align: 'right', colour: t.dim });
   }
   const tick = window / 4;
   for (let k = Math.ceil(start / tick - 1e-6); k * tick <= end + 1e-9; ++k) {
@@ -81,7 +110,7 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
       g.lineWidth = 2.2;
       g.globalAlpha = levels.length > 1 && level === 'ideal' ? 0.75 : 1;
       g.setLineDash(levels.length > 1 ? (level === 'ideal' ? [7, 5] : []) : print ? DASHES[i] : []);
-      trace(rows, (r) => x(r.t), (r) => y(clamp(r[level][column])));
+      trace(thinned(rows, Math.floor((x1 - x0) * 2), (r) => value(r, level, column)), (r) => x(r.t), (r) => y(clamp(value(r, level, column))));
       g.globalAlpha = 1;
     }
   });
@@ -97,14 +126,24 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
       label(g, `${(read.t * 1e3).toFixed(2)} ms`, Math.max(x0 + 34, Math.min(x1 - 34, x(read.t))), y1 - 10, { colour: t.ink });
     }
   }
-  let at = x0;
-  probes.forEach(({ name, column }, i) => {
-    const v = read?.[levels.at(-1)!][column] || 0, text = `${name}  ${volts(v)}`;
+  const titles = probes.map(({ name, column }, i) => {
+    const v = (read && value(read, levels.at(-1)!, column)) || 0;
     if (read) { g.fillStyle = t.traces[i]; g.beginPath(); g.arc(x(read.t), y(clamp(v)), 4.5, 0, 7); g.fill(); }
-    label(g, text, at, top + 11, { align: 'left', weight: 600, size: 14, colour: t.traces[i] });
-    at += g.measureText(text).width + 22;
+    if (!error) return `${name}  ${volts(v)}`;
+    const rms = Math.sqrt(rows.reduce((sum, r) => sum + (value(r, 'component', column) || 0) ** 2, 0) / (rows.length || 1));
+    return `${name}  ${small(v)}, rms ${engineering(rms, 'V')}`;
   });
-  if (levels.length > 1 && at + 230 < x1) label(g, 'Dashed: ideal. Solid: components.', x1, top + 11, { align: 'right', colour: t.dim });
+  // Titles that are too wide for the scope get smaller together, so that none is cut off.
+  const gap = 22;
+  g.font = `600 14px ${FONT}`;
+  const wide = titles.reduce((sum, text) => sum + g.measureText(text).width + gap, -gap);
+  const size = 14 * Math.min(1, (x1 - x0) / wide);
+  let at = x0;
+  titles.forEach((text, i) => {
+    label(g, text, at, top + 11, { align: 'left', weight: 600, size, colour: t.traces[i] });
+    at += g.measureText(text).width + (gap * size) / 14;
+  });
+  if ((error || levels.length > 1) && at + 230 < x1) label(g, error ? 'Components minus ideal.' : 'Dashed: ideal. Solid: components.', x1, top + 11, { align: 'right', colour: t.dim });
   g.restore();
 }
 

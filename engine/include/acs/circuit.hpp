@@ -5,6 +5,7 @@
 // own time constant settles instead of ringing. See engine/README.md.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,7 @@ struct Waveform {
 
 // A single-pole op amp with offset, slew limit, output clamps and output resistance.
 // The defaults are generic round numbers, not a model of a particular part. Input bias
-// current, output current limit, supply current and noise are not modelled.
+// current, output current limit and supply current are not modelled. Noise is off until Param::Noise is set.
 struct OpAmpModel {
     double gain = 1e5;            // open-loop DC gain, V/V
     double bandwidth = 1e6;       // gain-bandwidth product, Hz
@@ -84,6 +85,7 @@ enum class Param {
     Amplitude = 3,
     Hertz = 4,
     InitialVolts = 5,  // first dynamic state of an element, such as a capacitor's voltage; used at the next reset
+    Noise = 6,      // white noise density: volts per root hertz at an op amp's input, amperes per root hertz across a resistor
     Gain0 = 16,     // Gain0 + k is input k of a sum or integral
 };
 
@@ -113,6 +115,8 @@ public:
     Element addProduct(Node out, Node a, Node b, double gain);  // v = gain a b
 
     bool setStep(double seconds);
+    // Picks the random numbers that noise uses. The same seed and start time always give the same run.
+    void setSeed(std::uint32_t seed) { seed_ = seed; }
     // Goes to `time` with every capacitor and integral at its initial voltage and op amps settled.
     bool reset(double time = 0.0);
     // Advances whole steps. Returns false and sets error() if a step cannot be solved.
@@ -143,6 +147,7 @@ private:
         Node a = 0, b = 0, c = 0;
         double value = 0.0;
         double initial = 0.0, initial2 = 0.0;
+        double noise = 0.0, noiseNow = 0.0;  // density, and the value during this step
         Waveform wave;
         OpAmpModel op;
         std::vector<WeightedInput> inputs;
@@ -172,6 +177,8 @@ private:
     bool solve(Mode mode);
     bool advance(double t0, double h, int depth);
     void finishStage();
+    void drawNoise();
+    double gaussian();
     Junction junction(double volts, double& last, double saturation, double scale);
     static Channel channel(const MosfetModel& m, double gate, double drain);
     bool timerWants(const Part& p) const;
@@ -206,6 +213,11 @@ private:
     bool luValid_ = false;
     double luRate_ = 0.0;
     long factorisations_ = 0, iterations_ = 0;
+
+    std::uint32_t seed_ = 1;
+    std::uint64_t random_ = 0;
+    double spare_ = 0.0;
+    bool hasSpare_ = false, noisy_ = false;
 };
 
 }  // namespace acs

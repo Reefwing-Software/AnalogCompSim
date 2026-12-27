@@ -1,5 +1,6 @@
 // The project: what the user draws, and what is saved in a file.
 
+import { type Conditions, NOISE, TEMPERATURES } from './conditions';
 import { type Part, STEPS, type Schematic, netsOf } from './schematic';
 
 export type BlockType = 'integrator' | 'summer' | 'inverter' | 'coefficient' | 'multiplier' | 'source';
@@ -22,6 +23,8 @@ export type Project = {
   probes: string[];
   /** 0 uses exact part values. Any other number picks a repeatable set of parts within tolerance. */
   partSet: number;
+  /** Left out at 25 °C without noise. */
+  conditions?: Conditions;
   /** A circuit drawn part by part. A project has either this or blocks. Its probes are names of nets. */
   schematic?: Schematic;
 };
@@ -146,7 +149,13 @@ export function parseProject(text: string): Project {
   const probeNames = schematic ? new Set(netsOf(schematic).names) : byId;
   const probes = [...new Set(list(data.probes, 'the scope list').filter((p): p is string => probeNames.has(p as string)))].slice(0, MAX_PROBES);
   const partSet = Number.isInteger(data.partSet) && (data.partSet as number) >= 0 ? data.partSet as number : 0;
-  return { name: text1(data.name, 'the project name'), blocks, wires, probes, partSet, ...(schematic && { schematic }) };
+  let conditions: Conditions | undefined;
+  if (data.conditions !== undefined) {
+    const c = isObject(data.conditions) ? data.conditions : bad('its conditions cannot be read');
+    const noise = NOISE.some(([factor]) => factor === c.noise) ? c.noise as number : bad('its noise is not one of the choices');
+    conditions = { celsius: number(c.celsius, 'the temperature', TEMPERATURES), noise };
+  }
+  return { name: text1(data.name, 'the project name'), blocks, wires, probes, partSet, ...(conditions && { conditions }), ...(schematic && { schematic }) };
 }
 
 /** Checks one part of a schematic. */
@@ -215,6 +224,12 @@ export const EXAMPLES: Record<string, Project> = {
       { ...at('n', 'Leak', 120, 170, true), type: 'inverter' },
     ],
     wires: [wire('u', 's', 0), wire('s', 'x'), wire('x', 'n'), wire('n', 's', 1)],
+  },
+  // Nothing is connected to the inputs, so each output shows only what the parts add.
+  'Integrator drift': {
+    name: 'Integrator drift', partSet: 0, probes: ['w', 'y', 'z'], conditions: { celsius: 45, noise: 1000 },
+    blocks: (['w', 'y', 'z'] as const).map((id, i) => ({ ...at(id, `Integrator ${'ABC'[i]}`, 180 * i, 0), type: 'integrator', gain: 1000, farads: 100e-9, initial: 0 })),
+    wires: [],
   },
   // v' = v - v^3/3 - w + I and w' = 0.08 (v + 0.7 - 0.8 w), with 4 V for each unit and 1000 units of time in a second.
   // Taking 0.7 / 0.8 from w moves the constant into the first equation, where it is the resting level of -3.5 V.

@@ -8,20 +8,27 @@ export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () 
   const [status, setStatus] = useState('Figures start from time zero and show the scope’s time range.');
   const [busy, setBusy] = useState(false);
   const [figure, setFigure] = useState<(Figure & { url: string }) | null>(null);
-  useEffect(() => { dialog.current!.showModal(); }, []);
+  const open = useRef(true);
+  useEffect(() => { open.current = true; dialog.current!.showModal(); return () => { open.current = false; }; }, []);
   useEffect(() => () => { if (figure) URL.revokeObjectURL(figure.url); }, [figure]);
 
   const render = async () => {
     setBusy(true);
-    const { project, compare, xy, window, open } = editor.state;
+    setFigure(null);
+    const { project, compare, xy, window, open: block } = editor.state;
     try {
-      const f = await makeFigure(editor.engine, project, preset, { compare, xy, window, open }, setStatus);
+      const f = await makeFigure(editor.engine, project, preset, { compare, xy, window, open: block }, (text) => {
+        if (!open.current) throw new Error('The dialog was closed.');
+        setStatus(text);
+      });
+      if (!open.current) return;
       setFigure({ ...f, url: URL.createObjectURL(f.blob) });
       const mb = f.blob.size / 1e6;
       setStatus(`${f.width} × ${f.height} px, ${mb < 0.1 ? `${Math.round(mb * 1000)} kB` : `${mb.toFixed(1)} MB`}.${preset === 'gif' ? ' Medium accepts up to 25 MB.' : ''}`);
     } catch (error) {
+      if (!open.current) return;
       console.error(error);
-      setStatus('The figure could not be made.');
+      setStatus(`The figure could not be made. ${error instanceof Error ? error.message : ''}`);
     }
     setBusy(false);
   };
@@ -36,7 +43,7 @@ export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () 
           <select aria-label="Figure preset" value={preset} disabled={busy} onChange={(e) => { setPreset(e.target.value as Preset); setFigure(null); setStatus(''); }}>
             {Object.entries(PRESETS).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
           </select>
-          <button className="main" disabled={busy} onClick={() => void render()}>Render</button>
+          <button className="main" disabled={busy} onClick={() => void render()}>{busy ? 'Rendering…' : 'Render'}</button>
           <button disabled={busy || !figure} onClick={() => void save(figure!)}>Save</button>
           <button onClick={() => dialog.current!.close()}>Close</button>
         </div>
