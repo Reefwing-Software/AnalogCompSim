@@ -21,6 +21,8 @@ export type BlockElement =
 export type Level = 'ideal' | 'component';
 export type Circuit<E = PrimitiveElement | BlockElement> = {
   elements: E[]; step?: number; startTime?: number; opamp?: Partial<OpAmpModel>;
+  /** Picks the resistor to use for a wanted value. The nearest E96 value if left out. */
+  nearestOhms?: (ohms: number) => number;
 };
 
 export const GENERIC_OPAMP: Readonly<OpAmpModel>;

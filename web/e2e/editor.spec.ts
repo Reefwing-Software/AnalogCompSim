@@ -155,3 +155,27 @@ test('a phone-sized window scrolls down but not sideways', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
+  await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
+  await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('no reset circuit');
+  await expect(dialog.getByRole('region', { name: 'Parts list' })).toContainText('TL072CDR');
+  const save = async (button: string) => {
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: button }).click();
+    const file = await download;
+    return [file.suggestedFilename(), await readFile(await file.path(), 'utf8')] as const;
+  };
+  const [name, schematic] = await save('Save schematic');
+  expect(name).toBe('damped-oscillator-easyeda.json');
+  expect(JSON.parse(schematic).schematics[0].dataStr.shape.length).toBeGreaterThan(50);
+  const [listName, list] = await save('Save parts list');
+  expect(listName).toBe('damped-oscillator-parts.csv');
+  expect(list).toContain('C67473');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  // A design with nothing to build cannot be exported.
+  await page.getByLabel('New project or example').selectOption('Empty project');
+  await expect(page.getByRole('button', { name: 'Export to EasyEDA' })).toBeDisabled();
+});

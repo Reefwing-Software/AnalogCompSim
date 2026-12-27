@@ -4,7 +4,7 @@ import type { Engine } from '../../engine/js/engine.mjs';
 import { Flow, type Selection } from './draw';
 import { saveFile } from './figure';
 import { diagramBox } from './geometry';
-import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyProject, newBlock, parseProject, serialise } from './project';
+import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
 import { Runner } from './runner';
 import type { Compare } from './scope';
 
@@ -144,8 +144,7 @@ export class Editor {
   }
   async save() {
     const { project } = this.state;
-    const name = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
-    try { await saveFile(`${name}.acs.json`, new Blob([serialise(project)], { type: 'application/json' })); } catch { this.set({ notice: 'The project was not saved.' }); }
+    try { await saveFile(`${fileName(project)}.acs.json`, new Blob([serialise(project)], { type: 'application/json' })); } catch { this.set({ notice: 'The project was not saved.' }); }
   }
 
   // ---- running and viewing

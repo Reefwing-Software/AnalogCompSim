@@ -1,10 +1,11 @@
 // Turns a project into the circuit the engine solves, and lists the parts it needs.
-import { expand, nearestE96 } from '../../engine/js/blocks.mjs';
+import { expand } from '../../engine/js/blocks.mjs';
 import type { BlockElement, Circuit, Level, PrimitiveElement } from '../../engine/js/engine.mjs';
+import { FEEDBACK, TL072, TYPICAL_OFFSET, nearestOhms } from './parts';
 import type { Block, Integrator, Project } from './project';
 
 export const STEP = 5e-6;
-const RESISTOR_TOLERANCE = 0.01, CAPACITOR_TOLERANCE = 0.05, OFFSET_VOLTS = 2e-3;
+const RESISTOR_TOLERANCE = 0.01, CAPACITOR_TOLERANCE = 0.05;
 
 export const nodeOf = (id: string) => `out:${id}`;
 
@@ -39,13 +40,13 @@ export function toCircuit(p: Project, level: Level): Circuit<PrimitiveElement> {
     const from = wires.get(`${b.id}:${port}`);
     return from === undefined ? 'gnd' : nodeOf(from);
   }));
-  const circuit = { ...expand({ elements }, level), step: STEP };
+  const circuit = { ...expand({ elements, opamp: TL072, nearestOhms }, level), step: STEP };
   if (level === 'ideal' || !p.partSet) return circuit;
   const vary = (e: PrimitiveElement): PrimitiveElement => {
     const s = spread(`${e.id}/${p.partSet}`);
     if (e.type === 'resistor') return { ...e, ohms: e.ohms * (1 + RESISTOR_TOLERANCE * s) };
     if (e.type === 'capacitor') return { ...e, farads: e.farads * (1 + CAPACITOR_TOLERANCE * s) };
-    if (e.type === 'opamp') return { ...e, model: { ...e.model, offset: OFFSET_VOLTS * s } };
+    if (e.type === 'opamp') return { ...e, model: { ...e.model, offset: TYPICAL_OFFSET * s } };
     return e;
   };
   return { ...circuit, elements: circuit.elements.map(vary) };
@@ -53,8 +54,8 @@ export function toCircuit(p: Project, level: Level): Circuit<PrimitiveElement> {
 
 // ---- parts
 
-export const integratorOhms = (b: Integrator) => nearestE96(1 / (b.gain * b.farads));
-export const summerOhms = (gain: number) => nearestE96(10e3 / gain);
+export const integratorOhms = (b: Integrator) => nearestOhms(1 / (b.gain * b.farads));
+export const summerOhms = (gain: number) => nearestOhms(FEEDBACK / gain);
 
 /** A value with an SI prefix, such as 4.75 kΩ. */
 export function engineering(value: number, unit: string): string {
@@ -63,7 +64,7 @@ export function engineering(value: number, unit: string): string {
   return `0 ${unit}`;
 }
 
-const OP_AMP = ['U1', 'Op amp, one section'] as const;
+const OP_AMP = ['U1', 'TL072, one of two op amps'] as const;
 export function partsOf(b: Block): (readonly [string, string])[] {
   const resistor = (ohms: number) => `${engineering(ohms, 'Ω')}, 1%`;
   switch (b.type) {

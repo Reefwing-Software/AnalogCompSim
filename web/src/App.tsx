@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { BoardDialog } from './BoardDialog';
 import { FigureDialog } from './FigureDialog';
 import { Inspector } from './Inspector';
 import { Scope } from './ScopePanel';
@@ -17,10 +18,10 @@ const ICONS: Record<BlockType, React.ReactNode> = {
 
 export function App({ editor }: { editor: Editor }) {
   const s = useEditor(editor);
-  const [dialog, setDialog] = useState<'search' | 'figure' | null>(null);
+  const [dialog, setDialog] = useState<'search' | 'figure' | 'board' | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
-  busy.current = dialog === 'figure';
+  busy.current = dialog === 'figure' || dialog === 'board';
 
   useEffect(() => {
     let last = performance.now(), id = requestAnimationFrame(function tick(now) {
@@ -87,9 +88,10 @@ export function App({ editor }: { editor: Editor }) {
       </nav>
       <Stage editor={editor} />
       <Scope editor={editor} />
-      <Inspector editor={editor} />
-      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      <Inspector editor={editor} onBoard={() => setDialog('board')} />
+      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
+      {dialog === 'board' && <BoardDialog editor={editor} onClose={() => setDialog(null)} />}
     </div>
   );
 }
