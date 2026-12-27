@@ -1,0 +1,171 @@
+// The editor's state and every action on it. React components read `state`; canvases read `run` on each frame.
+import { useSyncExternalStore } from 'react';
+import type { Engine } from '../../engine/js/engine.mjs';
+import { Flow, type Selection } from './draw';
+import { saveFile } from './figure';
+import { diagramBox } from './geometry';
+import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyProject, newBlock, parseProject, serialise } from './project';
+import { Runner } from './runner';
+import type { Compare } from './scope';
+
+export const WINDOWS = [0.02, 0.04, 0.1, 0.2];
+/** Seconds of circuit time per second of viewing. */
+export const SPEEDS = [0.5e-3, 2e-3, 5e-3, 20e-3, 100e-3];
+const HISTORY = 100, KEY = 'analogcompsim.project';
+
+export type State = {
+  project: Project;
+  selection: Selection;
+  /** The block whose components are shown, or null for the diagram. */
+  open: string | null;
+  playing: boolean;
+  compare: Compare;
+  xy: boolean;
+  window: number;
+  speed: number;
+  undo: Project[];
+  redo: Project[];
+  /** Why the diagram cannot run. */
+  problem: string | null;
+  /** Something to tell the user, such as a file that could not be opened. */
+  notice: string | null;
+  /** Changes when the view should be fitted to the diagram. */
+  fit: number;
+};
+
+export class Editor {
+  state: State;
+  readonly engine: Engine;
+  run: Runner;
+  flow = new Flow();
+  #listeners = new Set<() => void>();
+  #lastKey: string | null = null;
+  #lastTime = 0;
+
+  constructor(engine: Engine, project: Project, playing: boolean) {
+    this.engine = engine;
+    this.run = new Runner(engine, project);
+    this.state = {
+      project, selection: null, open: null, playing, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
+      undo: [], redo: [], problem: this.run.error, notice: null, fit: 0,
+    };
+    this.run.advance(0.015); // so there is something to see before the first frame
+  }
+
+  subscribe = (listener: () => void) => { this.#listeners.add(listener); return () => { this.#listeners.delete(listener); }; };
+  set(changes: Partial<State>) {
+    this.state = { ...this.state, ...changes };
+    this.#listeners.forEach((f) => f());
+  }
+
+  // ---- changing the project
+  /**
+   * Replaces the project and adds an undo step.
+   * Changes in quick succession that share a key, such as those from a slider, make one undo step.
+   */
+  change(project: Project, extra: Partial<State> = {}, key: string | null = null) {
+    const now = performance.now(), joined = key !== null && key === this.#lastKey && now - this.#lastTime < 1000;
+    this.#lastKey = key;
+    this.#lastTime = now;
+    const undo = joined ? this.state.undo : [...this.state.undo, this.state.project].slice(-HISTORY);
+    this.#show(project, { ...extra, undo, redo: [] });
+  }
+  #show(project: Project, extra: Partial<State>) {
+    this.run.update(project);
+    const next = { ...this.state, ...extra }, has = (id: string) => project.blocks.some((b) => b.id === id);
+    const s = next.selection;
+    const kept = s && ('block' in s ? has(s.block) : project.wires.some((w) => w.to === s.wire.to && w.port === s.wire.port));
+    this.set({
+      ...extra, project, problem: this.run.error,
+      selection: kept ? s : null,
+      open: next.open && has(next.open) ? next.open : null,
+    });
+    try { localStorage.setItem(KEY, serialise(project)); } catch { /* storage can be switched off or full */ }
+  }
+  undo = () => this.#step('undo', 'redo');
+  redo = () => this.#step('redo', 'undo');
+  #step(from: 'undo' | 'redo', to: 'undo' | 'redo') {
+    const project = this.state[from].at(-1);
+    if (!project) return;
+    this.#lastKey = null;
+    this.#show(project, { [from]: this.state[from].slice(0, -1), [to]: [...this.state[to], this.state.project] });
+  }
+
+  block(id: string | null): Block | undefined { return this.state.project.blocks.find((b) => b.id === id); }
+  get selected(): Block | undefined { const s = this.state.selection; return s && 'block' in s ? this.block(s.block) : undefined; }
+
+  edit(id: string, values: Partial<Block>, key = `${id}.${Object.keys(values)}`) {
+    const { project } = this.state;
+    this.change({ ...project, blocks: project.blocks.map((b) => (b.id === id ? { ...b, ...values } as Block : b)) }, {}, key);
+  }
+  add(type: BlockType) {
+    const { project } = this.state;
+    let n = 1;
+    while (project.blocks.some((b) => b.id === `${type}${n}`)) ++n;
+    const box = diagramBox(project), empty = !project.blocks.length;
+    const x = empty ? 0 : (box[0] + box[2]) / 2;
+    let y = empty ? 0 : box[3] + 50;
+    while (project.blocks.some((b) => Math.hypot(b.x - x, b.y - y) < 90)) y += 100;
+    const grid = (v: number) => Math.round(v / 10) * 10, id = `${type}${n}`;
+    const block = newBlock(type, id, `${BLOCKS[type].label} ${n}`, grid(x), grid(y));
+    this.change({ ...project, blocks: [...project.blocks, block] }, { selection: { block: id }, open: null, fit: this.state.fit + 1 });
+  }
+  remove() {
+    const { project, selection: s, open } = this.state;
+    if (!s || open) return;
+    if ('wire' in s) return this.change({ ...project, wires: project.wires.filter((w) => w.to !== s.wire.to || w.port !== s.wire.port) });
+    this.change({
+      ...project,
+      blocks: project.blocks.filter((b) => b.id !== s.block),
+      wires: project.wires.filter((w) => w.from !== s.block && w.to !== s.block),
+      probes: project.probes.filter((id) => id !== s.block),
+    });
+  }
+  connect(from: string, to: string, port: number) {
+    const { project } = this.state, wire = { from, to, port };
+    if (project.wires.some((w) => w.from === from && w.to === to && w.port === port)) return;
+    this.change({ ...project, wires: [...project.wires.filter((w) => w.to !== to || w.port !== port), wire] }, { selection: { wire } });
+  }
+  toggleProbe(id: string) {
+    const { project } = this.state, { probes } = project;
+    this.change({ ...project, probes: probes.includes(id) ? probes.filter((p) => p !== id) : [...probes, id].slice(-MAX_PROBES) });
+  }
+  nextPartSet() { const { project } = this.state; this.change({ ...project, partSet: project.partSet + 1 }); }
+  exactParts() { this.change({ ...this.state.project, partSet: 0 }); }
+
+  // ---- whole projects
+  load(project: Project) {
+    this.change(project, { selection: null, open: null, notice: null, fit: this.state.fit + 1 });
+    this.restart();
+  }
+  clear() { this.load(emptyProject()); }
+  async openFile(file: File) {
+    try { this.load(parseProject(await file.text())); } catch (error) { this.set({ notice: (error as Error).message }); }
+  }
+  async save() {
+    const { project } = this.state;
+    const name = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
+    try { await saveFile(`${name}.acs.json`, new Blob([serialise(project)], { type: 'application/json' })); } catch { this.set({ notice: 'The project was not saved.' }); }
+  }
+
+  // ---- running and viewing
+  restart = () => { this.run.restart(); this.set({ problem: this.run.error }); };
+  enter(id: string | undefined) {
+    const b = this.block(id ?? null);
+    if (b && b.type !== 'source') this.set({ open: b.id, selection: { block: b.id }, fit: this.state.fit + 1 });
+  }
+  leave = () => this.set({ open: null, fit: this.state.fit + 1 });
+  /** Called on every animation frame. */
+  frame(seconds: number) {
+    const { playing, speed, compare, open } = this.state;
+    if (!playing || this.run.error) return;
+    this.run.advance(seconds * speed);
+    this.flow.advance(this.run, compare === 'ideal' ? 'ideal' : 'component', open, seconds);
+    if (this.run.error !== this.state.problem) this.set({ problem: this.run.error });
+  }
+}
+
+export function savedProject(): Project | null {
+  try { const text = localStorage.getItem(KEY); return text ? parseProject(text) : null; } catch { return null; }
+}
+export const useEditor = (editor: Editor) => useSyncExternalStore(editor.subscribe, () => editor.state);

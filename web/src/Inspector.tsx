@@ -1,0 +1,153 @@
+import { useEffect, useId, useState } from 'react';
+import { engineering, integratorOhms, partTotals, partsOf, summerOhms } from './circuit';
+import { type Editor, useEditor } from './editor';
+import { BLOCKS, type Block, CAPACITORS, LIMITS, type SourceShape } from './project';
+
+/** A number that is applied on Enter or when the field is left, and kept inside its limits. */
+function NumberField({ label, value, limits: [low, high], step, onChange }: { label: string; value: number; limits: readonly [number, number]; step: number; onChange: (v: number) => void }) {
+  const id = useId(), [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const apply = (raw: string) => {
+    const v = raw.trim() === '' ? NaN : Number(raw);
+    if (!Number.isFinite(v)) return setText(String(value));
+    const kept = Math.max(low, Math.min(high, v));
+    setText(String(kept));
+    if (kept !== value) onChange(kept);
+  };
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id} type="number" value={text} min={low} max={high} step={step}
+        onChange={(e) => {
+          setText(e.target.value);
+          // The arrows of a number field change the value without typing.
+          if (!(e.nativeEvent as InputEvent).inputType) apply(e.target.value);
+        }}
+        onBlur={(e) => apply(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') apply(e.currentTarget.value); }}
+      />
+    </div>
+  );
+}
+function NameField({ value, longest = 18, onChange }: { value: string; longest?: number; onChange: (v: string) => void }) {
+  const id = useId(), [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const apply = () => { const v = text.trim(); if (v && v !== value) onChange(v); else setText(value); };
+  return (
+    <div className="field wide">
+      <label htmlFor={id}>Name</label>
+      <input id={id} type="text" maxLength={longest} value={text} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === 'Enter') apply(); }} />
+    </div>
+  );
+}
+function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  const id = useId();
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <select id={id} value={value} onChange={(e) => onChange(options[e.target.selectedIndex][0])}>
+        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+      </select>
+    </div>
+  );
+}
+
+/** What rounding to a standard resistor does to a gain. */
+function rounding(wanted: number, actual: number, unit: string) {
+  const error = (actual / wanted - 1) * 100;
+  return Math.abs(error) < 0.005 ? 'an exact match' : `${Number(actual.toPrecision(4))}${unit}, ${error < 0 ? '−' : '+'}${Math.abs(error).toFixed(2)}%`;
+}
+
+function Settings({ block: b, editor }: { block: Block; editor: Editor }) {
+  const edit = (values: Partial<Block>) => editor.edit(b.id, values);
+  const id = useId();
+  switch (b.type) {
+    case 'integrator': {
+      const ohms = integratorOhms(b);
+      return (
+        <>
+          <NumberField label="Gain (per second)" value={b.gain} limits={LIMITS.gain} step={50} onChange={(gain) => edit({ gain })} />
+          <NumberField label="Start value (V)" value={b.initial} limits={LIMITS.initial} step={0.5} onChange={(initial) => { edit({ initial }); editor.restart(); }} />
+          <Choice label="Capacitor" value={b.farads} options={CAPACITORS.map((c) => [c, engineering(c, 'F')])} onChange={(farads) => edit({ farads })} />
+          <p>Nearest standard resistor: {engineering(ohms, 'Ω')} ({rounding(b.gain, 1 / (ohms * b.farads), ' per second')}).</p>
+        </>
+      );
+    }
+    case 'summer': return (
+      <>
+        {b.gains.map((g, i) => (
+          <NumberField key={i} label={`Gain, input ${'AB'[i]}`} value={g} limits={LIMITS.sumGain} step={0.1} onChange={(v) => edit({ gains: i ? [b.gains[0], v] : [v, b.gains[1]] })} />
+        ))}
+        <p>{b.gains.map((g, i) => `R${i + 1}: ${engineering(summerOhms(g), 'Ω')} (${rounding(g, 10e3 / summerOhms(g), '')})`).join('. ')}.</p>
+      </>
+    );
+    case 'coefficient': return (
+      <div className="field">
+        <label htmlFor={id}>Value</label>
+        <output htmlFor={id}>{b.value.toFixed(2)}</output>
+        <input id={id} type="range" min={0} max={1} step={0.01} value={b.value} onChange={(e) => edit({ value: Number(e.target.value) })} />
+      </div>
+    );
+    case 'source': return (
+      <>
+        <Choice<SourceShape> label="Shape" value={b.shape} options={[['square', 'Square'], ['sine', 'Sine'], ['constant', 'Constant']]} onChange={(shape) => edit({ shape })} />
+        <NumberField label={b.shape === 'square' ? 'High level (V)' : b.shape === 'sine' ? 'Peak (V)' : 'Level (V)'} value={b.volts} limits={LIMITS.volts} step={0.5} onChange={(volts) => edit({ volts })} />
+        {b.shape !== 'constant' && <NumberField label="Frequency (Hz)" value={b.hertz} limits={LIMITS.hertz} step={5} onChange={(hertz) => edit({ hertz })} />}
+      </>
+    );
+    case 'inverter': return null;
+  }
+}
+
+const Table = ({ rows }: { rows: (readonly [string, string | number])[] }) => (
+  <table><tbody>{rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
+);
+
+export function Inspector({ editor }: { editor: Editor }) {
+  const s = useEditor(editor), { project, selection } = s, b = editor.selected;
+  const name = (id: string) => editor.block(id)?.name;
+  let content;
+  if (b) {
+    const probed = project.probes.includes(b.id), parts = partsOf(b);
+    content = (
+      <>
+        <h2>{b.name}</h2>
+        <p>{BLOCKS[b.type].label}. {BLOCKS[b.type].does}</p>
+        <div key={b.id}>
+          <NameField value={b.name} onChange={(v) => editor.edit(b.id, { name: v })} />
+          <Settings block={b} editor={editor} />
+        </div>
+        <div className="actions">
+          {b.type !== 'source' && (s.open ? <button onClick={editor.leave}>Back to diagram</button> : <button className="main" onClick={() => editor.enter(b.id)}>Open block</button>)}
+          <button aria-pressed={probed} onClick={() => editor.toggleProbe(b.id)}>{probed ? 'Shown in scope' : 'Show in scope'}</button>
+          {!s.open && <button onClick={() => editor.edit(b.id, { flip: !b.flip }, '')}>Flip direction</button>}
+          {!s.open && <button onClick={() => editor.remove()}>Delete block</button>}
+        </div>
+        {parts.length > 0 && <><h3>Parts</h3><Table rows={parts} /></>}
+        {b.type === 'integrator' && <small>On a board, the start value needs a reset switch. It is not in this circuit yet.</small>}
+      </>
+    );
+  } else if (selection && 'wire' in selection) {
+    content = (
+      <>
+        <h2>Connection</h2>
+        <p>{name(selection.wire.from)} to {name(selection.wire.to)}</p>
+        <div className="actions"><button onClick={() => editor.remove()}>Delete connection</button></div>
+      </>
+    );
+  } else {
+    content = (
+      <>
+        <h2>{project.name}</h2>
+        <NameField value={project.name} longest={40} onChange={(v) => editor.change({ ...project, name: v })} />
+        <p>{project.blocks.length} blocks, {project.wires.length} connections.</p>
+        <h3>Parts needed</h3>
+        <Table rows={partTotals(project)} />
+        <small>Drag from an output to an input to connect. Double-click a block to open it.</small>
+        <small>The op amp is a generic model with 1 MHz bandwidth and a ±10.5 V output range, not a particular part.</small>
+      </>
+    );
+  }
+  return <aside aria-label="Inspector">{content}</aside>;
+}

@@ -329,16 +329,16 @@ bool Circuit::advance(double t0, double h, int depth) {
     return advance(t0, 0.5 * h, depth + 1) && advance(t0 + 0.5 * h, 0.5 * h, depth + 1);
 }
 
-bool Circuit::reset() {
+bool Circuit::reset(double time) {
     error_.clear();
     if (!prepare()) return false;
-    time_ = origin_ = 0.0;
+    time_ = origin_ = time;
     count_ = 0;
     factorisations_ = iterations_ = 0;
     for (const Part& p : parts_)
         if (p.state >= 0) y_[static_cast<size_t>(p.state)] = p.initial;
-    sourceTime_ = 0.0;
-    edgeProbe_ = 1e-9 * step_;
+    sourceTime_ = time;
+    edgeProbe_ = time + 1e-6 * step_;
     if (!solve(Mode::Settle)) {
         // Op amps with positive feedback may have several settled states; start from zero output instead.
         std::fill(x_.begin(), x_.end(), 0.0);

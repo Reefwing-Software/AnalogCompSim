@@ -1,0 +1,235 @@
+// Draws the diagram and the inside of a block. Used for the screen and for exported figures.
+import type { Level } from '../../engine/js/engine.mjs';
+import { engineering, integratorOhms, summerOhms } from './circuit';
+import { type Point, branchPoint, inPort, outPort, wirePath } from './geometry';
+import { BLOCKS, type Block, type Project, type Wire } from './project';
+import type { Runner } from './runner';
+import type { Theme } from './theme';
+
+export type Pen = CanvasRenderingContext2D;
+export const FONT = '"IBM Plex Sans", system-ui, sans-serif';
+/** Outputs beyond this are marked as overloaded. The generic op amp stops at 10.5 V. */
+export const FULL_SCALE = 10;
+
+type XY = readonly [number, number];
+export function line(g: Pen, points: readonly XY[]) {
+  g.beginPath();
+  points.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.stroke();
+}
+type TextStyle = { colour: string; size?: number; weight?: number; align?: CanvasTextAlign };
+export function label(g: Pen, text: string, x: number, y: number, { colour, size = 13, weight = 400, align = 'center' }: TextStyle) {
+  g.font = `${weight} ${size}px ${FONT}`;
+  g.fillStyle = colour;
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.fillText(text, x, y);
+}
+export const volts = (v: number) => `${v < -0.005 ? '−' : '+'}${Math.abs(v).toFixed(2)} V`;
+
+export function voltageColour(t: Theme, v: number): string {
+  const strength = Math.min(1, Math.abs(v) / 8) ** 0.6, end = v >= 0 ? t.positive : t.negative;
+  return `rgb(${t.zero.map((z, i) => Math.round(z + (end[i] - z) * strength)).join()})`;
+}
+
+/** How far the moving dots have travelled along each wire or part, in canvas units. */
+export class Flow {
+  #travel = new Map<string, number>();
+  static readonly PER_VOLT = 9; // canvas units per second
+  add(key: string, value: number, seconds: number) {
+    const limited = Math.max(-12, Math.min(12, value));
+    this.#travel.set(key, (this.#travel.get(key) ?? 0) + limited * Flow.PER_VOLT * seconds);
+  }
+  get(key: string) { return this.#travel.get(key) ?? 0; }
+
+  /** Moves every dot on for `seconds` of viewing time. Currents are scaled so 0.1 mA moves like 1 V. */
+  advance(run: Runner, level: Level, open: string | null, seconds: number) {
+    for (const b of run.project.blocks) this.add(b.id, run.output(b.id, level), seconds);
+    const block = run.project.blocks.find((b) => b.id === open);
+    if (!block) return;
+    for (const part of PART_NAMES[block.type]) this.add(`${block.id}.${part}`, run.current(block.id, part) * 1e4, seconds);
+  }
+}
+const PART_NAMES: Record<Block['type'], string[]> = {
+  integrator: ['R1', 'C1'], summer: ['R1', 'R2', 'Rf'], inverter: ['R1', 'Rf'], coefficient: ['Rtop', 'Rbottom'], source: [],
+};
+
+function dots(g: Pen, points: readonly XY[], travel: number, colour: string) {
+  const gap = 24;
+  let next = ((travel % gap) + gap) % gap;
+  g.fillStyle = colour;
+  for (let i = 1; i < points.length; ++i) {
+    const [a, b] = points[i - 1], [x, y] = points[i], length = Math.hypot(x - a, y - b);
+    for (; next < length; next += gap) {
+      g.beginPath();
+      g.arc(a + ((x - a) * next) / length, b + ((y - b) * next) / length, 3.2, 0, 7);
+      g.fill();
+    }
+    next -= length;
+  }
+}
+const disc = (g: Pen, x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+const xy = (path: Point[]): XY[] => path.map((p) => [p.x, p.y]);
+
+export type Selection = { block: string } | { wire: Wire } | null;
+export type DiagramOptions = { level: Level; flow: Flow; selection?: Selection; ports?: boolean; print?: boolean };
+
+export function drawDiagram(g: Pen, p: Project, run: Runner, t: Theme, { level, flow, selection = null, ports = false, print = false }: DiagramOptions) {
+  const chosenWire = selection && 'wire' in selection ? selection.wire : null;
+  const chosenBlock = selection && 'block' in selection ? selection.block : null;
+  const same = (a: Wire, b: Wire) => a.to === b.to && a.port === b.port;
+  g.lineJoin = g.lineCap = 'round';
+
+  const paths = p.wires.map((w) => ({ w, path: xy(wirePath(p, w)), colour: voltageColour(t, run.output(w.from, level)) }));
+  for (const { w, path, colour } of paths) {
+    if (chosenWire && same(w, chosenWire)) {
+      g.strokeStyle = t.select; g.lineWidth = 9; g.globalAlpha = 0.3;
+      line(g, path);
+      g.globalAlpha = 1;
+    }
+    g.strokeStyle = colour; g.lineWidth = 2.6;
+    line(g, path);
+  }
+  for (const { w, path, colour } of paths) dots(g, path, flow.get(w.from), colour);
+  // A junction where two wires from one output part.
+  paths.forEach((a, i) => paths.slice(i + 1).forEach((b) => {
+    if (a.w.from !== b.w.from || a.path.length < 2 || b.path.length < 2) return;
+    const { x, y } = branchPoint(wirePath(p, a.w), wirePath(p, b.w));
+    g.fillStyle = a.colour;
+    disc(g, x, y, 5);
+  }));
+
+  for (const b of p.blocks) {
+    const side = b.flip ? -1 : 1, v = run.output(b.id, level), over = Math.abs(v) > FULL_SCALE, chosen = b.id === chosenBlock, inputs = BLOCKS[b.type].inputs;
+    g.save();
+    g.translate(b.x, b.y);
+    g.scale(side, 1);
+    g.lineWidth = 2.6;
+    for (let port = 0; port < inputs; ++port) {
+      const y = inPort(b, port).y - b.y;
+      g.strokeStyle = voltageColour(t, run.input(b.id, port, level));
+      line(g, [[-44, y], [-22, y]]);
+    }
+    g.strokeStyle = voltageColour(t, v);
+    line(g, [[22, 0], [44, 0]]);
+    g.fillStyle = t.fill;
+    g.strokeStyle = over ? t.over : chosen ? t.select : t.ink;
+    g.lineWidth = chosen || over ? 3 : 2;
+    g.beginPath();
+    if (b.type === 'integrator') { g.rect(-32, -30, 11, 60); g.moveTo(-21, -30); g.lineTo(34, 0); g.lineTo(-21, 30); g.closePath(); }
+    else if (b.type === 'summer') { g.moveTo(-28, -34); g.lineTo(34, 0); g.lineTo(-28, 34); g.closePath(); }
+    else if (b.type === 'inverter') { g.moveTo(-22, -22); g.lineTo(20, 0); g.lineTo(-22, 22); g.closePath(); g.moveTo(29, 0); g.arc(24.5, 0, 4.5, 0, 7); }
+    else g.arc(0, 0, 25, 0, 7);
+    g.fill();
+    g.stroke();
+    g.restore();
+
+    if (b.type === 'integrator') label(g, '∫', b.x - side * 6, b.y + 1, { size: 22, colour: t.ink });
+    if (b.type === 'summer') label(g, 'Σ', b.x - side * 11, b.y + 1, { size: 19, colour: t.ink });
+    if (b.type === 'coefficient') label(g, b.value.toFixed(2), b.x, b.y + 1, { size: 15, weight: 600, colour: t.ink });
+    if (b.type === 'source') {
+      g.strokeStyle = t.ink; g.lineWidth = 2;
+      const shape: XY[] = b.shape === 'sine' ? Array.from({ length: 21 }, (_, i) => [b.x - 13 + i * 1.3, b.y - 8 * Math.sin((i / 20) * 2 * Math.PI)])
+        : b.shape === 'square' ? [[-14, 7], [-14, -7], [0, -7], [0, 7], [14, 7], [14, -7]].map(([x, y]) => [b.x + x, b.y + y])
+          : [[b.x - 13, b.y], [b.x + 13, b.y]];
+      line(g, shape);
+    }
+    label(g, b.name, b.x, b.y + (print ? 56 : 50), { size: print ? 23 : 15, weight: 600, colour: t.ink });
+    if (!print) label(g, (over ? 'Overload ' : '') + volts(v), b.x, b.y + 69, { size: 14, colour: over ? t.over : t.dim });
+    if (ports) {
+      g.lineWidth = 2; g.fillStyle = t.bg;
+      for (const q of [outPort(b), ...Array.from({ length: inputs }, (_, i) => inPort(b, i))]) {
+        g.strokeStyle = t.ink;
+        g.beginPath(); g.arc(q.x, q.y, 5, 0, 7); g.fill(); g.stroke();
+      }
+    }
+  }
+}
+
+/** The op amp circuit inside a block, coloured by its simulated voltages and currents. */
+export function drawParts(g: Pen, b: Block, run: Runner, t: Theme, flow: Flow, print = false) {
+  const v = run.output(b.id, 'component'), u = [run.input(b.id, 0, 'component'), run.input(b.id, 1, 'component')];
+  const wire = (points: XY[], voltage: number) => { g.strokeStyle = voltageColour(t, voltage); line(g, points); };
+  const note = (text: string, x: number, y: number, style: Partial<TextStyle> & { shift?: number } = {}) =>
+    label(g, text, x, y + (print ? style.shift ?? 0 : 0), { colour: t.ink, ...style, size: Math.max(style.size ?? 15, print ? 23 : 0) });
+  const resistor = (x: number, y: number, length: number) =>
+    line(g, [[x, y], ...Array.from({ length: 6 }, (_, i): XY => [x + (length * (i + 0.5)) / 6, y + (i % 2 ? 8 : -8)]), [x + length, y]]);
+  const ground = (x: number, y: number) => {
+    g.strokeStyle = voltageColour(t, 0);
+    for (const [half, down] of [[14, 0], [9, 6], [4, 12]]) line(g, [[x - half, y + down], [x + half, y + down]]);
+  };
+  const amp = (top: '+' | '−') => {
+    g.fillStyle = t.fill; g.strokeStyle = t.ink; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(40, -48); g.lineTo(130, 0); g.lineTo(40, 48); g.closePath(); g.fill(); g.stroke();
+    note(top, 53, -22, { size: 18 });
+    note(top === '+' ? '−' : '+', 53, 22, { size: 18 });
+    note('U1', 80, 0, { weight: 600 });
+    g.lineWidth = 2.6;
+  };
+  const moving = (points: XY[], part: string) => dots(g, points, flow.get(`${b.id}.${part}`), t.ink);
+  g.lineJoin = g.lineCap = 'round';
+  g.lineWidth = 2.6;
+
+  if (b.type === 'coefficient') {
+    wire([[-230, -60], [-130, -60], [-130, -40]], u[0]);
+    g.save(); g.translate(-130, -40); g.rotate(Math.PI / 2); g.strokeStyle = voltageColour(t, u[0] * 0.6); resistor(0, 0, 90); g.restore();
+    wire([[-130, 50], [-130, 70]], 0);
+    ground(-130, 70);
+    moving([[-230, -60], [-130, -60], [-130, -40]], 'Rtop');
+    const y = 50 - 90 * b.value;
+    wire([[-118, y], [-60, y], [-60, -22], [40, -22]], v);
+    g.fillStyle = voltageColour(t, v);
+    g.beginPath(); g.moveTo(-121, y); g.lineTo(-109, y - 6); g.lineTo(-109, y + 6); g.fill();
+    amp('+');
+    wire([[40, 22], [15, 22], [15, 90], [175, 90], [175, 0]], v);
+    wire([[130, 0], [250, 0]], v);
+    note('P1  10 kΩ', -200, 10);
+    note(`Set to ${b.value.toFixed(2)}`, -200, 31, { colour: t.dim, size: 14, shift: 6 });
+  } else if (b.type !== 'source') {
+    const integrator = b.type === 'integrator', two = b.type === 'summer';
+    const ohms = b.type === 'integrator' ? [integratorOhms(b)] : b.type === 'summer' ? b.gains.map(summerOhms) : [10e3];
+    ohms.forEach((r, i) => {
+      const y = i ? 60 : -22, after: XY[] = i ? [[-90, y], [-60, y], [-60, -22]] : [[-90, y], [-10, y]];
+      wire([[-230, y], [-170, y]], u[i]);
+      g.strokeStyle = voltageColour(t, u[i] / 2);
+      resistor(-170, y, 80);
+      wire(after, 0);
+      moving([[-230, y], [-170, y]], `R${i + 1}`);
+      moving(after, `R${i + 1}`);
+      note(`R${i + 1}  ${engineering(r, 'Ω')}`, -130, y + 27, { shift: 5 });
+    });
+    const feedback = integrator ? 'C1' : 'Rf', [left, right] = integrator ? [68, 82] : [40, 110];
+    wire([[-10, -22], [40, -22]], 0);
+    wire([[-10, -22], [-10, -120], [left, -120]], 0);
+    wire([[right, -120], [175, -120], [175, 0]], v);
+    if (b.type === 'integrator') {
+      g.lineWidth = 4;
+      wire([[68, -136], [68, -104]], 0);
+      wire([[82, -136], [82, -104]], v);
+      g.lineWidth = 2.6;
+      note(`C1  ${engineering(b.farads, 'F')}`, 75, -84);
+    } else {
+      g.strokeStyle = voltageColour(t, v / 2);
+      resistor(40, -120, 70);
+      note('Rf  10 kΩ', 75, -94);
+    }
+    // The engine's feedback part runs from output to summing node, so its current is drawn that way.
+    moving([[175, 4], [175, -120], [right + 4, -120]], feedback);
+    moving([[left - 4, -120], [-10, -120], [-10, -22]], feedback);
+    g.fillStyle = voltageColour(t, 0);
+    for (const x of two ? [-10, -60] : [-10]) disc(g, x, -22, 5);
+    wire([[40, 22], [15, 22], [15, 62]], 0);
+    ground(15, 62);
+    amp('−');
+    wire([[130, 0], [250, 0]], v);
+  }
+  g.fillStyle = voltageColour(t, v);
+  disc(g, 175, 0, 5);
+  const first = b.type === 'coefficient' ? -60 : -22;
+  (b.type === 'summer' ? [first, 60] : [first]).forEach((y, i) => {
+    note(volts(u[i]), -238, y, { align: 'right', weight: 600 });
+    note(b.type === 'summer' ? `Input ${'AB'[i]}` : 'Input', -238, y - 20, { align: 'right', colour: t.dim, size: 14, shift: -7 });
+  });
+  note(volts(v), 258, 0, { align: 'left', weight: 600 });
+  note('Output', 258, -20, { align: 'left', colour: t.dim, size: 14, shift: -7 });
+}

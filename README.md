@@ -2,7 +2,19 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype. The [live engine](engine/README.md) runs integrator, summer and coefficient blocks. There is no editor or release yet, and the features below describe the intended design.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures. Loose components inside a design, PCB hand-off and desktop packages are still to come.
+
+## Try it
+
+You need Node.js 20 or later and [Emscripten](https://emscripten.org/) for the simulation engine.
+
+```sh
+npm ci
+npm run build:engine
+npm run dev
+```
+
+`npm test` runs the engine and editor tests. `npm run build` followed by `npm run test:e2e` runs the browser tests.
 
 ## Planned features
 

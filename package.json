@@ -6,12 +6,28 @@
   "license": "MIT",
   "description": "Open-source analog computer simulator",
   "scripts": {
+    "dev": "vite --config vite.config.ts",
     "build:engine": "sh engine/build-wasm.sh",
-    "test": "node --test engine/test/*.test.mjs",
-    "bench": "node engine/test/bench.mjs",
-    "build:demo": "node demo/build.mjs"
+    "build:demo": "node demo/build.mjs",
+    "build": "tsc && vite build --config vite.config.ts",
+    "test": "node --test engine/test/*.test.mjs && vitest run --config vite.config.ts",
+    "test:e2e": "playwright test",
+    "bench": "node engine/test/bench.mjs"
   },
   "devDependencies": {
-    "eecircuit-engine": "1.9.0"
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "eecircuit-engine": "1.9.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "gifenc": "^1.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

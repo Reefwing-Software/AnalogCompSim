@@ -34,7 +34,7 @@ export class Simulation {
       this.step = circuit.step ?? 5e-6;
       this.#check(wasm.acs_set_step(this.#ptr, this.step));
       for (const e of circuit.elements) this.#add(e);
-      this.reset();
+      this.reset(circuit.startTime);
     } catch (error) {
       this.dispose();
       throw error;
@@ -111,7 +111,8 @@ export class Simulation {
     this.#elements.set(e.id, index);
   }
 
-  reset() { this.#check(this.#wasm.acs_reset(this.#ptr)); }
+  /** Goes to `time` with every capacitor and integral at its initial voltage. */
+  reset(time = 0) { this.#check(this.#wasm.acs_reset(this.#ptr, time)); }
 
   /**
    * Runs the circuit and records node voltages.

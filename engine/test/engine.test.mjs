@@ -92,6 +92,23 @@ test('a switch changed during a run takes effect', () => {
   assert.ok(Math.abs(sim.voltage('b') - 5) < 1e-3);
 });
 
+test('a run can be continued from saved voltages', () => {
+  const circuit = (startTime, initial) => ({
+    startTime,
+    elements: [
+      { id: 'V1', type: 'voltage', nodes: ['in', 'gnd'], wave: { kind: 'sine', amplitude: 5, hertz: 130 } },
+      { id: 'A1', type: 'integrator', out: 'out', inputs: [{ node: 'in', gain: 1000 }], initial },
+    ],
+  });
+  const whole = engine.simulate(circuit(0, 1), 'component');
+  whole.run({ samples: 1000 });
+  const rest = engine.simulate(circuit(whole.time, whole.state('A1.C1')), 'component');
+  whole.run({ samples: 1000 });
+  rest.run({ samples: 1000 });
+  assert.ok(Math.abs(rest.time - whole.time) < 1e-12);
+  assert.ok(Math.abs(rest.voltage('out') - whole.voltage('out')) < 1e-4);
+});
+
 test('the same circuit always gives the same numbers', () => {
   const run = () => engine.simulate(dampedOscillator(), 'component').run({ samples: 2000, probes: ['pos', 'vel'] });
   assert.deepEqual(run(), run());
