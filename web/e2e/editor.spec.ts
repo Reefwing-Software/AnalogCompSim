@@ -133,7 +133,11 @@ for (const [preset, size, type] of [['png', [1400, 1120], '\x89PNG'], ['ieee', [
     const bytes = await readFile(await (await download).path());
     expect(bytes.toString('latin1', 0, type.length)).toBe(type);
     expect(bytes.length).toBeLessThan(25e6);
-    // Rendering again gives the same picture.
+    // Save has taken the place of Render, which comes back when the preset changes. Rendering again gives the same picture.
+    await expect(dialog.getByRole('button', { name: 'Render' })).toHaveCount(0);
+    await dialog.getByLabel('Figure preset').selectOption(preset === 'png' ? 'ieee' : 'png');
+    await expect(dialog.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await dialog.getByLabel('Figure preset').selectOption(preset);
     await dialog.getByRole('button', { name: 'Render' }).click();
     await expect(dialog.getByRole('status')).toContainText(' px,', { timeout: 30_000 });
     const second = page.waitForEvent('download');
@@ -167,6 +171,7 @@ test('shows that a slow figure is being made, and makes it even if a font never 
   await expect(dialog.getByRole('status')).toContainText('1400 × 1120 px', { timeout: 30_000 });
   await expect(dialog.getByRole('img', { name: 'Preview of the figure' })).toBeInViewport();
   // Closing during the work stops it.
+  await dialog.getByLabel('Figure preset').selectOption('ieee');
   await dialog.getByRole('button', { name: 'Render' }).click();
   await expect(dialog.getByRole('status')).toContainText(/Rendering… \d+%/);
   await dialog.getByRole('button', { name: 'Close' }).click();
@@ -433,6 +438,17 @@ test('adds an op amp and exchanges its inputs', async ({ page }) => {
   await inspector(page).getByRole('button', { name: 'Flip' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(inspector(page)).toContainText('Half of an MCP6002');
+});
+
+test('reads another letter after a click on its pixels', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Letter reader');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(inspector(page)).toContainText('Op amp');
+  await page.getByLabel('New project or example').selectOption('Steering crossbar');
+  await inspector(page).getByLabel('Wall left').fill('1');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).toContainText('MCP6002');
 });
 
 test('shows the Lorenz attractor in the X-Y view and opens a multiplier', async ({ page }) => {

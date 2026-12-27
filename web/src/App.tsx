@@ -9,6 +9,7 @@ import { Stage } from './Stage';
 import { TruthDialog } from './TruthDialog';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, type BlockType, EXAMPLES, isEmpty } from './project';
+import { CROSSBARS } from './crossbar';
 import { NEURAL } from './neurons';
 import { REFLEXES } from './reflexes';
 import { CHOICES, type Choice, PALETTE } from './wiring';
@@ -93,14 +94,14 @@ export function App({ editor }: { editor: Editor }) {
         <span className="space" />
         <select
           aria-label="New project or example" value=""
-          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else if (e.target.value === 'circuit') editor.clearCircuit(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value] ?? NEURAL[e.target.value]); }}
+          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else if (e.target.value === 'circuit') editor.clearCircuit(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value] ?? NEURAL[e.target.value] ?? CROSSBARS[e.target.value]); }}
         >
           <option value="" disabled>New</option>
           <option value="new">Empty project</option>
           <option value="circuit">Empty circuit</option>
           <optgroup label="Block diagrams">{Object.keys(EXAMPLES).map((name) => <option key={name}>{name}</option>)}</optgroup>
           <optgroup label="Primal Layers reflexes">{Object.keys(REFLEXES).map((name) => <option key={name}>{name}</option>)}</optgroup>
-          <optgroup label="Neural circuits">{Object.keys(NEURAL).map((name) => <option key={name}>{name}</option>)}</optgroup>
+          <optgroup label="Neural circuits">{Object.keys({ ...NEURAL, ...CROSSBARS }).map((name) => <option key={name}>{name}</option>)}</optgroup>
         </select>
         <button onClick={() => file.current!.click()}>Open</button>
         <input

@@ -43,8 +43,9 @@ export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () 
           <select aria-label="Figure preset" value={preset} disabled={busy} onChange={(e) => { setPreset(e.target.value as Preset); setFigure(null); setStatus(''); }}>
             {Object.entries(PRESETS).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
           </select>
-          <button className="main" disabled={busy} onClick={() => void render()}>{busy ? 'Rendering…' : 'Render'}</button>
-          <button disabled={busy || !figure} onClick={() => void save(figure!)}>Save</button>
+          {/* The same project always gives the same figure, so there is nothing more to render until the preset changes. */}
+          {figure ? <button key="save" className="main" autoFocus onClick={() => void save(figure)}>Save</button>
+            : <button key="render" className="main" disabled={busy} onClick={() => void render()}>{busy ? 'Rendering…' : 'Render'}</button>}
           <button onClick={() => dialog.current!.close()}>Close</button>
         </div>
         {figure && <img src={figure.url} alt="Preview of the figure" />}
