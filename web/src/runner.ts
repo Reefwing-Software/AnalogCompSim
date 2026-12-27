@@ -7,7 +7,7 @@ import { type Nets, type Part, type Terminal, carryNets, ends, hasSource, netsOf
 /** Seconds of circuit time between recorded points. */
 export const SAMPLE = 50e-6;
 /** Longest stretch of circuit time kept for the scope. */
-export const LONGEST_WINDOW = 0.2;
+export const LONGEST_WINDOW = 1;
 const STRIDE = Math.round(SAMPLE / STEP);
 const LEVELS = ['ideal', 'component'] as const;
 

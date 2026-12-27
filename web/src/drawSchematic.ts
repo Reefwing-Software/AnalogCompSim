@@ -2,7 +2,7 @@
 import { engineering } from './circuit';
 import { FONT, Flow, type Pen, disc, dots, label, line, voltageColour, volts } from './draw';
 import type { Readings, SchematicRunner } from './runner';
-import { type Part, type PartOf, type Schematic, endUsed, ends, inputOffsets, lengthOf } from './schematic';
+import { DECODER, type Part, type PartOf, type Schematic, endUsed, ends, inputOffsets, lengthOf } from './schematic';
 import type { Theme } from './theme';
 
 type XY = readonly [number, number];
@@ -52,7 +52,8 @@ function highlight(g: Pen, p: Part, t: Theme) {
   g.strokeStyle = t.select;
   g.globalAlpha = 0.3;
   g.lineWidth = p.type === 'wire' ? 8 : 26;
-  if (p.type === 'timer') { const w = 4 * p.pitch; g.strokeRect(p.from[0] + w / 4, p.from[1] + 8, w / 2, w - 16); } else line(g, [p.from, p.to]);
+  if (p.type === 'decoder') g.strokeRect(p.from[0] + 16, p.from[1] - 12, DECODER.width - 32, DECODER.height + 24);
+  else if (p.type === 'timer') { const w = 4 * p.pitch; g.strokeRect(p.from[0] + w / 4, p.from[1] + 8, w / 2, w - 16); } else line(g, [p.from, p.to]);
   g.globalAlpha = 1;
 }
 
@@ -191,6 +192,19 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: 
       break;
     }
     case 'gate': drawGate(g, p, t, colours, along, length); break;
+    case 'decoder': {
+      const right = x + DECODER.width, names = ['A0', 'A1', 'A2', 'E'];
+      // The outputs are active low, so each has a bubble.
+      points.forEach(([a, b], i) => stroke(colours[i], [a, b], i < 4 ? [a + 16, b] : [a - 9, b]));
+      g.fillStyle = t.fill; g.strokeStyle = t.ink;
+      g.beginPath(); g.roundRect(x + 16, y - 12, DECODER.width - 32, DECODER.height + 24, 4); g.fill(); g.stroke();
+      points.forEach(([, b], i) => {
+        if (i > 3) { g.fillStyle = t.fill; g.beginPath(); g.arc(right - 12.5, b, 3.5, 0, 7); g.fill(); g.stroke(); }
+        label(g, names[i] ?? `${i - 4}`, i < 4 ? x + 20 : right - 20, b, { colour: t.dim, size: size - 1.5, align: i < 4 ? 'left' : 'right' });
+      });
+      label(g, '138', x + DECODER.width / 2, y + DECODER.height / 2, { colour: t.ink, size: 12, weight: 600 });
+      break;
+    }
     case 'timer': {
       const w = 4 * p.pitch, inset = p.pitch / 2, right = x + w, bottom = y + w;
       const names = ['GND', 'TRIG', 'OUT', 'RST', 'CTRL', 'THR', 'DIS', 'VCC'];
@@ -251,6 +265,7 @@ export function reading(p: Part, run: SchematicRunner): string {
     case 'transistor': return `${volts(v[0] - v[2])} from collector to emitter, ${engineering(run.current(p.id), 'A')} into the collector, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'mosfet': return `${volts(v[0] - v[2])} from drain to source, ${engineering(run.current(p.id), 'A')} into the drain, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'gate': return `Output ${volts(v.at(-1)!)}.`;
+    case 'decoder': { const low = v.slice(4).findIndex((u) => u < p.high / 2); return low < 0 ? 'Every output is high.' : `Output ${low} is low.`; }
     case 'timer': return `Output ${volts(v[2])}.`;
     default: return `${volts(v[0])}.`;
   }

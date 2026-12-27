@@ -3,7 +3,7 @@
 import { GND, type Placed, hasBoard, numbered } from './board';
 import { engineering } from './circuit';
 import {
-  BUTTON, CAPACITORS, DECOUPLING, DIODE, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, MOSFET_AMPS, NMOS, NPN, PMOS, PNP, POWER_DIODE, TERMINAL, TIMER, TIMING,
+  BUTTON, CAPACITORS, DECODER_CHIP, DECOUPLING, DIODE, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, MOSFET_AMPS, NMOS, NPN, PMOS, PNP, POWER_DIODE, TERMINAL, TIMER, TIMING,
   TRIMMERS, BULK, nearestIn, nearestOhms, resistor,
 } from './parts';
 import type { Project } from './project';
@@ -41,18 +41,24 @@ const CHIP_PINS: Record<Logic, string[][]> = (() => {
   return {
     not: [['1', '2'], ['3', '4'], ['5', '6'], ['9', '8'], ['11', '10'], ['13', '12']],
     and: quad, or: quad, xor: quad, nand: quad,
+    nand3: [['1', '2', '13', '12'], ['3', '4', '5', '6'], ['9', '10', '11', '8']],
+    nand4: [['1', '2', '4', '5', '6'], ['9', '10', '12', '13', '8']],
     nor: [['2', '3', '1'], ['5', '6', '4'], ['8', '9', '10'], ['11', '12', '13']],
   };
 })();
+/** Pins of A0 to A2, E and outputs 0 to 7, in the order of the ends of a decoder. */
+export const DECODER_PINS = ['1', '2', '3', '6', '15', '14', '13', '12', '11', '10', '9', '7'];
 const DIP_PINS = [['1', '8'], ['2', '7'], ['3', '6'], ['4', '5']];
 const VOLTS = [3, 6] as const;
 const PULL_DOWN = 100e3;
 const MAX_SIGNALS = 9;
 
+/** Whether an end of a part only listens to its net, as the inputs of logic do. */
+const listens = (part: Part, end: number) => (part.type === 'gate' && end < part.inputs) || (part.type === 'decoder' && end < 4);
 const constantRails = ({ parts }: Schematic) => parts.filter((p): p is PartOf<'rail'> => p.type === 'rail' && p.shape === 'constant' && p.volts !== 0);
 /** Every supply voltage that the parts of a circuit expect. */
 function supplies(s: Schematic): number[] {
-  const gates = s.parts.filter((p) => p.type === 'gate').map((p) => p.high);
+  const gates = s.parts.filter((p) => p.type === 'gate' || p.type === 'decoder').map((p) => p.high);
   return [...new Set([...constantRails(s).map((p) => p.volts), ...gates].map((v) => Number(v.toPrecision(6))))];
 }
 
@@ -64,7 +70,7 @@ export function boardProblem(p: Project): string | null {
   const volts = supplies(s);
   if (volts.length > 1 || volts.some((v) => v < VOLTS[0] || v > VOLTS[1])) return `EasyEDA export needs one supply from ${VOLTS[0]} V to ${VOLTS[1]} V. This circuit uses ${volts.map((v) => `${v} V`).join(' and ')}.`;
   if (!volts.length && s.parts.some((q) => q.type === 'timer')) return 'EasyEDA export needs a constant supply for the 555 timer.';
-  const slanted = s.parts.find((q) => !['wire', 'label', 'text', 'output', 'input', 'rail', 'ground', 'pot', 'timer'].includes(q.type) && q.from[0] !== q.to[0] && q.from[1] !== q.to[1]);
+  const slanted = s.parts.find((q) => !['wire', 'label', 'text', 'output', 'input', 'rail', 'ground', 'pot', 'timer', 'decoder'].includes(q.type) && q.from[0] !== q.to[0] && q.from[1] !== q.to[1]);
   return slanted ? `EasyEDA export needs every part level or upright, and ${slanted.id} is drawn at an angle.` : null;
 }
 
@@ -96,7 +102,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
   const inputNets = new Map<string, string>(), grounded: string[] = [];
   for (const q of all) if (q.type === 'input' || (q.type === 'rail' && q.shape !== 'constant')) { const n = nets.at(q.from)!; if (!names.has(n) && !inputNets.has(n)) inputNets.set(n, titleOf(q, nets)); }
   for (const [n, list] of touching) {
-    if (names.has(n) || !list.every(({ part, end }) => part.type === 'gate' && end < part.inputs)) continue;
+    if (names.has(n) || !list.every(({ part, end }) => listens(part, end))) continue;
     if (labelled.has(n)) inputNets.set(n, labelled.get(n)!); else { names.set(n, GND); grounded.push(...list.map((t) => t.part.id)); }
   }
   for (const [n, list] of touching) if (!names.has(n) && list.length === 1 && list[0].part.type === 'timer' && list[0].end === 3) names.set(n, supplyNet!);
@@ -123,7 +129,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
     return { chip: group.chip, pins };
   };
   const gate = (logic: Logic, on: string[]): LogicUnit => ({ ...unit(logic, on), logic });
-  const timers: Placed[] = [];
+  const timers: Placed[] = [], decoders: Placed[] = [];
   /** Nets whose voltage sets when a timer switches. */
   const timing = new Set(all.flatMap((q) => (q.type === 'timer' ? [nets.at(ends(q)[5])!] : [])));
   const nameOf = (q: Part) => (titleOf(q, nets) === q.id ? '' : ` (${titleOf(q, nets)})`);
@@ -185,6 +191,14 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
         drawn.set(q.id, placed);
         break;
       }
+      case 'decoder': {
+        // An output that nothing uses is left open.
+        const on = at.map((e, i) => (i > 3 && touching.get(nets.at(e)!)!.length === 1 && !labelled.has(nets.at(e)!) ? `${OPEN}${q.id}.${i}` : net(e)));
+        const placed = place('U', DECODER_CHIP, { ...Object.fromEntries(on.map((name, i) => [DECODER_PINS[i], name])), 4: GND, 5: GND, 8: GND, 16: supplyNet! });
+        decoders.push(placed);
+        drawn.set(q.id, placed);
+        break;
+      }
       case 'timer': {
         const pins = Object.fromEntries(at.map((e, i) => {
           if (i === 0 && !q.groundPin) return ['1', GND];
@@ -209,6 +223,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
         break;
       case 'gate': {
         const inputs = n.slice(0, -1), out = n.at(-1)!, plain = q.kind, inverted: Logic | null = q.kind === 'and' ? 'nand' : q.kind === 'or' ? 'nor' : null;
+        if (plain === 'and' && q.invert && (inputs.length === 3 || inputs.length === 4)) { drawn.set(q.id, gate(inputs.length === 3 ? 'nand3' : 'nand4', [...inputs, out])); break; }
         if (inputs.length === 1 && q.invert) { drawn.set(q.id, gate('not', [...inputs, out])); break; }
         if (inputs.length === 2 && !(q.invert && !inverted)) { drawn.set(q.id, gate(q.invert ? inverted! : plain, [...inputs, out])); break; }
         // One input is a buffer, more than two are a chain, and an inverted XOR is an XOR and an inverter.
@@ -244,9 +259,10 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
     return { chip, decoupling: gates ? place('C', DECOUPLING, { 1: supplyNet!, 2: GND }) : null, grounded: low, open };
   });
   for (const timer of timers) added.push(place('C', DECOUPLING, { 1: timer.pins[8], 2: GND }));
+  for (const decoder of decoders) added.push(place('C', DECOUPLING, { 1: decoder.pins[16], 2: GND }));
   const supply = supplyNet ? { header: place('J', HEADER_2, { 1: supplyNet, 2: GND }), bulk: place('C', BULK, { 1: supplyNet, 2: GND }) } : null;
   // An input that is not connected would float, so each one that a gate reads is held low.
-  for (const n of inputNets.keys()) if (touching.get(n)?.some((t) => t.part.type === 'gate')) added.push(place('R', resistor(PULL_DOWN), { 1: names.get(n)!, 2: GND }));
+  for (const n of inputNets.keys()) if (touching.get(n)?.some((t) => listens(t.part, t.end))) added.push(place('R', resistor(PULL_DOWN), { 1: names.get(n)!, 2: GND }));
 
   const inputNames = new Set(inputNets.values()), seen = new Set<string>();
   // A label that is there more than once joins parts of the drawing, so it is not an output of the board.

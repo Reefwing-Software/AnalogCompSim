@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into one shield with four nerves, and other Falstad files open if they use the same kinds of part. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
 
 ## Try it
 
@@ -31,21 +31,33 @@ Choose a reflex circuit from the **New** menu, or open a text file saved by the 
 | PWM generator | A 555 timer sets the speed of a motor |
 | H-bridge driver | Gives the left motors their enable and direction |
 | Reflex shield | All of them as one board, with four nerves and both motor groups |
+| Compact reflex shield | The same behaviour from 8 logic chips in place of 21 |
 
 ### Reflex shield
 
-`web/src/shield.ts` builds the shield from the six unchanged files. Each nerve has its own one-shot, DIP switch and request gates. Labels with the same name join the sheets. Three things differ from the separate circuits:
+`web/src/shield.ts` builds the shield from the six unchanged files. Each nerve has its own one-shot, DIP switch and request gates. Labels with the same name join the sheets. Four things differ from the separate circuits:
 
 - OR gates combine the requests of the four nerves. The article describes this stage, but no file holds it.
 - The H-bridge driver is there twice, for the left and right motors.
 - The PWM generator keeps its timer and leaves out its transistor and motor, because the shield drives H-bridges.
+- The one-shots use 1 MΩ and 470 nF, so a reflex lasts 1.1 RC, which is 0.52 s. The 11 ms of the file is only one or two PWM pulses.
 
 The nerves start as avoid left, avoid right, approach left and freeze. Hold a sensor in the panel to see the motors respond. The tests compare the motion with the article for sets of sensors, classes and sides, and work the exported board beside the drawing.
 
-Before you build it:
+The first shield takes 21 logic chips and five timers. The **compact reflex shield** has the same nerves, connectors and motion with 8 logic chips:
 
-- The one-shots keep the 11 ms pulse of their file. The PWM period is 9.4 ms, so a short touch gives the motors only one or two pulses. The pulse lasts 1.1 RC, so 47 kΩ in place of the 1 kΩ timing resistor gives about 0.5 s.
-- It takes 21 logic chips and five timers.
+| Chips | Job |
+| --- | --- |
+| 4 × 74HC138 | Each decodes the DIP switch of a nerve into one request while the one-shot is on |
+| 2 × 74HC20 | Combine the requests of the four nerves |
+| 1 × 74HC02 | Steering: the direction of each side |
+| 1 × 74HC10 | Enable: PWM, no freeze, and something to do |
+
+Eight diodes and a resistor combine the freeze requests. Both sides share the enable signal, as they always agree in the first shield. A direction output can differ from the first shield while the motors are off, where it has no effect.
+
+Before you build either:
+
+- The length of a reflex follows the values of its resistor and capacitor, so a capacitor that is 10% off changes it by 10%. A second touch during a reflex does not extend it.
 - The outputs are logic levels for a separate motor driver. The simulation does not cover the driver, gate delays or the state at power-up.
 
 ### Drawing and editing

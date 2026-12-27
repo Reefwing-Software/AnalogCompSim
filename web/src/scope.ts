@@ -138,13 +138,18 @@ function drawLanes(g: Pen, left: number, top: number, width: number, height: num
     g.strokeStyle = t.traces[i];
     g.lineWidth = 2;
     g.beginPath();
-    let drawing = false;
+    // A level stretch is one line, however many points it has.
+    let drawn: number | null = null, skipped: [number, number] | null = null;
     for (const r of rows) {
-      const v = r.component[column];
-      if (Number.isNaN(v)) { drawing = false; continue; }
-      if (drawing) g.lineTo(x(r.t), y(v)); else g.moveTo(x(r.t), y(v));
-      drawing = true;
+      const v = r.component[column], at = x(r.t), to = y(v);
+      if (Number.isNaN(v)) { if (skipped) g.lineTo(...skipped); drawn = skipped = null; continue; }
+      if (drawn === null) g.moveTo(at, to);
+      else if (Math.abs(to - drawn) < 0.1) { skipped = [at, to]; continue; }
+      else { if (skipped) g.lineTo(...skipped); g.lineTo(at, to); }
+      drawn = to;
+      skipped = null;
     }
+    if (skipped) g.lineTo(...skipped);
     g.stroke();
     const v = read?.component[column] || 0;
     if (read) { g.fillStyle = t.traces[i]; g.beginPath(); g.arc(x(read.t), y(v), 3.5, 0, 7); g.fill(); }
