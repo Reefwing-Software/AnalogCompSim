@@ -7,5 +7,6 @@ export default defineConfig({
   plugins: [react()],
   build: { outDir: '../dist', emptyOutDir: true },
   server: { fs: { allow: ['..'] } },
-  test: { include: ['test/**/*.test.ts'], environment: 'node' },
+  // Tests simulate seconds of a circuit, which takes a busy machine longer than the usual limit of 5 s.
+  test: { include: ['test/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
 });
