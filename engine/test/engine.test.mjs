@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { Simulation as Ngspice } from 'eecircuit-engine';
+import { expand, nearestE96 } from '../js/blocks.mjs';
+import { loadEngine } from '../js/engine.mjs';
+import { toNgspice } from '../js/ngspice.mjs';
+import { dampedOscillator } from './circuits.mjs';
+
+const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-engine.wasm', import.meta.url)));
+let spice;
+
+/** Largest difference in volts between the live engine and ngspice, ignoring times where skip(time) is true. */
+async function compare(t, circuit, { stop, probes, skip = () => false }) {
+  if (!spice) { spice = new Ngspice(); await spice.start(); }
+  const sim = engine.simulate(circuit, 'component');
+  const { netlist, names } = toNgspice(sim, { stop: stop * 1.01, step: 1e-6 });
+  spice.setNetList(netlist);
+  const result = await spice.runSim();
+  const column = (name) => {
+    const i = result.variableNames.findIndex((v) => v.toLowerCase() === name);
+    assert.notEqual(i, -1, `ngspice returned no ${name}: ${result.variableNames}`);
+    return result.data[i].values;
+  };
+  const time = column('time');
+  assert.ok(time.at(-1) >= stop, 'ngspice reached the end time');
+  const reference = probes.map((p) => column(`v(${names.get(p)})`));
+
+  const rows = sim.run({ samples: Math.round(stop / sim.step), probes });
+  const width = probes.length + 1, worst = probes.map(() => 0), when = probes.map(() => 0);
+  let k = 0;
+  for (let i = 0; i < rows.length; i += width) {
+    const now = rows[i];
+    while (time[k + 1] < now) ++k;
+    if (skip(now)) continue;
+    const f = (now - time[k]) / (time[k + 1] - time[k]);
+    probes.forEach((_, p) => {
+      const want = reference[p][k] + f * (reference[p][k + 1] - reference[p][k]);
+      const error = Math.abs(rows[i + 1 + p] - want);
+      if (error > worst[p]) { worst[p] = error; when[p] = now; }
+    });
+  }
+  probes.forEach((p, i) => t.diagnostic(`${p}: largest difference ${(worst[i] * 1000).toFixed(3)} mV at ${(when[i] * 1000).toFixed(3)} ms`));
+  sim.dispose();
+  return Math.max(...worst);
+}
+
+test('ideal blocks follow the exact damped oscillator', () => {
+  const w = 1000, z = 0.1, wd = w * Math.sqrt(1 - z * z);
+  const rows = engine.simulate(dampedOscillator({ w, z }), 'ideal').run({ samples: 4000, probes: ['pos'] });
+  let worst = 0;
+  for (let i = 0; i < rows.length; i += 2) {
+    const t = rows[i];
+    worst = Math.max(worst, Math.abs(rows[i + 1] - 5 * Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t))));
+  }
+  assert.ok(worst < 1e-4, `largest error ${worst} V`);
+});
+
+test('component oscillator agrees with ngspice', async (t) => {
+  assert.ok(await compare(t, dampedOscillator(), { stop: 20e-3, probes: ['pos', 'vel', 'acc'] }) < 2e-3);
+});
+
+test('saturating integrator with a square wave agrees with ngspice', async (t) => {
+  const circuit = {
+    step: 5e-6,
+    elements: [
+      { id: 'V1', type: 'voltage', nodes: ['in', 'gnd'], wave: { kind: 'square', offset: -4, amplitude: 9, hertz: 130, duty: 0.5 } },
+      { id: 'A1', type: 'integrator', out: 'out', inputs: [{ node: 'in', gain: 1000 }], exactParts: true },
+      { id: 'R1', type: 'resistor', nodes: ['out', 'gnd'], ohms: 2000 },
+    ],
+  };
+  // Each edge moves the op amp output by about 45 mV (0.9 mA through 50 ohms) and the op amp takes a few
+  // microseconds to correct it. A 5 us step cannot follow that, so it is held to a looser limit.
+  const settling = (now) => { const half = 1 / 260; return now % half < 10e-6 && now > half / 2; };
+  assert.ok(await compare(t, circuit, { stop: 30e-3, probes: ['out'], skip: settling }) < 1e-3);
+  assert.ok(await compare(t, circuit, { stop: 30e-3, probes: ['out'] }) < 20e-3);
+});
+
+test('a switch changed during a run takes effect', () => {
+  const sim = engine.simulate({
+    elements: [
+      { id: 'V1', type: 'voltage', nodes: ['a', 'gnd'], wave: { kind: 'dc', offset: 5 } },
+      { id: 'S1', type: 'switch', nodes: ['a', 'b'], closed: false },
+      { id: 'R1', type: 'resistor', nodes: ['b', 'gnd'], ohms: 1000 },
+      { id: 'C1', type: 'capacitor', nodes: ['b', 'gnd'], farads: 1e-6 },
+    ],
+  });
+  sim.run({ samples: 100 });
+  assert.ok(Math.abs(sim.voltage('b')) < 1e-4);
+  sim.set('S1', 'closed', 1);
+  sim.run({ samples: 100 });
+  assert.ok(Math.abs(sim.voltage('b') - 5) < 1e-3);
+});
+
+test('the same circuit always gives the same numbers', () => {
+  const run = () => engine.simulate(dampedOscillator(), 'component').run({ samples: 2000, probes: ['pos', 'vel'] });
+  assert.deepEqual(run(), run());
+});
+
+test('component blocks use E96 resistors', () => {
+  assert.equal(nearestE96(10000), 10000);
+  assert.equal(nearestE96(4700), 4750);
+  assert.equal(nearestE96(9990), 10000);
+  assert.equal(nearestE96(0.033), 0.0332);
+  const parts = expand({ elements: [{ id: 'A1', type: 'integrator', out: 'o', inputs: [{ node: 'i', gain: 450 }] }] }, 'component').elements;
+  assert.equal(parts.find((p) => p.id === 'A1.R1').ohms, 22100); // 1 / (450 x 100 nF) = 22.2k
+});
+
+test('mistakes give a clear message', () => {
+  const resistor = (o) => engine.simulate({ elements: [{ id: 'R1', type: 'resistor', nodes: ['a', 'gnd'], ...o }] });
+  assert.throws(() => resistor({ ohms: 0 }), /R1: A resistor must be greater than zero ohms/);
+  assert.throws(() => resistor({ ohms: 10 }).voltage('zz'), /no node called zz/);
+  assert.throws(() => resistor({ ohms: 10 }).set('R1', 'closed', 1), /does not have that parameter/);
+  const source = (id, offset) => ({ id, type: 'voltage', nodes: ['a', 'gnd'], wave: { kind: 'dc', offset } });
+  assert.throws(() => engine.simulate({ elements: [source('V1', 1), source('V2', 2)] }), /no unique solution/);
+});

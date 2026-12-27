@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AnalogCompSim engine demo</title>
+<meta name="claude:search" content="Live test page for the AnalogCompSim simulation engine. A damped oscillator made from integrator, summer and coefficient blocks runs twice, as ideal equations and as op amp circuits, on one scope. Sliders change damping, op amp offset and the drive while it runs.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161719);--panel:light-dark(#f1f1ef,#1f2123);--line:light-dark(#d5d5d1,#393c3f);--ink:light-dark(#17181a,#f0f0ec);--dim:light-dark(#5a5d61,#a6aaae);--ideal:light-dark(#1761c2,#7db4ff);--real:light-dark(#c2410c,#ff9d5c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "IBM Plex Sans",system-ui,sans-serif}
+main{min-height:max(100%,480px);height:100%;display:grid;grid-template-rows:auto minmax(200px,1fr) auto;gap:10px;padding:14px 18px;max-width:1240px;margin:auto}
+h1{font-size:22px;line-height:1.2;margin:0}p{margin:2px 0 0;color:var(--dim);font-size:14px}
+#plot{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+#controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 24px;align-items:end}
+label{display:grid;grid-template-columns:1fr auto;font-size:14px}output{font-variant-numeric:tabular-nums}
+input[type=range]{grid-column:1/-1;width:100%;height:30px;margin:0;accent-color:var(--ink)}
+#buttons{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-size:14px;color:inherit;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--ideal);outline-offset:2px}
+#status{font-variant-numeric:tabular-nums}
+</style></head><body><main>
+<div><h1>Damped oscillator: equations and op amps</h1>
+<p>Both run live on the C++ engine. The oscillator uses two integrators, two summers and one coefficient block; the component version has five op amps.</p></div>
+<div id="plot"><canvas id="scope" role="img" aria-label="Scope showing the ideal and component outputs over time"></canvas></div>
+<div><div id="controls">
+<label>Damping ratio <output id="zOut"></output><input id="z" type="range" min="0" max="0.5" step="0.01" value="0.1"></label>
+<label>Op amp offset, all five <output id="offOut"></output><input id="off" type="range" min="0" max="20" step="1" value="0"></label>
+<div id="buttons"><button id="drive" aria-pressed="true">Square drive</button><button id="pause" aria-pressed="false">Pause</button><button id="reset">Restart</button></div>
+</div><p id="status" aria-live="off"></p></div>
+</main>
+<script type="module">
+import { loadEngine } from '../engine/js/engine.mjs';
+import { dampedOscillator } from '../engine/test/circuits.mjs';
+import wasm from 'acs-engine.wasm';
+
+const $ = (id) => document.getElementById(id);
+const WINDOW = 0.06, SAMPLE = 5e-5, SLOWDOWN = 25; // seconds of circuit time shown, between points, and playback rate
+const LENGTH = Math.round(WINDOW / SAMPLE), OP_AMPS = ['A1', 'P1', 'A2', 'A3', 'A4'];
+
+try {
+  const engine = await loadEngine(wasm);
+  const circuit = dampedOscillator();
+  circuit.elements[0].inputs.push({ node: 'drive', gain: 1 });
+  circuit.elements.push({ id: 'V1', type: 'voltage', nodes: ['drive', 'gnd'], wave: { kind: 'square', offset: -2, amplitude: 4, hertz: 25 } });
+  const sims = { ideal: engine.simulate(circuit, 'ideal'), real: engine.simulate(circuit, 'component') };
+  let traces, owed = 0, last = 0, steps = 0, busy = 0, speed = 0;
+
+  const clear = () => { traces = { ideal: [], real: [] }; };
+  const apply = () => {
+    const z = Number($('z').value), offset = Number($('off').value) / 1000, on = $('drive').ariaPressed === 'true';
+    $('zOut').textContent = z.toFixed(2);
+    $('offOut').textContent = `${offset * 1000} mV`;
+    const { ideal, real } = sims;
+    ideal.set('P1', 'gain0', 2 * z);
+    real.set('P1.Rtop', 'value', Math.max(10e3 * (1 - 2 * z), 1e-3));
+    real.set('P1.Rbottom', 'value', Math.max(10e3 * 2 * z, 1e-3));
+    for (const id of OP_AMPS) real.set(`${id}.U1`, 'offset', offset);
+    for (const s of [ideal, real]) { s.set('V1', 'offset', on ? -2 : 0); s.set('V1', 'amplitude', on ? 4 : 0); }
+  };
+  const toggle = (b) => { b.ariaPressed = String(b.ariaPressed !== 'true'); };
+  for (const id of ['z', 'off']) $(id).addEventListener('input', apply);
+  $('drive').addEventListener('click', () => { toggle($('drive')); apply(); });
+  $('pause').addEventListener('click', () => toggle($('pause')));
+  $('reset').addEventListener('click', () => { for (const s of Object.values(sims)) s.reset(); clear(); });
+
+  const canvas = $('scope'), g = canvas.getContext('2d');
+  const colour = (name) => { const probe = document.createElement('i'); probe.style.color = `var(--${name})`; document.body.append(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; };
+  function draw() {
+    const ratio = devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+    g.setTransform(ratio, 0, 0, ratio, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const left = 44, bottom = h - 26, top = 30, y = (v) => top + ((12 - v) / 24) * (bottom - top);
+    const { ideal, real } = traces, end = Math.max(sims.ideal.time, WINDOW), x = (t) => left + ((t - end + WINDOW) / WINDOW) * (w - left - 12);
+    g.font = '13px "IBM Plex Sans", system-ui, sans-serif';
+    g.lineWidth = 1;
+    const line = colour('line'), dim = colour('dim');
+    for (const v of [-10, -5, 0, 5, 10]) {
+      g.strokeStyle = line; g.beginPath(); g.moveTo(left, y(v)); g.lineTo(w - 12, y(v)); g.stroke();
+      g.fillStyle = dim; g.textAlign = 'right'; g.fillText(`${v} V`, left - 6, y(v) + 4);
+    }
+    g.textAlign = 'center';
+    for (let t = Math.ceil((end - WINDOW) / 0.01); t * 0.01 <= end; ++t) {
+      const at = x(t * 0.01);
+      g.strokeStyle = line; g.beginPath(); g.moveTo(at, top); g.lineTo(at, bottom); g.stroke();
+      if (at > left + 20 && at < w - 34) g.fillText(`${t * 10} ms`, at, h - 8);
+    }
+    const plot = (points, name, width, dash) => {
+      g.strokeStyle = colour(name); g.lineWidth = width; g.setLineDash(dash); g.lineJoin = 'round';
+      g.beginPath(); for (const [t, v] of points) g.lineTo(x(t), y(v)); g.stroke(); g.setLineDash([]);
+    };
+    plot(ideal, 'ideal', 5, []);
+    plot(real, 'real', 2, [7, 5]);
+    g.textAlign = 'left';
+    g.font = '600 14px "IBM Plex Sans", system-ui, sans-serif';
+    g.fillStyle = colour('ideal'); g.fillText('Ideal, solid', left + 6, 20);
+    g.fillStyle = colour('real'); g.fillText('Op amps, dashed', left + 104, 20);
+  }
+
+  function frame(now) {
+    const elapsed = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    if ($('pause').ariaPressed !== 'true') {
+      owed += elapsed / SLOWDOWN;
+      const samples = Math.floor(owed / SAMPLE);
+      owed -= samples * SAMPLE;
+      if (samples) {
+        for (const [name, sim] of Object.entries(sims)) {
+          const stride = Math.round(SAMPLE / sim.step), start = performance.now();
+          const rows = sim.run({ samples, stride, probes: ['pos'] });
+          if (name === 'real') { busy += performance.now() - start; steps += samples * stride; }
+          for (let i = 0; i < rows.length; i += 2) traces[name].push([rows[i], rows[i + 1]]);
+          traces[name].splice(0, traces[name].length - LENGTH);
+        }
+      }
+      if (steps > 4000) { speed = steps / busy; steps = busy = 0; }
+    }
+    let gap = 0;
+    traces.ideal.forEach(([, v], i) => { gap = Math.max(gap, Math.abs(v - traces.real[i][1])); });
+    $('status').textContent = `Shown ${SLOWDOWN} times slower than real time. Largest difference on screen: ${(gap * 1000).toFixed(1)} mV.`
+      + (speed ? ` Op amp circuit solves about ${Math.round(speed)} thousand steps per second.` : '');
+    draw();
+    requestAnimationFrame(frame);
+  }
+  clear();
+  apply();
+  // Start with a full screen, so there is something to look at straight away.
+  for (const [name, sim] of Object.entries(sims)) {
+    const rows = sim.run({ samples: LENGTH, stride: Math.round(SAMPLE / sim.step), probes: ['pos'] });
+    for (let i = 0; i < rows.length; i += 2) traces[name].push([rows[i], rows[i + 1]]);
+  }
+  requestAnimationFrame((now) => { last = now; frame(now); });
+} catch (error) {
+  $('status').textContent = `The engine did not start: ${error.message}`;
+  throw error;
+}
+</script></body></html>
