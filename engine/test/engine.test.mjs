@@ -11,10 +11,10 @@ const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-eng
 let spice;
 
 /** Largest difference in volts between the live engine and ngspice, ignoring times where skip(time) is true. */
-async function compare(t, circuit, { stop, probes, skip = () => false }) {
+async function compare(t, circuit, { stop, probes, skip = () => false, options }) {
   if (!spice) { spice = new Ngspice(); await spice.start(); }
   const sim = engine.simulate(circuit, 'component');
-  const { netlist, names } = toNgspice(sim, { stop: stop * 1.01, step: 1e-6 });
+  const { netlist, names } = toNgspice(sim, { stop: stop * 1.01, step: 1e-6, options });
   spice.setNetList(netlist);
   const result = await spice.runSim();
   const column = (name) => {
@@ -74,6 +74,41 @@ test('saturating integrator with a square wave agrees with ngspice', async (t) =
   const settling = (now) => { const half = 1 / 260; return now % half < 10e-6 && now > half / 2; };
   assert.ok(await compare(t, circuit, { stop: 30e-3, probes: ['out'], skip: settling }) < 1e-3);
   assert.ok(await compare(t, circuit, { stop: 30e-3, probes: ['out'] }) < 20e-3);
+});
+
+const pulses = { id: 'V2', type: 'voltage', nodes: ['drive', 'gnd'], wave: { kind: 'square', offset: 0, amplitude: 5, hertz: 200, duty: 0.6 } };
+
+test('a transistor driving a motor with a flyback diode agrees with ngspice', async (t) => {
+  const circuit = {
+    step: 5e-6,
+    elements: [
+      { id: 'V1', type: 'voltage', nodes: ['supply', 'gnd'], wave: { kind: 'dc', offset: 5 } }, pulses,
+      { id: 'R1', type: 'resistor', nodes: ['drive', 'base'], ohms: 1000 },
+      { id: 'Q1', type: 'transistor', collector: 'motor', base: 'base', emitter: 'gnd' },
+      { id: 'D1', type: 'diode', nodes: ['motor', 'supply'] },
+      { id: 'C1', type: 'capacitor', nodes: ['motor', 'gnd'], farads: 1e-9 }, // ngspice cannot switch a coil with no capacitance
+      { id: 'M1', type: 'motor', nodes: ['supply', 'motor'], henries: 0.1, ohms: 20, torque: 0.01, emf: 0.01, inertia: 1e-6, friction: 1e-6 },
+    ],
+  };
+  // The collector jumps by about 6 V at each edge, where a time grid cannot be compared.
+  const edge = (now) => { const phase = now % 5e-3; return phase < 20e-6 || Math.abs(phase - 3e-3) < 20e-6 || phase > 5e-3 - 20e-6; };
+  assert.ok(await compare(t, circuit, { stop: 40e-3, probes: ['motor', 'base'], skip: edge, options: 'reltol=1e-5 abstol=1e-9 vntol=1e-6' }) < 5e-3);
+});
+
+test('a rectifier agrees with ngspice', async (t) => {
+  const circuit = {
+    step: 5e-6,
+    elements: [
+      { id: 'V1', type: 'voltage', nodes: ['in', 'gnd'], wave: { kind: 'sine', amplitude: 8, hertz: 200 } },
+      { id: 'D1', type: 'diode', nodes: ['in', 'out'] },
+      { id: 'R1', type: 'resistor', nodes: ['out', 'gnd'], ohms: 1000 },
+      { id: 'C1', type: 'capacitor', nodes: ['out', 'gnd'], farads: 4.7e-6 },
+      { id: 'Q1', type: 'transistor', collector: 'gnd', base: 'low', emitter: 'follow', model: { pnp: true, beta: 50 } },
+      { id: 'R2', type: 'resistor', nodes: ['out', 'follow'], ohms: 2200 },
+      { id: 'R3', type: 'resistor', nodes: ['low', 'gnd'], ohms: 47000 },
+    ],
+  };
+  assert.ok(await compare(t, circuit, { stop: 25e-3, probes: ['out', 'follow', 'low'] }) < 2e-3);
 });
 
 test('a switch changed during a run takes effect', () => {

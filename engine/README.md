@@ -1,6 +1,6 @@
 # Live engine
 
-The live engine simulates circuits in the time domain and lets you change them while they run. It is written in C++17 with no dependencies, and is compiled to a 44 kB WebAssembly module for the browser.
+The live engine simulates circuits in the time domain and lets you change them while they run. It is written in C++17 with no dependencies, and is compiled to a 69 kB WebAssembly module for the browser.
 
 > **Status:** prototype. The circuit format and the programming interface will change.
 
@@ -8,9 +8,14 @@ The live engine simulates circuits in the time domain and lets you change them w
 
 | Element | Notes |
 | --- | --- |
-| Resistor, capacitor, switch | A switch is 0.1 Ω closed and 1 GΩ open |
+| Resistor, capacitor, inductor, switch | A switch is 0.1 Ω closed and 1 GΩ open |
 | Voltage source | DC, sine or square |
 | Op amp | Finite gain, bandwidth, slew rate, output range, offset and output resistance |
+| Diode | Exponential, with series resistance. Commonly published 1N4148 values by default |
+| Transistor | Ebers-Moll NPN or PNP, without Early effect or charge storage |
+| DC motor | Winding resistance and inductance, back-EMF, inertia and friction |
+| Logic gate | AND, OR or XOR with any number of inputs, optionally inverted. The threshold is half the supply, the output is 50 Ω, and there is no delay |
+| 555 timer | Comparators, latch, reset and discharge. The output reaches both supply rails, as a CMOS 555 nearly does and a bipolar one does not |
 | Sum and integral | Ideal equations with any number of weighted inputs |
 
 `js/blocks.mjs` turns integrator, summer and coefficient blocks into either ideal elements or the op amp circuit that would go on a board, with E96 resistors.
@@ -23,6 +28,7 @@ The default op amp uses generic round values and is not a model of any particula
 - **Integration:** the TR-BDF2 rule. The plan proposed trapezoidal steps with a backward Euler fallback. TR-BDF2 is also second order, and it damps modes much faster than the time step, so a 1 MHz op amp can be stepped at 5 µs without ringing. Backward Euler is still used for the first step after a switch or source edge.
 - **Matrix:** sparse LU. The pivot order is chosen once and reused while the circuit's structure stays the same.
 - **Square waves:** steps are split at each edge, so edges are not rounded to the time grid.
+- **555 timers:** a step in which a timer switches is halved until the moment is known to 1/256 of a step.
 
 If a step does not converge, it is halved, up to 14 times, before an error is reported. The step size is otherwise fixed and there is no automatic error control. Effects shorter than a step, such as an op amp settling after an edge, are damped rather than drawn accurately.
 
@@ -41,7 +47,7 @@ npm run bench
 npm run build:demo     # build/demo.html, which opens straight from disk
 ```
 
-The native tests compare the engine with exact solutions. The Node.js tests compare component circuits with ngspice. Both sides use the same op amp equations, so agreement tests the solver and not whether the op amp model matches a real part.
+The native tests compare the engine with exact solutions. The Node.js tests compare component circuits with ngspice. Both sides use the same equations for op amps, diodes, transistors and motors, so agreement tests the solver and not whether a model matches a real part. Timers and gates are checked against formulas and truth tables instead.
 
 ## Example
 

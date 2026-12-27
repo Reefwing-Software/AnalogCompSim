@@ -222,6 +222,132 @@ int main() {
         isTrue("switches past the threshold", c.voltage(out) < -10);
     }
 
+    begin("Inductor and motor");
+    {
+        Circuit c;
+        const Node in = c.addNode(), mid = c.addNode();
+        c.addVoltage(in, 0, dc(5));
+        c.addResistor(in, mid, 100);
+        const Element coil = c.addInductor(mid, 0, 10e-3);  // time constant 100 us
+        c.reset();
+        c.run(40);
+        near("current after two time constants, A", c.current(coil), 0.05 * (1 - std::exp(-2.0)), 2e-5);
+
+        Circuit d;
+        const Node supply = d.addNode();
+        d.addVoltage(supply, 0, dc(5));
+        MotorModel m;
+        m.henries = 1e-3; m.inertia = 1e-4; m.friction = 1e-3;
+        const Element motor = d.addMotor(supply, 0, m);
+        d.setStep(20e-6);
+        d.reset();
+        near("starts at rest", d.state(motor, 1), 0, 0);
+        d.run(50000);
+        const double speed = m.torque * 5 / (m.ohms * m.friction + m.torque * m.emf);
+        near("steady speed, rad/s", d.state(motor, 1), speed, 1e-6);
+        near("steady current, A", d.current(motor), m.friction * speed / m.torque, 1e-7);
+    }
+
+    begin("Diode and transistor");
+    {
+        Circuit c;
+        const Node in = c.addNode(), a = c.addNode();
+        c.addVoltage(in, 0, dc(5));
+        c.addResistor(in, a, 1e3);
+        DiodeModel m;
+        m.ohms = 0;
+        const Element diode = c.addDiode(a, 0, m);
+        isTrue("diode settles", c.reset() && c.run(1));
+        near("diode current equals the resistor's, A", c.current(diode), (5 - c.voltage(a)) / 1e3, 1e-9);
+        near("diode voltage", c.voltage(a), m.emission * 0.025864186 * std::log(c.current(diode) / m.saturation + 1), 1e-7);
+
+        for (const bool pnp : {false, true}) {
+            // Common emitter stage with 10 uA into the base, then enough to saturate it.
+            Circuit d;
+            const Node supply = d.addNode(), base = d.addNode(), out = d.addNode(), drive = d.addNode();
+            const double sign = pnp ? -1 : 1;
+            TransistorModel t;
+            t.pnp = pnp;
+            d.addVoltage(supply, 0, dc(sign * 10));
+            d.addResistor(supply, out, 1e3);
+            const Element v = d.addVoltage(drive, 0, dc(sign * 1));
+            d.addResistor(drive, base, 1e4);
+            const Element q = d.addTransistor(out, base, 0, t);
+            isTrue(pnp ? "PNP settles" : "NPN settles", d.reset() && d.run(1));
+            near("gain in the active region", d.terminal(q, 0) / d.terminal(q, 1), 100, 1e-3);
+            near("terminal currents add to zero, A", d.terminal(q, 0) + d.terminal(q, 1) + d.terminal(q, 2), 0, 1e-15);
+            d.set(v, Param::Value, sign * 5);
+            isTrue("saturates", d.run(1) && std::fabs(d.voltage(out)) < 0.2);
+        }
+    }
+
+    begin("Logic gates");
+    for (const GateKind kind : {GateKind::And, GateKind::Or, GateKind::Xor})
+        for (const bool invert : {false, true}) {
+            Circuit c;
+            const Node a = c.addNode(), b = c.addNode(), d = c.addNode(), out = c.addNode();
+            const Element in[] = {c.addVoltage(a, 0, dc(0)), c.addVoltage(b, 0, dc(0)), c.addVoltage(d, 0, dc(0))};
+            c.addGate(kind, invert, out, {a, b, d});
+            c.reset();
+            bool ok = true;
+            for (int row = 0; row < 8; ++row) {
+                for (int i = 0; i < 3; ++i) c.set(in[i], Param::Value, (row >> i & 1) * 5.0);
+                ok = c.run(1) && ok;
+                const int ones = (row & 1) + (row >> 1 & 1) + (row >> 2 & 1);
+                const bool want = (kind == GateKind::And ? ones == 3 : kind == GateKind::Or ? ones > 0 : ones % 2 == 1) != invert;
+                ok = ok && std::fabs(c.voltage(out) - (want ? 5 : 0)) < 1e-6;
+            }
+            isTrue(kind == GateKind::And ? "AND, all rows" : kind == GateKind::Or ? "OR, all rows" : "XOR, all rows", ok);
+        }
+
+    begin("555 timer");
+    {
+        // One-shot: 1 kohm and 10 uF. The trigger is pulled low for 1 ms, and the pulse lasts RC ln 3.
+        Circuit c;
+        const Node vcc = c.addNode(), trigger = c.addNode(), out = c.addNode(), control = c.addNode(), timing = c.addNode();
+        c.addVoltage(vcc, 0, dc(5));
+        const Element drive = c.addVoltage(trigger, 0, dc(5));
+        c.addResistor(vcc, timing, 1e3);
+        c.addCapacitor(timing, 0, 10e-6);
+        const Element timer = c.addTimer({0, trigger, out, vcc, control, timing, timing, vcc});
+        c.reset();
+        c.run(400);
+        near("rests low", c.voltage(out), 0, 1e-3);
+        near("control pin at two thirds of the supply", c.voltage(control), 10 / 3.0, 1e-7);
+        const double start = c.time(), held = c.voltage(timing);  // the discharge transistor leaves a little charge
+        c.set(drive, Param::Value, 0);
+        c.run(200);
+        near("output high, V", c.voltage(out), 5, 1e-3);
+        c.set(drive, Param::Value, 5);
+        while (c.state(timer) > 0 && c.time() < 0.1) c.run(1);
+        near("pulse length, s", c.time() - start, 1e-2 * std::log((5 - held) / (5 / 3.0)), 6e-6);
+
+        // Free-running, 10 kohm, 47 kohm and 100 nF.
+        Circuit d;
+        const Node v = d.addNode(), dis = d.addNode(), cap = d.addNode(), q = d.addNode(), ctl = d.addNode(), reset = d.addNode();
+        d.addVoltage(v, 0, dc(5));
+        const Element resetPin = d.addVoltage(reset, 0, dc(5));
+        d.addResistor(v, dis, 1e4);
+        d.addResistor(dis, cap, 47e3);
+        d.addCapacitor(cap, 0, 100e-9);
+        const Element t = d.addTimer({0, cap, q, reset, ctl, cap, dis, v});
+        d.reset();
+        d.run(4000);
+        double rises[2] = {0, 0}, high = 0;
+        for (int k = 0; k < 2; ++k) {
+            while (d.state(t) > 0) d.run(1);
+            while (!(d.state(t) > 0)) d.run(1);
+            rises[k] = d.time();
+        }
+        while (d.state(t) > 0) d.run(1);
+        high = d.time() - rises[1];
+        near("period, s", rises[1] - rises[0], (1e4 + 2 * 47e3) * 100e-9 * std::log(2.0), 8e-6);
+        near("time high, s", high, (1e4 + 47e3) * 100e-9 * std::log(2.0), 8e-6);
+        d.set(resetPin, Param::Value, 0);
+        d.run(2000);
+        near("held low by its reset pin, V", d.voltage(q), 0, 1e-3);
+    }
+
     begin("Mistakes are reported");
     {
         Circuit c;

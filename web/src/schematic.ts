@@ -1,0 +1,288 @@
+// A circuit drawn part by part, as opposed to a diagram of blocks. Parts join where their ends are at the same point.
+import type { Circuit, PrimitiveElement, Wave } from '../../engine/js/engine.mjs';
+import type { Box, Point } from './geometry';
+
+type At = [x: number, y: number];
+type Common = { id: string; from: At; to: At };
+export type RailShape = 'constant' | 'square' | 'sine';
+export type Part = Common & (
+  | { type: 'wire' | 'ground' | 'output' | 'diode' }
+  | { type: 'label'; name: string }
+  /** A supply or signal with one end. A square wave is `volts` ± `amplitude`. */
+  | { type: 'rail'; shape: RailShape; volts: number; amplitude: number; hertz: number; duty: number }
+  /** A logic level that is changed by clicking on it. */
+  | { type: 'input'; on: boolean; high: number; low: number }
+  | { type: 'resistor'; ohms: number }
+  | { type: 'capacitor'; farads: number }
+  | { type: 'switch'; name: string; closed: boolean; momentary: boolean }
+  | { type: 'transistor'; pnp: boolean; beta: number; mirror: boolean }
+  | { type: 'pot'; name: string; ohms: number; position: number }
+  /** An inverter is an AND with one input and an inverted output. `pitch` is the distance from the centre to the first input. */
+  | { type: 'gate'; kind: 'and' | 'or' | 'xor'; invert: boolean; inputs: number; pitch: number; high: number }
+  | { type: 'timer'; pitch: number; resetPin: boolean; groundPin: boolean }
+  | { type: 'motor'; henries: number; ohms: number; torque: number; emf: number; inertia: number; friction: number }
+);
+export type PartType = Part['type'];
+export type PartOf<T extends PartType> = Extract<Part, { type: T }>;
+export type Schematic = { parts: Part[] };
+
+export const PART_NAMES: Record<PartType, string> = {
+  wire: 'Wire', ground: 'Ground', output: 'Output', diode: 'Diode', label: 'Label', rail: 'Supply', input: 'Logic input', resistor: 'Resistor',
+  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor',
+};
+
+// ---- where the ends of a part are
+
+/** The point `along` from the start of a part and `across` to its left, looking from start to end. */
+export function offset({ from: [x, y], to: [a, b] }: Pick<Common, 'from' | 'to'>, along: number, across: number): At {
+  const length = Math.hypot(a - x, b - y) || 1, dx = (a - x) / length, dy = (b - y) / length;
+  return [x + dx * along + dy * across, y + dy * along - dx * across];
+}
+export const lengthOf = ({ from, to }: Pick<Common, 'from' | 'to'>) => Math.hypot(to[0] - from[0], to[1] - from[1]);
+
+/** Distances of a gate's inputs from its centre line. An even number leaves a gap in the middle. */
+export function inputOffsets({ inputs, pitch }: Pick<PartOf<'gate'>, 'inputs' | 'pitch'>): number[] {
+  const half = Math.floor(inputs / 2), places = Array.from({ length: 2 * half + 1 }, (_, i) => i - half);
+  return (inputs % 2 ? places : places.filter((k) => k)).map((k) => k * pitch);
+}
+
+/** The ends of a part. A gate lists its inputs and then its output, a transistor its collector, base and emitter, and a timer pins 1 to 8. */
+export function ends(p: Part): At[] {
+  switch (p.type) {
+    case 'ground': case 'label': case 'rail': case 'input': case 'output': return [p.from];
+    case 'gate': return [...(p.inputs === 1 ? [p.from] : inputOffsets(p).map((across) => offset(p, 0, across))), p.to];
+    case 'transistor': {
+      const length = lengthOf(p), [dx, dy] = [p.to[0] - p.from[0], p.to[1] - p.from[1]];
+      const side = 16 * (dy === 0 ? Math.sign(dx) : Math.sign(dy)) * (p.pnp ? -1 : 1) * (p.mirror ? -1 : 1);
+      return [offset(p, length, side), p.from, offset(p, length, -side)];
+    }
+    case 'pot': {
+      const [x, y] = p.from, [a, b] = p.to;
+      return Math.abs(a - x) > Math.abs(b - y) ? [[x, y], [a, y], [(x + a) / 2, b]] : [[x, y], [x, b], [a, (y + b) / 2]];
+    }
+    case 'timer': {
+      const [x, y] = p.from, at = (i: number, j: number): At => [x + i * p.pitch, y + j * p.pitch];
+      return [at(3, 5), at(0, 3), at(4, 2), at(4, 1), at(2, 5), at(0, 4), at(0, 1), at(2, -1)];
+    }
+    default: return [p.from, p.to];
+  }
+}
+/** Ends of a timer that this drawing leaves out are not joined to anything drawn. */
+const endUsed = (p: Part, i: number) => p.type !== 'timer' || !((i === 3 && !p.resetPin) || (i === 0 && !p.groundPin));
+
+// ---- which ends are joined
+
+const key = ([x, y]: At) => `${x},${y}`;
+class Groups {
+  #parent = new Map<string, string>();
+  find(a: string): string {
+    const up = this.#parent.get(a);
+    if (up === undefined) { this.#parent.set(a, a); return a; }
+    if (up === a) return a;
+    const root = this.find(up);
+    this.#parent.set(a, root);
+    return root;
+  }
+  join(a: string, b: string) { this.#parent.set(this.find(a), this.find(b)); }
+}
+
+export type Nets = {
+  /** Net at a point of the drawing, or undefined where there is none. */
+  at: (point: At) => string | undefined;
+  /** Every net except ground: its label, or the first point on it. */
+  names: string[];
+};
+export function netsOf({ parts }: Schematic): Nets {
+  const groups = new Groups(), points = new Set<string>();
+  for (const p of parts) {
+    ends(p).forEach((e, i) => { if (endUsed(p, i)) { points.add(key(e)); groups.find(key(e)); } });
+    if (p.type === 'wire') groups.join(key(p.from), key(p.to));
+    if (p.type === 'label') groups.join(key(p.from), `label ${p.name}`);
+    if (p.type === 'ground') groups.join(key(p.from), 'gnd');
+  }
+  const names = new Map([[groups.find('gnd'), 'gnd']]);
+  const give = (root: string, name: string) => { if (!names.has(root)) names.set(root, name); };
+  for (const p of parts) if (p.type === 'label') give(groups.find(key(p.from)), p.name === 'gnd' || p.name === '0' ? `net ${p.name}` : p.name);
+  for (const point of points) give(groups.find(point), point);
+  const at = (point: At) => (points.has(key(point)) ? names.get(groups.find(key(point))) : undefined);
+  return { at, names: [...new Set([...points].map((q) => names.get(groups.find(q))!))].filter((n) => n !== 'gnd') };
+}
+
+// ---- the circuit the engine solves
+
+/** Current that enters a part at a point: terminal `k` of an element. */
+export type Terminal = { point: At; element: string; k: number };
+export const railWave = (p: PartOf<'rail'>): Wave => (p.shape === 'constant' ? { kind: 'dc', offset: p.volts }
+  : p.shape === 'sine' ? { kind: 'sine', offset: p.volts, amplitude: p.amplitude, hertz: p.hertz }
+    : { kind: 'square', offset: p.volts - p.amplitude, amplitude: 2 * p.amplitude, hertz: p.hertz, duty: p.duty });
+export const potOhms = (p: PartOf<'pot'>) => [Math.max(1, p.ohms * p.position), Math.max(1, p.ohms * (1 - p.position))] as const;
+
+export const STEP = 5e-6;
+export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Circuit<PrimitiveElement>; terminals: Terminal[] } {
+  const elements: PrimitiveElement[] = [], terminals: Terminal[] = [];
+  for (const p of s.parts) {
+    const id = p.id, points = ends(p), n = points.map((e, i) => (endUsed(p, i) ? nets.at(e)! : 'gnd'));
+    const two = [n[0], n[1]] as [string, string];
+    const add = (e: PrimitiveElement, where = points) => { elements.push(e); where.forEach((point, k) => terminals.push({ point, element: e.id, k })); };
+    switch (p.type) {
+      case 'rail': elements.push({ id, type: 'voltage', nodes: [n[0], 'gnd'], wave: railWave(p) }); break;
+      case 'input': elements.push({ id, type: 'voltage', nodes: [n[0], 'gnd'], wave: { kind: 'dc', offset: p.on ? p.high : p.low } }); break;
+      case 'resistor': add({ id, type: 'resistor', nodes: two, ohms: p.ohms }); break;
+      case 'capacitor': add({ id, type: 'capacitor', nodes: two, farads: p.farads }); break;
+      case 'diode': add({ id, type: 'diode', nodes: two }); break;
+      case 'switch': add({ id, type: 'switch', nodes: two, closed: p.closed }); break;
+      case 'transistor': add({ id, type: 'transistor', collector: n[0], base: n[1], emitter: n[2], model: { pnp: p.pnp, beta: p.beta } }); break;
+      case 'pot': {
+        const [a, b] = potOhms(p);
+        add({ id: `${id}.a`, type: 'resistor', nodes: [n[0], n[2]], ohms: a }, [points[0], points[2]]);
+        add({ id: `${id}.b`, type: 'resistor', nodes: [n[2], n[1]], ohms: b }, [points[2], points[1]]);
+        break;
+      }
+      case 'gate':
+        elements.push({ id, type: 'gate', kind: p.kind, invert: p.invert, out: n.at(-1)!, inputs: n.slice(0, -1), high: p.high });
+        terminals.push({ point: p.to, element: id, k: 0 });
+        break;
+      case 'timer': {
+        if (!p.resetPin) n[3] = n[7]; // never reset
+        elements.push({ id, type: 'timer', pins: n });
+        points.forEach((point, k) => { if (endUsed(p, k)) terminals.push({ point, element: id, k }); });
+        break;
+      }
+      case 'motor': add({ id, type: 'motor', nodes: two, henries: p.henries, ohms: p.ohms, torque: p.torque, emf: p.emf, inertia: p.inertia, friction: p.friction }); break;
+      default: break; // wires, labels, grounds and outputs only join nets
+    }
+  }
+  return { circuit: { elements, step: STEP }, terminals };
+}
+
+/** The part of the circuit that decides whether it can run at all. */
+export const hasSource = (s: Schematic) => s.parts.some((p) => p.type === 'rail' || p.type === 'input');
+
+// ---- currents in wires
+
+/**
+ * Works out the current in every wire from the currents of the parts it joins. The engine treats joined wires as one
+ * point, so the split between parallel wires is a convention: every wire counts as the same small resistance.
+ * @returns a function from the current into each terminal to the current from start to end of each wire, by part id
+ */
+export function wireCurrents(s: Schematic, terminals: Terminal[]): (amps: ArrayLike<number>) => Map<string, number> {
+  const wires = s.parts.filter((p) => p.type === 'wire'), groups = new Groups();
+  for (const w of wires) groups.join(key(w.from), key(w.to));
+  const islands = new Map<string, { points: Map<string, number>; matrix: number[][]; wires: typeof wires; inverse: number[][] }>();
+  for (const w of wires) {
+    const root = groups.find(key(w.from));
+    if (!islands.has(root)) islands.set(root, { points: new Map(), matrix: [], wires: [], inverse: [] });
+    const island = islands.get(root)!;
+    island.wires.push(w);
+    const [a, b] = [w.from, w.to].map((e) => {
+      const k = key(e);
+      if (!island.points.has(k)) { island.points.set(k, island.points.size); island.matrix.forEach((row) => row.push(0)); island.matrix.push(Array<number>(island.points.size).fill(0)); }
+      return island.points.get(k)!;
+    });
+    const m = island.matrix;
+    m[a][a] += 1; m[b][b] += 1; m[a][b] -= 1; m[b][a] -= 1;
+  }
+  // Grounds, supplies, inputs and shared labels take whatever current is left over.
+  const shared = (name: string) => s.parts.filter((p) => p.type === 'label' && p.name === name).length > 1;
+  const open = new Set<string>();
+  for (const p of s.parts) {
+    if (p.type !== 'ground' && p.type !== 'rail' && p.type !== 'input' && !(p.type === 'label' && shared(p.name))) continue;
+    const root = groups.find(key(p.from)), island = islands.get(root), i = island?.points.get(key(p.from));
+    if (island && i !== undefined) { island.matrix[i][i] += 1; open.add(root); }
+  }
+  for (const [root, island] of islands) {
+    if (!open.has(root)) island.matrix[0][0] += 1;
+    island.inverse = invert(island.matrix);
+  }
+  const places = terminals.map(({ point }) => { const island = islands.get(groups.find(key(point))); return island && { island, i: island.points.get(key(point))! }; });
+  return (amps) => {
+    const flow = new Map<string, number>();
+    for (const island of islands.values()) {
+      const drawn = new Float64Array(island.points.size);
+      places.forEach((place, k) => { if (place?.island === island) drawn[place.i] -= amps[k]; });
+      const level = island.inverse.map((row) => row.reduce((sum, v, i) => sum + v * drawn[i], 0));
+      for (const w of island.wires) flow.set(w.id, level[island.points.get(key(w.from))!] - level[island.points.get(key(w.to))!]);
+    }
+    return flow;
+  };
+}
+/** Inverse of a small symmetric positive definite matrix. */
+function invert(matrix: number[][]): number[][] {
+  const n = matrix.length, a = matrix.map((row, i) => [...row, ...row.map((_, j) => (i === j ? 1 : 0))]);
+  for (let k = 0; k < n; ++k) {
+    const pivot = a[k][k];
+    for (let j = 0; j < 2 * n; ++j) a[k][j] /= pivot;
+    for (let i = 0; i < n; ++i) {
+      const f = a[i][k];
+      if (i !== k && f) for (let j = 0; j < 2 * n; ++j) a[i][j] -= f * a[k][j];
+    }
+  }
+  return a.map((row) => row.slice(n));
+}
+
+// ---- finding things
+
+export function schematicBox({ parts }: Schematic): Box {
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
+  const include = ([x, y]: At, by: number, wide = by) => { box[0] = Math.min(box[0], x - wide); box[1] = Math.min(box[1], y - by); box[2] = Math.max(box[2], x + wide); box[3] = Math.max(box[3], y + by); };
+  for (const p of parts) {
+    ends(p).forEach((e) => include(e, 10));
+    if (p.type === 'label') { const w = 12 + 6.6 * p.name.length, right = p.to[0] >= p.from[0]; include([p.from[0] + (right ? w / 2 + 6 : -w / 2 - 6), p.from[1]], 8, w / 2); }
+    if (p.type === 'rail' || p.type === 'input' || p.type === 'output') include(p.to, 14, 26);
+    if (p.type === 'transistor') include([p.to[0] + 26, p.to[1]], 8, 26);
+    if (p.type === 'timer') { include(p.from, 10); include([p.from[0] + 4 * p.pitch, p.from[1] + 4 * p.pitch], 16); }
+    if (p.type === 'motor') include([(p.from[0] + p.to[0]) / 2, (p.from[1] + p.to[1]) / 2], 20, 64);
+  }
+  return parts.length ? box : [-200, -100, 200, 100];
+}
+const toSegment = (p: Point, [x, y]: At, [a, b]: At) => {
+  const length = (a - x) ** 2 + (b - y) ** 2 || 1, t = Math.max(0, Math.min(1, ((p.x - x) * (a - x) + (p.y - y) * (b - y)) / length));
+  return Math.hypot(p.x - x - t * (a - x), p.y - y - t * (b - y));
+};
+/** The part under the pointer. Wires come last, because everything else sits on top of them. */
+export function partAt({ parts }: Schematic, p: Point): Part | undefined {
+  const reach = (q: Part) => {
+    if (q.type === 'timer') { const [x, y] = q.from, w = 4 * q.pitch; return p.x > x + 8 && p.x < x + w - 8 && p.y > y - 8 && p.y < y + w + 8 ? 0 : Infinity; }
+    if (q.type === 'pot') { const [a, b] = ends(q); return toSegment(p, a, b) - 6; }
+    const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'motor' || q.type === 'transistor' ? 10 : 6;
+    return toSegment(p, q.from, q.to) - slack;
+  };
+  const nearest = (list: Part[]) => list.map((q) => [q, reach(q)] as const).filter(([, d]) => d < 5).sort((a, b) => a[1] - b[1])[0]?.[0];
+  return nearest(parts.filter((q) => q.type !== 'wire')) ?? nearest(parts.filter((q) => q.type === 'wire'));
+}
+
+/** Where a part is probed: its output if it has one, or else its first end that is not grounded. */
+export function probeNet(p: Part, nets: Nets): string | undefined {
+  const points = ends(p), first = p.type === 'gate' ? points.at(-1)! : p.type === 'timer' ? points[2] : undefined;
+  return (first ? [first] : points).map((e) => nets.at(e)).find((n) => n && n !== 'gnd');
+}
+
+/** What a person would call a part: its own name, the label on its net, or its id. */
+export function titleOf(p: Part, nets: Nets): string {
+  if ((p.type === 'switch' || p.type === 'pot' || p.type === 'label') && p.name) return p.name;
+  if (p.type === 'switch' && p.momentary) return 'Push button';
+  if (p.type === 'input' || p.type === 'rail') { const net = nets.at(p.from); if (net && !/^-?\d+,-?\d+$/.test(net)) return net; }
+  return p.id;
+}
+/** Name of a net for the scope. */
+export function netTitle(s: Schematic, net: string): string {
+  if (!/^-?\d+,-?\d+$/.test(net)) return net;
+  const nets = netsOf(s), at = (type: PartType) => s.parts.find((p) => p.type === type && nets.at(p.from) === net);
+  if (at('output')) return 'Output';
+  if (at('rail')) return 'Supply';
+  const order: PartType[] = ['timer', 'transistor', 'gate', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
+  const touching = [...s.parts].sort((a, b) => rank(a) - rank(b)).flatMap((p) => (p.type === 'wire' ? [] : ends(p).map((e, i) => [p, e, i] as const))).find(([, e]) => nets.at(e) === net);
+  if (!touching) return net;
+  const [p, , i] = touching;
+  const pin = p.type === 'timer' ? ['ground', 'trigger', 'output', 'reset', 'control', 'threshold', 'discharge', 'supply'][i]
+    : p.type === 'transistor' ? ['collector', 'base', 'emitter'][i] : p.type === 'gate' ? (i === p.inputs ? 'output' : 'input') : `end ${i + 1}`;
+  // The drawing does not show ids, so a part that is the only one of its kind goes by its kind.
+  const alone = s.parts.filter((q) => q.type === p.type).length === 1;
+  return `${alone ? (p.type === 'timer' ? '555' : PART_NAMES[p.type]) : p.id} ${pin}`;
+}
+/** Lowest and highest voltage the supplies and inputs give. */
+export function voltageRange({ parts }: Schematic): [number, number] {
+  const levels = parts.flatMap((p) => (p.type === 'input' ? [p.low, p.high] : p.type === 'rail' ? (p.shape === 'constant' ? [p.volts] : [p.volts - p.amplitude, p.volts + p.amplitude]) : []));
+  const low = Math.min(0, ...levels), high = Math.max(0, ...levels);
+  return high > low ? [low, high] : [0, 5];
+}

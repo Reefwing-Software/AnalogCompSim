@@ -39,13 +39,40 @@ struct OpAmpModel {
 
 struct WeightedInput { Node node; double gain; };
 
+// Exponential junction with a series resistor. The defaults are commonly published 1N4148 values.
+// Capacitance, reverse recovery and breakdown are not modelled.
+struct DiodeModel {
+    double saturation = 2.52e-9;  // A
+    double emission = 1.752;
+    double ohms = 0.568;          // 0 leaves the resistor out
+};
+
+// Ebers-Moll transistor in its transport form. Early effect, resistance and charge storage are not modelled.
+struct TransistorModel {
+    bool pnp = false;
+    double beta = 100.0;
+    double reverseBeta = 1.0;
+    double saturation = 1e-14;  // A
+};
+
+// A permanent-magnet DC motor: v = ohms i + henries di/dt + emf w, inertia dw/dt = torque i - friction w.
+struct MotorModel {
+    double henries = 0.5, ohms = 1.0;
+    double torque = 0.15;     // N m/A
+    double emf = 0.15;        // V s/rad
+    double inertia = 0.02;    // kg m^2
+    double friction = 0.05;   // N m s/rad
+};
+
+enum class GateKind { And, Or, Xor };
+
 enum class Param {
-    Value = 0,      // ohms, farads, or a DC source's volts
+    Value = 0,      // ohms, farads, henries, or a DC source's volts
     Closed = 1,     // switch: 0 or 1
     Offset = 2,     // op amp input offset, or a waveform's offset
     Amplitude = 3,
     Hertz = 4,
-    InitialVolts = 5,  // capacitor or integral, used at the next reset
+    InitialVolts = 5,  // first dynamic state of an element, such as a capacitor's voltage; used at the next reset
     Gain0 = 16,     // Gain0 + k is input k of a sum or integral
 };
 
@@ -58,6 +85,16 @@ public:
     Element addCapacitor(Node a, Node b, double farads, double initialVolts = 0.0);
     Element addVoltage(Node plus, Node minus, const Waveform& wave);
     Element addOpAmp(Node plus, Node minus, Node out, const OpAmpModel& model = {});
+    Element addInductor(Node a, Node b, double henries, double initialAmps = 0.0);
+    Element addDiode(Node anode, Node cathode, const DiodeModel& model = {});
+    Element addTransistor(Node collector, Node base, Node emitter, const TransistorModel& model = {});
+    Element addMotor(Node a, Node b, const MotorModel& model = {}, double initialAmps = 0.0, double initialSpeed = 0.0);
+    // Logic gate with outputs at 0 V and `high`, a threshold halfway between, and no delay. An AND with one input
+    // and `invert` set is an inverter. Inputs draw no current.
+    Element addGate(GateKind kind, bool invert, Node out, const std::vector<Node>& inputs, double high = 5.0);
+    // 555 timer. `pins` are pins 1 to 8 of the package: ground, trigger, output, reset, control, threshold, discharge, supply.
+    // The output reaches both supply rails, as a CMOS 555 nearly does and a bipolar one does not.
+    Element addTimer(const std::vector<Node>& pins, bool initiallyOn = false);
     // Ideal blocks. Inputs draw no current; the output is a perfect voltage source to ground.
     Element addSum(Node out, const std::vector<WeightedInput>& inputs);                          // v = sum(g u)
     Element addIntegral(Node out, const std::vector<WeightedInput>& inputs, double initialVolts);  // dv/dt = sum(g u)
@@ -74,7 +111,10 @@ public:
     double time() const { return time_; }
     double voltage(Node n) const { return n > 0 && n < nodes_ && ready_ ? x_[static_cast<size_t>(n - 1)] : 0.0; }
     double current(Element e) const;  // from the first node to the second; into the output for blocks and op amps
-    double state(Element e) const;    // capacitor voltage, integral value, or op amp internal voltage
+    double terminal(Element e, int k) const;  // current into the element at its terminal k, in the order of its add function
+    // Capacitor voltage, integral value, op amp internal voltage, inductor current, whether a timer is on, or for a motor
+    // its current (k = 0) and its speed in rad/s (k = 1).
+    double state(Element e, int k = 0) const;
 
     const std::string& error() const { return error_; }
     int unknowns() const { return size_; }
@@ -83,20 +123,29 @@ public:
     long iterations() const { return iterations_; }
 
 private:
-    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral };
+    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral, Inductor, Diode, Transistor, Motor, Gate, Timer };
     struct Part {
         explicit Part(Kind k) : kind(k) {}
         Kind kind;
         Node a = 0, b = 0, c = 0;
         double value = 0.0;
-        double initial = 0.0;
+        double initial = 0.0, initial2 = 0.0;
         Waveform wave;
         OpAmpModel op;
         std::vector<WeightedInput> inputs;
+        DiodeModel diode;
+        TransistorModel bjt;
+        MotorModel motor;
+        GateKind gate = GateKind::And;
+        bool invert = false;
+        std::vector<Node> pins;       // gate inputs, or the eight pins of a timer
+        bool on = false;              // timer output
+        double v1 = 0.0, v2 = 0.0;    // junction voltages of the last iteration
         int branch = -1;    // index of an extra unknown
-        int internal = -1;  // op amp internal voltage
-        int state = -1;     // index into the dynamic states
+        int internal = -1;  // op amp internal voltage, or motor speed
+        int state = -1;     // index into the dynamic states; a motor has two
     };
+    struct Junction { double amps, siemens; };
     enum class Mode { Settle, Step };
 
     Element add(Part part);
@@ -107,6 +156,10 @@ private:
     bool solve(Mode mode);
     bool advance(double t0, double h, int depth);
     void finishStage();
+    Junction junction(double volts, double& last, double saturation, double scale);
+    bool timerWants(const Part& p) const;
+    bool timersChange() const;
+    void switchTimers();
     double source(const Waveform& w) const;
     double nextEdge(double from, double to) const;
 
@@ -117,7 +170,7 @@ private:
 
     int nodes_ = 1, size_ = 0;
     std::vector<Part> parts_;
-    bool ready_ = false, nonlinear_ = false, restart_ = true;
+    bool ready_ = false, nonlinear_ = false, junctions_ = false, restart_ = true, limited_ = false;
     double step_ = 5e-6, time_ = 0.0, origin_ = 0.0;
     long long count_ = 0;
     std::string error_;

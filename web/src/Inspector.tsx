@@ -6,7 +6,7 @@ import { type Editor, useEditor } from './editor';
 import { BLOCKS, type Block, CAPACITORS, LIMITS, type SourceShape } from './project';
 
 /** A number that is applied on Enter or when the field is left, and kept inside its limits. */
-function NumberField({ label, value, limits: [low, high], step, onChange }: { label: string; value: number; limits: readonly [number, number]; step: number; onChange: (v: number) => void }) {
+export function NumberField({ label, value, limits: [low, high], step, onChange }: { label: string; value: number; limits: readonly [number, number]; step: number; onChange: (v: number) => void }) {
   const id = useId(), [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   const apply = (raw: string) => {
@@ -32,7 +32,7 @@ function NumberField({ label, value, limits: [low, high], step, onChange }: { la
     </div>
   );
 }
-function NameField({ value, longest = 18, onChange }: { value: string; longest?: number; onChange: (v: string) => void }) {
+export function NameField({ value, longest = 18, onChange }: { value: string; longest?: number; onChange: (v: string) => void }) {
   const id = useId(), [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const apply = () => { const v = text.trim(); if (v && v !== value) onChange(v); else setText(value); };
@@ -103,7 +103,7 @@ function Settings({ block: b, editor }: { block: Block; editor: Editor }) {
   }
 }
 
-const Table = ({ rows }: { rows: (readonly [string, string | number])[] }) => (
+export const Table = ({ rows }: { rows: (readonly [string, string | number])[] }) => (
   <table><tbody>{rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
 );
 

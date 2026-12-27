@@ -2,10 +2,13 @@
 import { useSyncExternalStore } from 'react';
 import type { Engine } from '../../engine/js/engine.mjs';
 import { Flow, type Selection } from './draw';
+import { advanceSchematic } from './drawSchematic';
+import { looksLikeFalstad, openFalstad } from './falstad';
 import { saveFile } from './figure';
 import { diagramBox } from './geometry';
 import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
-import { Runner } from './runner';
+import { Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
+import { type Part, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2];
@@ -38,7 +41,7 @@ export type State = {
 export class Editor {
   state: State;
   readonly engine: Engine;
-  run: Runner;
+  run: Runner | SchematicRunner;
   flow = new Flow();
   #listeners = new Set<() => void>();
   #lastKey: string | null = null;
@@ -46,7 +49,7 @@ export class Editor {
 
   constructor(engine: Engine, project: Project, playing: boolean) {
     this.engine = engine;
-    this.run = new Runner(engine, project);
+    this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
       undo: [], redo: [], problem: this.run.error, notice: null, fit: 0,
@@ -73,8 +76,14 @@ export class Editor {
     this.#show(project, { ...extra, undo, redo: [] });
   }
   #show(project: Project, extra: Partial<State>) {
-    this.run.update(project);
-    const next = { ...this.state, ...extra }, has = (id: string) => project.blocks.some((b) => b.id === id);
+    if (!project.schematic === this.run instanceof SchematicRunner) {
+      // From blocks to a schematic, or back.
+      this.run.dispose();
+      this.run = makeRun(this.engine, project);
+      this.flow = new Flow();
+      extra = { ...extra, held: false, fit: this.state.fit + 1 };
+    } else this.run.update(project);
+    const next = { ...this.state, ...extra }, has = (id: string) => (project.schematic?.parts ?? project.blocks).some((b) => b.id === id);
     const s = next.selection;
     const kept = s && ('block' in s ? has(s.block) : project.wires.some((w) => w.to === s.wire.to && w.port === s.wire.port));
     this.set({
@@ -102,6 +111,7 @@ export class Editor {
   }
   add(type: BlockType) {
     const { project } = this.state;
+    if (project.schematic) return;
     let n = 1;
     while (project.blocks.some((b) => b.id === `${type}${n}`)) ++n;
     const box = diagramBox(project), empty = !project.blocks.length;
@@ -114,7 +124,7 @@ export class Editor {
   }
   remove() {
     const { project, selection: s, open } = this.state;
-    if (!s || open) return;
+    if (!s || open || project.schematic) return;
     if ('wire' in s) return this.change({ ...project, wires: project.wires.filter((w) => w.to !== s.wire.to || w.port !== s.wire.port) });
     this.change({
       ...project,
@@ -135,15 +145,57 @@ export class Editor {
   nextPartSet() { const { project } = this.state; this.change({ ...project, partSet: project.partSet + 1 }); }
   exactParts() { this.change({ ...this.state.project, partSet: 0 }); }
 
+  // ---- schematics
+  part(id: string | undefined): Part | undefined { return this.state.project.schematic?.parts.find((p) => p.id === id); }
+  get selectedPart(): Part | undefined { const s = this.state.selection; return s && 'block' in s ? this.part(s.block) : undefined; }
+  #withPart(id: string, values: object): Project {
+    const { project } = this.state;
+    return { ...project, schematic: { parts: project.schematic!.parts.map((p) => (p.id === id ? { ...p, ...values } as Part : p)) } };
+  }
+  editPart(id: string, values: object) { this.change(this.#withPart(id, values), {}, `${id}.${Object.keys(values)}`); }
+  /** Works a logic input or a switch. That is using the circuit, not changing its design, so it adds no undo step. */
+  operate(id: string) {
+    const p = this.part(id);
+    if (p?.type === 'input') this.#show(this.#withPart(id, { on: !p.on }), {});
+    if (p?.type === 'switch') this.#show(this.#withPart(id, { closed: !p.closed }), {});
+  }
+  #pressed: { id: string; time: number } | null = null;
+  /** Holds a push button down until `release`. */
+  press(id: string) {
+    const p = this.part(id);
+    if (p?.type !== 'switch' || !p.momentary || this.#pressed) return;
+    this.#pressed = { id, time: this.run.time };
+    this.#show(this.#withPart(id, { closed: true }), {});
+  }
+  release() {
+    const p = this.#pressed;
+    if (!p) return;
+    this.#pressed = null;
+    // A quick click still has to reach the circuit.
+    if (this.run.time < p.time + 2 * SAMPLE) this.run.advance(2 * SAMPLE);
+    if (this.part(p.id)) this.#show(this.#withPart(p.id, { closed: false }), {});
+  }
+  /** The net a part is probed at: its output if it has one, or else its first end that is not grounded. */
+  netOf(id: string): string | undefined {
+    const p = this.part(id), { schematic } = this.state.project;
+    return p && schematic && probeNet(p, netsOf(schematic));
+  }
+
   // ---- whole projects
   load(project: Project) {
     this.hold(false);
-    this.change(project, { selection: null, open: null, notice: null, fit: this.state.fit + 1 });
+    this.#pressed = null;
+    // Reflex pulses last milliseconds, so circuits run faster than block diagrams.
+    const speed = !project.schematic === !this.state.project.schematic ? this.state.speed : project.schematic ? 20e-3 : 2e-3;
+    this.change(project, { selection: null, open: null, notice: null, speed, fit: this.state.fit + 1 });
     this.restart();
   }
   clear() { this.load(emptyProject()); }
   async openFile(file: File) {
-    try { this.load(parseProject(await file.text())); } catch (error) { this.set({ notice: (error as Error).message }); }
+    try {
+      const text = await file.text();
+      this.load(looksLikeFalstad(text) ? openFalstad(text, file.name.replace(/(\.circuitjs)?\.txt$/i, '').replaceAll('_', ' ')) : parseProject(text));
+    } catch (error) { this.set({ notice: (error as Error).message }); }
   }
   async save() {
     const { project } = this.state;
@@ -152,7 +204,7 @@ export class Editor {
 
   // ---- running and viewing
   restart = () => { this.run.restart(); this.set({ problem: this.run.error }); };
-  hold(held: boolean) { this.run.hold(held); this.set({ held, problem: this.run.error }); }
+  hold(held: boolean) { if (this.run instanceof Runner) this.run.hold(held); else held = false; this.set({ held, problem: this.run.error }); }
   enter(id: string | undefined) {
     const b = this.block(id ?? null);
     if (b && b.type !== 'source') this.set({ open: b.id, selection: { block: b.id }, fit: this.state.fit + 1 });
@@ -163,7 +215,8 @@ export class Editor {
     const { playing, speed, compare, open } = this.state;
     if (!playing || this.run.error) return;
     this.run.advance(seconds * speed);
-    this.flow.advance(this.run, compare === 'ideal' ? 'ideal' : 'component', open, seconds);
+    if (this.run instanceof SchematicRunner) advanceSchematic(this.flow, this.run, seconds);
+    else this.flow.advance(this.run, compare === 'ideal' ? 'ideal' : 'component', open, seconds);
     if (this.run.error !== this.state.problem) this.set({ problem: this.run.error });
   }
 }
