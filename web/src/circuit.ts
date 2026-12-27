@@ -3,7 +3,8 @@ import { expand } from '../../engine/js/blocks.mjs';
 import type { BlockElement, Circuit, Level, PrimitiveElement } from '../../engine/js/engine.mjs';
 import { ROOM, USUAL, withNoise } from './conditions';
 import { AD633, DRIFT, FEEDBACK, MULTIPLIER_ERROR, MULTIPLIER_OFFSET, NOISE_DENSITY, RESET_OHMS, SUPPLY, SWITCH_OHMS, TL072, TYPICAL_OFFSET, nearestOhms } from './parts';
-import type { Block, Integrator, Project } from './project';
+import type { Block, Integrator } from './block';
+import type { Project } from './project';
 
 export const STEP = 5e-6;
 const RESISTOR_TOLERANCE = 0.01, CAPACITOR_TOLERANCE = 0.05;
@@ -16,20 +17,20 @@ export const startOhms = (b: Integrator) => (Math.abs(b.initial) < 0.01 ? null :
 /** The start value that the resistors on the board give. */
 export const startVolts = (b: Integrator) => { const ohms = startOhms(b); return ohms ? (Math.sign(b.initial) * SUPPLY * RESET_OHMS) / ohms : 0; };
 
-function integrator(b: Integrator, input: string, level: Level, held: boolean): BlockElement {
+function integrator(b: Integrator, out: string, input: string, level: Level, held: boolean): BlockElement {
   const ohms = startOhms(b);
   // The reset circuit inverts, so a positive start value comes from the negative supply.
   const start = ohms ? { node: b.initial > 0 ? MINUS : PLUS, ohms } : undefined;
   return {
-    id: b.id, type: 'integrator', out: nodeOf(b.id), inputs: [{ node: input, gain: b.gain }], farads: b.farads,
+    id: b.id, type: 'integrator', out, inputs: [{ node: input, gain: b.gain }], farads: b.farads,
     initial: level === 'ideal' ? b.initial : startVolts(b), reset: { held, onOhms: SWITCH_OHMS, ohms: RESET_OHMS, start },
   };
 }
 
-function toElement(b: Block, input: (port: number) => string, level: Level, held: boolean): BlockElement | PrimitiveElement {
-  const out = nodeOf(b.id), id = b.id;
+function toElement(b: Block, out: string, input: (port: number) => string, level: Level, held: boolean): BlockElement | PrimitiveElement {
+  const id = b.id;
   switch (b.type) {
-    case 'integrator': return integrator(b, input(0), level, held);
+    case 'integrator': return integrator(b, out, input(0), level, held);
     case 'summer': return { id, type: 'summer', out, inputs: b.gains.map((gain, port) => ({ node: input(port), gain })) };
     case 'inverter': return { id, type: 'summer', out, inputs: [{ node: input(0), gain: 1 }] };
     case 'multiplier': return { id, type: 'multiplier', out, inputs: [input(0), input(1)] };
@@ -51,22 +52,35 @@ function spread(text: string): number {
   return (((h ^ (h >>> 15)) >>> 0) / 4294967295) * 2 - 1;
 }
 
+/** The node at each output and input of a block. */
+export type Joins = { out: (id: string) => string; input: (id: string, port: number) => string };
 /** An input with no wire is grounded. `held` keeps every integrator in reset. */
 export function toCircuit(p: Project, level: Level, held = false): Circuit<PrimitiveElement> {
   const wires = new Map(p.wires.map((w) => [`${w.to}:${w.port}`, w.from]));
-  const elements: (BlockElement | PrimitiveElement)[] = p.blocks.map((b) => toElement(b, (port) => {
-    const from = wires.get(`${b.id}:${port}`);
-    return from === undefined ? 'gnd' : nodeOf(from);
-  }, level, held));
+  const input = (id: string, port: number) => { const from = wires.get(`${id}:${port}`); return from === undefined ? 'gnd' : nodeOf(from); };
+  const elements = blockElements(p.blocks, { out: nodeOf, input }, p, level, held);
+  if (level === 'ideal') return { elements, step: STEP };
+  return { elements: withNoise(elements, p.conditions ?? USUAL, blockNoise(p.blocks)), step: STEP, seed: p.partSet + 1 };
+}
+
+/** Noise of the op amps inside blocks, and `other` for the rest. */
+export function blockNoise(blocks: Block[], other: number = NOISE_DENSITY.TL072) {
+  const inside = new Map(blocks.map((b) => [`${b.id}.U1`, b.type === 'multiplier' ? NOISE_DENSITY.AD633 : NOISE_DENSITY.TL072]));
+  return (e: PrimitiveElement) => inside.get(e.id) ?? other;
+}
+
+/** What the engine solves in the place of blocks, with the tolerance and drift of the project's parts. */
+export function blockElements(blocks: Block[], joins: Joins, p: Pick<Project, 'partSet' | 'conditions'>, level: Level, held = false): PrimitiveElement[] {
+  const elements: (BlockElement | PrimitiveElement)[] = blocks.map((b) => toElement(b, joins.out(b.id), (port) => joins.input(b.id, port), level, held));
   if (level === 'component') {
-    const starts = p.blocks.filter((b) => b.type === 'integrator' && startOhms(b)) as Integrator[];
+    const starts = blocks.filter((b) => b.type === 'integrator' && startOhms(b)) as Integrator[];
     if (starts.some((b) => b.initial < 0)) elements.push({ id: PLUS, type: 'voltage', nodes: [PLUS, 'gnd'], wave: { kind: 'dc', offset: SUPPLY } });
     if (starts.some((b) => b.initial > 0)) elements.push({ id: MINUS, type: 'voltage', nodes: [MINUS, 'gnd'], wave: { kind: 'dc', offset: -SUPPLY } });
   }
-  const circuit = { ...expand({ elements, opamp: TL072, multiplier: AD633, nearestOhms }, level), step: STEP };
-  if (level === 'ideal' || !(p.partSet || p.conditions)) return circuit;
+  const expanded = expand({ elements, opamp: TL072, multiplier: AD633, nearestOhms }, level).elements;
+  if (level === 'ideal' || !(p.partSet || p.conditions)) return expanded;
   const conditions = p.conditions ?? USUAL, warmer = conditions.celsius - ROOM;
-  const multipliers = new Set(p.blocks.filter((b) => b.type === 'multiplier').map((b) => `${b.id}.U1`));
+  const multipliers = new Set(blocks.filter((b) => b.type === 'multiplier').map((b) => `${b.id}.U1`));
   const vary = (e: PrimitiveElement): PrimitiveElement => {
     if (/\.S\d$/.test(e.id)) return e; // a switch
     // How far this part is from its nominal value, and which way it drifts. Both halves of a potentiometer drift together.
@@ -78,14 +92,13 @@ export function toCircuit(p: Project, level: Level, held = false): Circuit<Primi
     if (e.type === 'opamp') return { ...e, model: { ...e.model, offset: multipliers.has(e.id) ? MULTIPLIER_OFFSET * s : TYPICAL_OFFSET * s + DRIFT.offset * d } };
     return e;
   };
-  const varied = new Map(circuit.elements.map((e) => [e.id, vary(e)])), ohms = (id: string) => { const e = varied.get(id); return e?.type === 'resistor' ? e.ohms : 0; };
+  const varied = new Map(expanded.map((e) => [e.id, vary(e)])), ohms = (id: string) => { const e = varied.get(id); return e?.type === 'resistor' ? e.ohms : 0; };
   // The start value follows the resistors that set it.
-  for (const b of p.blocks) {
+  for (const b of blocks) {
     const c = varied.get(`${b.id}.C1`);
     if (b.type === 'integrator' && c?.type === 'capacitor' && startOhms(b)) c.initial = (Math.sign(b.initial) * SUPPLY * ohms(`${b.id}.R3`)) / ohms(`${b.id}.R2`);
   }
-  const noisy = withNoise([...varied.values()], conditions, (e) => (multipliers.has(e.id) ? NOISE_DENSITY.AD633 : NOISE_DENSITY.TL072));
-  return { ...circuit, elements: noisy, seed: p.partSet + 1 };
+  return [...varied.values()];
 }
 
 // ---- parts
@@ -121,10 +134,10 @@ export function partsOf(b: Block): (readonly [string, string])[] {
   }
 }
 
-export function partTotals(p: Project): [string, number][] {
-  const count = (type: Block['type']) => p.blocks.filter((b) => b.type === type).length;
+export function partTotals(blocks: Block[]): [string, number][] {
+  const count = (type: Block['type']) => blocks.filter((b) => b.type === type).length;
   const integrators = count('integrator'), summers = count('summer'), inverters = count('inverter'), pots = count('coefficient');
-  const started = p.blocks.filter((b) => b.type === 'integrator' && startOhms(b)).length;
+  const started = blocks.filter((b) => b.type === 'integrator' && startOhms(b)).length;
   return [
     ['Op amp sections', integrators + summers + inverters + pots],
     ['Resistors', 2 * integrators + started + 3 * summers + 2 * inverters],

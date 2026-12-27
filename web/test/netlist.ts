@@ -31,7 +31,7 @@ export function readNetlist(file: string): Netlist {
       parts.set(ref, { fields: Object.fromEntries(Array.from({ length: Math.floor(c.length / 2) }, (_, i) => [c[2 * i], c[2 * i + 1]])), footprintId: h[7], pins: {} });
       for (const s of inside.filter((s) => s.startsWith('P~'))) { const p = s.split('^^')[0].split('~'); pins.push([point(p[4], p[5]), ref, p[3]]); }
     } else if (f[0] === 'O') open.push(point(f[1], f[2]));
-    else if (f[0] !== 'T') throw new Error(`Unknown shape ${f[0]}`);
+    else if (f[0] !== 'T' && f[0] !== 'PL') throw new Error(`Unknown shape ${f[0]}`);
   }
 
   const inside = (p: Point, a: Point, b: Point) => (a.x === b.x ? p.x === a.x && (p.y - a.y) * (p.y - b.y) <= 0 : a.y === b.y ? p.y === a.y && (p.x - a.x) * (p.x - b.x) <= 0 : false);

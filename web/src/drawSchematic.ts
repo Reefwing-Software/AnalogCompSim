@@ -1,8 +1,8 @@
 // Draws a circuit part by part. Coordinates are those of the schematic, whose grid is 8 units.
 import { engineering } from './circuit';
-import { FONT, Flow, type Pen, disc, dots, label, line, voltageColour, volts } from './draw';
+import { FONT, Flow, type Pen, disc, dots, drawBlock, label, line, voltageColour, volts } from './draw';
 import type { Readings, SchematicRunner } from './runner';
-import { DECODER, DRIVER, type Part, type PartOf, type Schematic, endUsed, ends, inputOffsets, lengthOf } from './schematic';
+import { DECODER, DRIVER, LEDS, type Part, type PartOf, type Schematic, blockInput, blockOf, blocksOf, endUsed, ends, inputOffsets, lengthOf } from './schematic';
 import type { Theme } from './theme';
 
 type XY = readonly [number, number];
@@ -13,9 +13,12 @@ const VISIBLE = 1e-6;
 /** Dot speed for a current. Currents here run from microamps to amperes, so the speed follows the logarithm. */
 const pace = (amps: number) => Math.sign(amps) * 3 * Math.log10(1 + Math.abs(amps) / 10e-6);
 /** Parts whose own current is drawn along their length. */
-const CARRIES = new Set<Part['type']>(['resistor', 'capacitor', 'diode', 'switch', 'motor']);
+const CARRIES = new Set<Part['type']>(['resistor', 'capacitor', 'diode', 'led', 'switch', 'motor']);
 
-export function advanceSchematic(flow: Flow, run: SchematicRunner, seconds: number) {
+/** `open` is the block whose inside is shown, if any. */
+export function advanceSchematic(flow: Flow, run: SchematicRunner, seconds: number, open: string | null = null) {
+  const block = open !== null && blocksOf(run.project.schematic).find((b) => b.id === open);
+  if (block) return flow.inside(run, block, seconds);
   for (const [id, amps] of run.wires()) flow.add(id, pace(amps), seconds);
   for (const p of run.project.schematic!.parts) {
     if (CARRIES.has(p.type)) flow.add(p.id, pace(run.current(p.id)), seconds);
@@ -29,14 +32,14 @@ export function drawSchematic(g: Pen, s: Schematic, run: Readings, t: Theme, { f
   g.lineJoin = g.lineCap = 'round';
   const colour = (at: [number, number]) => voltageColour(t, run.voltage(at)), size = print ? 11 : 9.5;
   const chosen = s.parts.find((p) => p.id === selected);
-  if (chosen) highlight(g, chosen, t);
+  if (chosen && chosen.type !== 'block') highlight(g, chosen, t);
 
   g.lineWidth = STROKE;
   for (const p of s.parts) if (p.type === 'wire') { g.strokeStyle = colour(p.from); line(g, [p.from, p.to]); }
   const amps = run.wires();
   for (const p of s.parts) if (!print && p.type === 'wire' && Math.abs(amps.get(p.id) ?? 0) > VISIBLE) dots(g, [p.from, p.to], flow.get(p.id), colour(p.from), DOT_GAP, 2);
   g.lineWidth = STROKE;
-  for (const p of s.parts) if (p.type !== 'wire') drawPart(g, p, run, t, flow, size, print);
+  for (const p of s.parts) if (p.type !== 'wire') drawPart(g, p, run, t, flow, size, print, p === chosen);
 
   // A dot where three or more ends meet.
   const met = new Map<string, { at: [number, number]; n: number }>();
@@ -58,7 +61,7 @@ function highlight(g: Pen, p: Part, t: Theme) {
   g.globalAlpha = 1;
 }
 
-function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: Theme, flow: Flow, size: number, print: boolean) {
+function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: Theme, flow: Flow, size: number, print: boolean, chosen: boolean) {
   const points = ends(p), colours = points.map((e) => voltageColour(t, run.voltage(e)));
   const [x, y] = p.from, length = lengthOf(p), angle = Math.atan2(p.to[1] - y, p.to[0] - x), middle: XY = [(x + p.to[0]) / 2, (y + p.to[1]) / 2];
   const upright = Math.abs(p.to[1] - y) > Math.abs(p.to[0] - x);
@@ -139,6 +142,29 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: 
       });
       moving(12);
       break;
+    case 'block':
+      drawBlock(g, blockOf(p), points.flatMap(([, b], i) => (blockInput(p, i) ? [{ y: b - y, volts: run.voltage(points[i]) }] : [])), run.voltage(p.to), t, { chosen, half: length / 2, stroke: STROKE, print, text: [size + 2.5, size + 1] });
+      break;
+    case 'led': {
+      const { rgb, amps } = LEDS[p.colour], bright = Math.sqrt(Math.max(0, Math.min(1, run.current(p.id) / amps))), light = (alpha: number) => `rgba(${rgb.join()},${alpha})`;
+      if (bright > 0.02) {
+        const glow = g.createRadialGradient(...middle, 2, ...middle, 12 + 18 * bright);
+        glow.addColorStop(0, light(0.75 * bright)); glow.addColorStop(1, light(0));
+        g.fillStyle = glow; g.beginPath(); g.arc(...middle, 12 + 18 * bright, 0, 7); g.fill();
+      }
+      along(() => {
+        const a = leads(12);
+        g.fillStyle = light(0.25 + 0.75 * bright); g.strokeStyle = t.ink;
+        g.beginPath(); g.moveTo(a, -7); g.lineTo(a + 11, 0); g.lineTo(a, 7); g.closePath(); g.fill(); g.stroke();
+        stroke(colours[1], [a + 12, -7], [a + 12, 7]);
+        // Two arrows for the light.
+        g.lineWidth = 1.2; g.strokeStyle = t.ink;
+        for (const k of [0, 6]) { line(g, [[a + 3 + k, -10], [a + 8 + k, -16]]); line(g, [[a + 4.6 + k, -15.4], [a + 8 + k, -16], [a + 8 + k, -12.6]]); }
+        g.lineWidth = STROKE;
+      });
+      moving(12);
+      break;
+    }
     case 'switch':
       along(() => { const a = leads(26); stroke(colours[0], [a, 0], p.closed ? [a + 26, 0] : [a + 23, -12]); g.fillStyle = colours[0]; disc(g, a, 0, 2.8); g.fillStyle = colours[1]; disc(g, a + 26, 0, 2.8); });
       moving(26);
@@ -285,9 +311,11 @@ export function reading(p: Part, run: SchematicRunner): string {
   const v = ends(p).map((e) => run.voltage(e));
   switch (p.type) {
     case 'resistor': case 'capacitor': case 'diode': case 'switch': case 'motor': return `${volts(v[0] - v[1])} across it, ${engineering(run.current(p.id), 'A')} through it.`;
+    case 'led': { const amps = run.current(p.id), most = LEDS[p.colour].amps; return `${volts(v[0] - v[1])} across it, ${engineering(amps, 'A')} through it.${amps > most ? ` That is more than the ${engineering(most, 'A')} it can take.` : ''}`; }
     case 'transistor': return `${volts(v[0] - v[2])} from collector to emitter, ${engineering(run.current(p.id), 'A')} into the collector, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'mosfet': return `${volts(v[0] - v[2])} from drain to source, ${engineering(run.current(p.id), 'A')} into the drain, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'gate': return `Output ${volts(v.at(-1)!)}.`;
+    case 'block': return `Output ${volts(v.at(-1)!)}.`;
     case 'opamp': return `Output ${volts(v[2])}, with ${volts(v[0] - v[1])} between its inputs.`;
     case 'decoder': { const low = v.slice(4).findIndex((u) => u < p.high / 2); return low < 0 ? 'Every output is high.' : `Output ${low} is low.`; }
     case 'driver': return v[0] < p.high / 2 ? 'Braking.' : `${v[1] > p.high / 2 ? 'Forward' : 'Reverse'}, ${volts(v[3] - v[4])} across the motor.`;

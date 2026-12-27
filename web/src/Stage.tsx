@@ -7,7 +7,7 @@ import { type Editor, SPEEDS, useEditor } from './editor';
 import { type Camera, type Point, blockAt, diagramBox, frame, inPort, inPortAt, outPort, outPortAt, partsBox, route, wireAt } from './geometry';
 import { type Block, type Project, isEmpty } from './project';
 import { type Readings, SchematicRunner, previewOf } from './runner';
-import { type Part, partAt, schematicBox } from './schematic';
+import { type Part, blocksOf, partAt, schematicBox } from './schematic';
 import { pageTheme } from './theme';
 import { type At, GRID, drawWire, endAt, movePart, snap } from './wiring';
 
@@ -36,7 +36,7 @@ export function Stage({ editor }: { editor: Editor }) {
     const { width, height } = canvas.current!.getBoundingClientRect();
     const { open, project } = editor.state;
     const block = editor.block(open);
-    if (width) camera.current = frame(project.schematic ? schematicBox(project.schematic) : block ? partsBox(block.type) : diagramBox(project), width, height, [block ? 64 : 24, 24, bar.current!.offsetHeight + 28, 24], project.schematic ? 3 : 1.9);
+    if (width) camera.current = frame(block ? partsBox(block.type) : project.schematic ? schematicBox(project.schematic) : diagramBox(project), width, height, [block ? 64 : 24, 24, bar.current!.offsetHeight + 28, 24], project.schematic && !block ? 3 : 1.9);
   }, [editor]);
   useEffect(fit, [fit, s.fit]);
   useEffect(() => {
@@ -81,6 +81,8 @@ export function Stage({ editor }: { editor: Editor }) {
     g.translate(width / 2, height / 2);
     g.scale(c.zoom, c.zoom);
     g.translate(-c.x, -c.y);
+    const block = editor.block(open);
+    if (block) return drawParts(g, block, editor.run, t, editor.flow);
     if (editor.run instanceof SchematicRunner) {
       const selected = selection && 'block' in selection ? selection.block : null;
       const e = edit.current;
@@ -88,8 +90,6 @@ export function Stage({ editor }: { editor: Editor }) {
       if (near.current) { g.strokeStyle = t.select; g.lineWidth = 1.8; g.beginPath(); g.arc(...near.current, 5, 0, 7); g.stroke(); }
       return;
     }
-    const block = editor.block(open);
-    if (block) return drawParts(g, block, editor.run, t, editor.flow);
     drawDiagram(g, project, editor.run, t, { level: compare === 'ideal' ? 'ideal' : 'component', flow: editor.flow, selection, ports: true });
     if (drag.current?.kind === 'wire') {
       const from = outPort(drag.current.from), to = inPortAt(project, pointer.current);
@@ -107,6 +107,7 @@ export function Stage({ editor }: { editor: Editor }) {
     const p = world(e), { open, project } = editor.state;
     pointer.current = p;
     const pan = () => { drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, camera: camera.current }; };
+    if (open) return pan();
     if (project.schematic) {
       const part = partAt(project.schematic, p), end = endNear(p, e.pointerType);
       if (editor.state.wiring || end) { drag.current = { kind: 'draw', from: end ?? [snap(p.x), snap(p.y)], moved: false }; near.current = drag.current.from; return; }
@@ -116,7 +117,6 @@ export function Stage({ editor }: { editor: Editor }) {
       drag.current = { kind: 'part', id: part.id, from: p, moved: false };
       return;
     }
-    if (open) return pan();
     const from = outPortAt(project, p, e.pointerType === 'touch' ? 22 : 14);
     if (from) { drag.current = { kind: 'wire', from }; return; }
     const block = blockAt(project, p);
@@ -139,7 +139,7 @@ export function Stage({ editor }: { editor: Editor }) {
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = world(e), d = drag.current, { open, project } = editor.state;
     pointer.current = p;
-    if (!d && project.schematic) {
+    if (!d && project.schematic && !open) {
       const part = partAt(project.schematic, p), { wiring } = editor.state;
       near.current = e.pointerType === 'touch' ? null : endNear(p, e.pointerType);
       e.currentTarget.style.cursor = wiring || near.current ? 'crosshair' : part ? (canOperate(part) ? 'pointer' : 'move') : 'grab';
@@ -181,7 +181,8 @@ export function Stage({ editor }: { editor: Editor }) {
   };
   const key = (e: React.KeyboardEvent) => {
     const b = editor.selected, part = editor.selectedPart, by = part ? GRID : 10, steps: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
-    if (part && steps[e.key]) { e.preventDefault(); editor.movePart(part.id, ...steps[e.key], `${part.id}.move`); }
+    if (part && !s.open && steps[e.key]) { e.preventDefault(); editor.movePart(part.id, ...steps[e.key], `${part.id}.move`); }
+    if (part?.type === 'block' && e.key === 'Enter' && !s.open) editor.enter(part.id);
     if (!b || s.open) return;
     if (e.key === 'Enter') editor.enter(b.id);
     if (steps[e.key]) { e.preventDefault(); editor.edit(b.id, { x: b.x + steps[e.key][0], y: b.y + steps[e.key][1] }); }
@@ -195,19 +196,19 @@ export function Stage({ editor }: { editor: Editor }) {
         onPointerDown={down} onPointerMove={move} onPointerUp={up}
         onPointerCancel={() => { drag.current = moving.current = edit.current = near.current = null; editor.release(); }}
         onPointerLeave={() => { if (!drag.current) near.current = null; }}
-        onDoubleClick={(e) => { if (!s.open) editor.enter(blockAt(editor.state.project, world(e))?.id); }}
+        onDoubleClick={(e) => { if (!s.open) { const { project } = editor.state; editor.enter(project.schematic ? partAt(project.schematic, world(e))?.id : blockAt(project, world(e))?.id); } }}
         onKeyDown={key}
       />
       {s.open && <button id="back" onClick={editor.leave}>Back to diagram</button>}
       <div id="messages">
-        {s.problem && !isEmpty(s.project) && <p role="alert" className="warn">This {s.project.schematic ? 'circuit' : 'diagram'} cannot run. {s.project.schematic ? s.problem : explain(s.problem)}</p>}
+        {s.problem && !isEmpty(s.project) && <p role="alert" className="warn">This {s.project.schematic ? 'circuit' : 'diagram'} cannot run. {s.project.schematic && !blocksOf(s.project.schematic).length ? s.problem : explain(s.problem)}</p>}
         {s.notice && <p role="alert" className="warn">{s.notice} <button onClick={() => editor.set({ notice: null })}>Close</button></p>}
-        {isEmpty(s.project) && <p>Choose a {s.project.schematic ? 'part' : 'block'} on the left to begin.</p>}
+        {isEmpty(s.project) && <p>Choose a block or a part on the left to begin.</p>}
       </div>
       <div id="bar" ref={bar}>
         <button className="main" onClick={() => editor.set({ playing: !s.playing })}>{s.playing ? 'Pause' : 'Run'}</button>
         <button onClick={editor.restart}>Restart</button>
-        {(s.held || s.project.blocks.some((b) => b.type === 'integrator')) && (
+        {(s.held || [...s.project.blocks, ...blocksOf(s.project.schematic)].some((b) => b.type === 'integrator')) && (
           <button aria-pressed={s.held} title="Hold every integrator at its start value" onClick={() => editor.hold(!s.held)}>Reset</button>
         )}
         <select aria-label="Simulation speed" value={s.speed} onChange={(e) => editor.set({ speed: Number(e.target.value) })}>

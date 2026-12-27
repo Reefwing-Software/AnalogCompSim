@@ -1,6 +1,7 @@
 // The real parts a board is built from. Every one is stocked by LCSC and has an EasyEDA footprint.
 // `node tools/update-parts.mjs` checks this list and refreshes stock.json.
 import type { OpAmpModel } from '../../engine/js/engine.mjs';
+import type { LedColour } from './schematic';
 import stocked from './stock.json';
 
 export type Part = { lcsc: string; mpn: string; maker: string; value: string; footprint: string; footprintId: string; stock: number };
@@ -61,6 +62,14 @@ export const PMOS = chosen({ lcsc: 'C15127', mpn: 'AO3401A', maker: 'AOS', value
 export const MOSFET_AMPS = { n: 4.7, p: 3.2 } as const;
 /** Pin 1 is the cathode. */
 export const DIODE = chosen({ lcsc: 'C81598', mpn: '1N4148W', maker: 'Semtech', value: '1N4148W', footprint: 'SOD-123F_L2.7-W1.6-LS3.8-RD', footprintId: '1ea2e7045b10400cba09c2b065998c9f' });
+/** LEDs in a 0603 case, and the pin of the anode, which differs between them. */
+export const LED_PARTS: Record<LedColour, { part: Part; anode: '1' | '2' }> = {
+  red: { anode: '1', part: chosen({ lcsc: 'C2286', mpn: 'KT-0603R', maker: 'KENTO', value: 'Red LED', footprint: 'LED-SMD_L1.6-W0.8-R-RD', footprintId: '5294e4298d7a4d9d966148b3893abd7c' }) },
+  yellow: { anode: '1', part: chosen({ lcsc: 'C2287', mpn: 'KT-0603Y', maker: 'KENTO', value: 'Yellow LED', footprint: 'LED0603-R-RD', footprintId: '50dc3b6111d549ddb6686d77ab1ebdd8' }) },
+  green: { anode: '2', part: chosen({ lcsc: 'C12624', mpn: 'KT-0603G', maker: 'KENTO', value: 'Green LED', footprint: 'LED0603-RD', footprintId: '7335dfa67b564d7988d09a073a20aa42' }) },
+  blue: { anode: '2', part: chosen({ lcsc: 'C2288', mpn: 'KT-0603B', maker: 'KENTO', value: 'Blue LED', footprint: 'LED0603-RD', footprintId: '7335dfa67b564d7988d09a073a20aa42' }) },
+  white: { anode: '1', part: chosen({ lcsc: 'C2290', mpn: 'KT-0603W', maker: 'KENTO', value: 'White LED', footprint: 'LED0603-R-RD_WHITE', footprintId: 'af16510a196f45a3b2eecfb1ed8360c1' }) },
+};
 /** Goes across a motor. Pin 1 is the anode. */
 export const POWER_DIODE = chosen({ lcsc: 'C7420365', mpn: 'SS34', maker: 'R+O', value: 'SS34', footprint: 'SMA_L4.3-W2.6-LS5.0-FD', footprintId: '6eb5386a2fe24731850de9808c7312aa' });
 /** Four switches: pins 1 to 4 face pins 8 to 5. */

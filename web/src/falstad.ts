@@ -3,7 +3,7 @@
 //
 // Each line is a part: a type code, the x and y of both ends, flags, and then values that depend on the type.
 import { MAX_PROBES, type Project, emptyProject } from './project';
-import { PREFIX, type Part, type Schematic, ends, netsOf } from './schematic';
+import { LEDS, type LedColour, PREFIX, type Part, type Schematic, ends, netsOf } from './schematic';
 
 /** Lines that are not parts: settings, scopes, hints, sliders and shared models. */
 const SETTINGS = new Set(['$', 'o', 'h', '38', '34', '32', '%', '?', 'B', '!']);
@@ -11,10 +11,18 @@ const GATES: Record<string, ['and' | 'or' | 'xor', boolean]> = { 150: ['and', fa
 /** Types people are likely to have, named so that the message is useful. */
 const KNOWN: Record<string, string> = {
   l: 'inductor', v: 'voltage source with two ends', i: 'current source', a: 'op amp', z: 'Zener diode', S: 'two-way switch', x: 'text',
-  162: 'LED', 155: 'D flip-flop', 156: 'JK flip-flop', 181: 'lamp', 178: 'relay', 187: 'spark gap', 193: 'T flip-flop',
+  155: 'D flip-flop', 156: 'JK flip-flop', 181: 'lamp', 178: 'relay', 187: 'spark gap', 193: 'T flip-flop',
 };
 const ESCAPES: Record<string, string> = { s: ' ', p: '+', q: '=', h: '#', a: '&', r: '\r', n: '\n', '\\': '\\' };
 const plain = (text = '') => text.replace(/\\(.)/g, (_, c: string) => ESCAPES[c] ?? c).trim().slice(0, 40);
+
+/** The colour of our own LEDs that is nearest to the red, green and blue of an LED, which are the last numbers but one. */
+function colourOf(values: string[]): LedColour {
+  const rgb = values.slice(-4, -1).map(Number);
+  if (rgb.length < 3 || rgb.some((v) => !(v >= 0 && v <= 1))) return 'red';
+  const far = (c: LedColour) => LEDS[c].rgb.reduce<number>((sum, v, i) => sum + (v / 255 - rgb[i]) ** 2, 0);
+  return (Object.keys(LEDS) as LedColour[]).reduce((a, b) => (far(b) < far(a) ? b : a));
+}
 
 export const looksLikeFalstad = (text: string) => /^\s*\$ /.test(text);
 
@@ -40,6 +48,7 @@ export function parseFalstad(text: string): { schematic: Schematic; probes: stri
       case 'g': part = { ...place, type: 'ground' }; break;
       case 'O': part = { ...place, type: 'output' }; break;
       case 'd': part = { ...place, type: 'diode' }; break;
+      case '162': part = { ...place, type: 'led', colour: colourOf(rest) }; break;
       case '207': part = { ...place, type: 'label', name: plain(rest.slice(5).join(' ')) || wrong() }; break;
       case 'R': {
         const shape = (['constant', 'sine', 'square'] as const)[number(5)], amplitude = number(7), bias = number(8, 0);

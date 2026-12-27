@@ -10,6 +10,7 @@ import { TruthDialog } from './TruthDialog';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, type BlockType, EXAMPLES, isEmpty } from './project';
 import { CROSSBARS } from './crossbar';
+import { MIXED } from './lamps';
 import { NEURAL } from './neurons';
 import { REFLEXES } from './reflexes';
 import { CHOICES, type Choice, PALETTE } from './wiring';
@@ -27,7 +28,9 @@ const PART_ICONS: Record<Choice, React.ReactNode> = {
   resistor: <path d="M2 14h7l2-6 4 12 4-12 4 12 4-12 2 6h7" />,
   capacitor: <path d="M2 14h14M16 4v20M22 4v20M22 14h14" />,
   diode: <path d="M2 14h34M13 6l12 8-12 8zM25 6v16" />,
+  led: <path d="M2 17h34M13 10l12 7-12 7zM25 10v14M17 8l4-6M23 9l4-6M18 3l3-1v3M24 4l3-1v3" />,
   npn: <path d="M5 14h11M16 5v18M16 11l12-8M16 17l12 8M28 25l-7-1M28 25l-3-6" />,
+  pnp: <path d="M5 14h11M16 5v18M16 11l12-8M16 17l12 8M18 9.5l3-6M18 9.5l7 0" />,
   nmos: <path d="M4 14h9M13 7v14M18 5v18M18 8h12V2M18 20h12v6M30 20l-6-3M30 20l-6 3" />,
   pot: <path d="M2 18h7l2-5 4 10 4-10 4 10 4-10 2 5h7M19 2v9M15 7l4 5 4-5" />,
   switch: <><path d="M2 16h9M27 16h9M12 15L25 7" /><circle cx="12" cy="16" r="1.6" /><circle cx="26" cy="16" r="1.6" /></>,
@@ -44,6 +47,8 @@ const PART_ICONS: Record<Choice, React.ReactNode> = {
   text: <path d="M9 8V4h20v4M19 4v20M14 24h10" />,
   label: <path d="M2 14h8M10 14l6-7h18v14H16z" />,
 };
+
+const partName = (c: Choice) => ({ npn: 'NPN transistor', pnp: 'PNP transistor', nmos: 'MOSFET', timer: '555 timer', led: 'LED' } as Partial<Record<Choice, string>>)[c] ?? PALETTE[c].toLowerCase();
 
 export function App({ editor }: { editor: Editor }) {
   const s = useEditor(editor);
@@ -74,7 +79,7 @@ export function App({ editor }: { editor: Editor }) {
       else if (key === 'delete' || key === 'backspace') { e.preventDefault(); editor.remove(); }
       else if (key === 'escape' && editor.state.open) editor.leave();
       else if (key === 'escape') editor.set({ wiring: false, selection: null });
-      else if (key === 'r' && editor.selectedPart) editor.turn();
+      else if (key === 'r' && editor.selectedPart && !editor.state.open) editor.turn();
       else if (key === 'w' && editor.state.project.schematic) editor.set({ wiring: !editor.state.wiring });
       else if (key === ' ' && target.tagName !== 'BUTTON') { e.preventDefault(); editor.set({ playing: !editor.state.playing }); }
     };
@@ -85,7 +90,7 @@ export function App({ editor }: { editor: Editor }) {
   const openBlock = editor.block(s.open);
   return (
     <div
-      id="app" className={s.project.schematic ? 'schematic' : undefined}
+      id="app"
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) void editor.openFile(f); }}
     >
@@ -94,12 +99,13 @@ export function App({ editor }: { editor: Editor }) {
         <span className="space" />
         <select
           aria-label="New project or example" value=""
-          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else if (e.target.value === 'circuit') editor.clearCircuit(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value] ?? NEURAL[e.target.value] ?? CROSSBARS[e.target.value]); }}
+          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else if (e.target.value === 'circuit') editor.clearCircuit(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value] ?? NEURAL[e.target.value] ?? MIXED[e.target.value] ?? CROSSBARS[e.target.value]); }}
         >
           <option value="" disabled>New</option>
           <option value="new">Empty project</option>
           <option value="circuit">Empty circuit</option>
           <optgroup label="Block diagrams">{Object.keys(EXAMPLES).map((name) => <option key={name}>{name}</option>)}</optgroup>
+          <optgroup label="Blocks with components">{Object.keys(MIXED).map((name) => <option key={name}>{name}</option>)}</optgroup>
           <optgroup label="Primal Layers reflexes">{Object.keys(REFLEXES).map((name) => <option key={name}>{name}</option>)}</optgroup>
           <optgroup label="Neural circuits">{Object.keys({ ...NEURAL, ...CROSSBARS }).map((name) => <option key={name}>{name}</option>)}</optgroup>
         </select>
@@ -114,22 +120,24 @@ export function App({ editor }: { editor: Editor }) {
         <button onClick={editor.redo} disabled={!s.redo.length}>Redo</button>
         <button className="main" onClick={() => setDialog('figure')} disabled={!!s.problem || isEmpty(s.project)}>Create figure</button>
       </header>
-      {s.project.schematic ? <nav aria-label="Add a part">
-        <button aria-pressed={s.wiring} title="Draw wires (W)" onClick={() => editor.set({ wiring: !s.wiring })}>
+      <nav aria-label="Add">
+        <div className="segment" role="group" aria-label="What to add">
+          <button aria-pressed={s.palette === 'blocks'} onClick={() => editor.set({ palette: 'blocks' })}>Blocks</button>
+          <button aria-pressed={s.palette === 'parts'} onClick={() => editor.set({ palette: 'parts' })}>Parts</button>
+        </div>
+        {s.project.schematic && <button aria-pressed={s.wiring} title="Draw wires (W)" onClick={() => editor.set({ wiring: !s.wiring })}>
           <svg viewBox="0 0 38 28" aria-hidden="true"><path d="M4 22h15V6h15" /><circle cx="4" cy="22" r="2" /><circle cx="34" cy="6" r="2" /></svg>Wire
-        </button>
-        {CHOICES.map((c) => (
-          <button key={c} title={`Add ${c === 'npn' ? 'NPN transistor' : c === 'nmos' ? 'MOSFET' : c === 'timer' ? '555 timer' : PALETTE[c].toLowerCase()}`} onClick={() => editor.addPart(c)}>
-            <svg viewBox="0 0 38 28" aria-hidden="true">{PART_ICONS[c]}</svg>{PALETTE[c]}
-          </button>
-        ))}
-      </nav> : <nav aria-label="Add a block">
-        {BLOCK_TYPES.map((type) => (
+        </button>}
+        {s.palette === 'blocks' ? BLOCK_TYPES.map((type) => (
           <button key={type} title={`Add ${BLOCKS[type].label.toLowerCase()}`} onClick={() => editor.add(type)}>
             <svg viewBox="0 0 38 28" aria-hidden="true">{ICONS[type]}</svg>{BLOCKS[type].label}
           </button>
+        )) : CHOICES.map((c) => (
+          <button key={c} title={`Add ${partName(c)}`} onClick={() => editor.addPart(c)}>
+            <svg viewBox="0 0 38 28" aria-hidden="true">{PART_ICONS[c]}</svg>{PALETTE[c]}
+          </button>
         ))}
-      </nav>}
+      </nav>
       <Stage editor={editor} />
       <Scope editor={editor} />
       {s.project.schematic ? <SchematicInspector editor={editor} onTruth={() => setDialog('truth')} onBoard={() => setDialog('board')} /> : <Inspector editor={editor} onBoard={() => setDialog('board')} />}

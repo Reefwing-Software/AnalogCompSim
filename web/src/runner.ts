@@ -1,10 +1,10 @@
 // Runs a project on the live engine twice, as ideal equations and as components, and records the results.
 import type { Engine, Level, Simulation } from '../../engine/js/engine.mjs';
-import { STEP, nodeOf, toCircuit } from './circuit';
+import { STEP, blockElements, blockNoise, nodeOf, toCircuit } from './circuit';
 import { USUAL, withNoise } from './conditions';
 import { NOISE_DENSITY } from './parts';
 import type { Project } from './project';
-import { type Nets, type Part, type Terminal, carryNets, ends, hasSource, netsOf, potOhms, schematicCircuit, wireCurrents } from './schematic';
+import { LARGE, LONG_STEP, type Nets, type Part, type Terminal, blockNets, blockTerminals, blocksOf, carryNets, ends, hasSource, netsOf, potOhms, schematicCircuit, wireCurrents } from './schematic';
 
 /** Seconds of circuit time between recorded points. */
 export const SAMPLE = 50e-6;
@@ -12,6 +12,14 @@ export const SAMPLE = 50e-6;
 export const LONGEST_WINDOW = 2;
 const STRIDE = Math.round(SAMPLE / STEP);
 const LEVELS = ['ideal', 'component'] as const;
+
+/** What a drawing of the inside of a block shows. */
+export type BlockReadings = {
+  readonly held: boolean;
+  output(id: string, level: Level): number;
+  input(id: string, port: number, level: Level): number;
+  current(id: string, part: string): number;
+};
 
 export type Row = { t: number } & Record<Level, Float64Array>;
 /** What the scope and the editor need from either kind of run. */
@@ -173,17 +181,20 @@ export function previewOf(run: SchematicRunner, parts: Part[]): Readings {
   };
 }
 
-/** Runs a circuit drawn part by part. It has one level, so both columns of a row hold the same values. */
+/** Runs a circuit drawn part by part. Blocks in it make two circuits, ideal and with components. Without any there is one, and both columns of a row hold the same values. */
 export class SchematicRunner implements Run {
   rows: Row[] = [];
   error: string | null = null;
   #engine: Engine;
   #project: Project;
-  #sim: Simulation | null = null;
+  #sims: Record<Level, Simulation> | null = null;
+  /** The level that `voltage`, `current` and the rest read. */
+  shown: Level = 'component';
+  #held = false;
   #nets!: Nets;
   #columns = new Map<string, number>();
-  #terminals: Terminal[] = [];
-  #flow: ReturnType<typeof wireCurrents> = () => new Map();
+  #terminals: Record<Level, Terminal[]> = { ideal: [], component: [] };
+  #flow: Record<Level, ReturnType<typeof wireCurrents>> = { ideal: () => new Map(), component: () => new Map() };
   #owed = 0;
 
   constructor(engine: Engine, project: Project) {
@@ -200,12 +211,20 @@ export class SchematicRunner implements Run {
     this.#build(0);
   }
 
+  /** True while every integrator is held at its start value. */
+  get held() { return this.#held; }
+  hold(held: boolean) {
+    if (held === this.#held) return;
+    this.#held = held;
+    this.#build(this.time, true);
+  }
+
   /** Switches, logic inputs and potentiometers change while the circuit runs. Anything else carries on in a new simulation. */
   update(project: Project) {
-    const quiet = this.#project.conditions === project.conditions, before = this.#project.schematic!.parts, parts = project.schematic!.parts;
+    const quiet = this.#project.conditions === project.conditions && this.#project.partSet === project.partSet, before = this.#project.schematic!.parts, parts = project.schematic!.parts;
     this.#project = project;
     if (quiet && before === parts) return;
-    const live = quiet && this.#sim && before.length === parts.length && parts.every((p, i) => p === before[i] || this.#operate(before[i], p));
+    const live = quiet && this.#sims && before.length === parts.length && parts.every((p, i) => p === before[i] || this.#operate(before[i], p));
     if (live) return;
     const old = this.#columns, { back } = carryNets(before, parts);
     this.#build(this.time, true);
@@ -214,30 +233,34 @@ export class SchematicRunner implements Run {
     if (names.length === old.size && names.every((_, i) => from[i] === i)) return;
     this.rows = this.rows.map((r, k) => {
       if (k === this.rows.length - 1 && !this.error) return r;
-      const row = Float64Array.from(from, (i) => (i === undefined ? NaN : r.component[i]));
-      return { t: r.t, ideal: row, component: row };
+      const move = (values: Float64Array) => Float64Array.from(from, (i) => (i === undefined ? NaN : values[i])), component = move(r.component);
+      return { t: r.t, component, ideal: r.ideal === r.component ? component : move(r.ideal) };
     });
   }
   #operate(from: Part, to: Part): boolean {
-    const sim = this.#sim!, rest = (p: Part) => JSON.stringify({ ...p, on: 0, closed: 0, position: 0 });
+    const rest = (p: Part) => JSON.stringify({ ...p, on: 0, closed: 0, position: 0 });
     if (from.id !== to.id || rest(from) !== rest(to)) return false;
-    if (to.type === 'input') sim.set(to.id, 'value', to.on ? to.high : to.low);
-    else if (to.type === 'switch') sim.set(to.id, 'closed', to.closed ? 1 : 0);
-    else if (to.type === 'pot') potOhms(to).forEach((ohms, i) => sim.set(`${to.id}.${'ab'[i]}`, 'value', ohms));
+    for (const sim of new Set(LEVELS.map((level) => this.#sims![level]))) {
+      if (to.type === 'input') sim.set(to.id, 'value', to.on ? to.high : to.low);
+      else if (to.type === 'switch') sim.set(to.id, 'closed', to.closed ? 1 : 0);
+      else if (to.type === 'pot') potOhms(to).forEach((ohms, i) => sim.set(`${to.id}.${'ab'[i]}`, 'value', ohms));
+    }
     return true;
   }
 
   advance(seconds: number) {
-    if (!this.#sim) return;
+    const sims = this.#sims;
+    if (!sims) return;
     this.#owed += seconds / SAMPLE;
     const samples = Math.floor(this.#owed), probes = [...this.#columns.keys()], width = probes.length + 1;
     this.#owed -= samples;
     if (!samples) return;
     try {
-      const values = this.#sim.run({ samples, stride: Math.round(SAMPLE / this.#sim.circuit.step!), probes });
+      const run = (sim: Simulation) => sim.run({ samples, stride: Math.round(SAMPLE / sim.circuit.step!), probes });
+      const component = run(sims.component), ideal = sims.ideal === sims.component ? component : run(sims.ideal);
       for (let i = 0; i < samples; ++i) {
-        const row = values.slice(i * width + 1, (i + 1) * width);
-        this.rows.push({ t: values[i * width], ideal: row, component: row });
+        const row = (values: Float64Array) => values.slice(i * width + 1, (i + 1) * width), real = row(component);
+        this.rows.push({ t: component[i * width], component: real, ideal: ideal === component ? real : row(ideal) });
       }
     } catch (error) {
       this.#stop(error);
@@ -246,34 +269,45 @@ export class SchematicRunner implements Run {
   }
 
   #build(startTime: number, carryOn = false) {
-    const schematic = this.#project.schematic!, old = carryOn ? this.#sim : null;
+    const schematic = this.#project.schematic!, old = this.#sims, before = carryOn ? old : null, blocks = blocksOf(schematic);
     this.#nets = netsOf(schematic);
     // A net that no part uses, such as a label on its own, is not in the simulation.
     const live = new Set(schematic.parts.flatMap((p) => (['wire', 'label', 'ground', 'output'].includes(p.type) ? [] : ends(p).map((e) => this.#nets.at(e)))));
     this.#columns = new Map(this.#nets.names.filter((n) => live.has(n)).map((n, i) => [n, i]));
     this.error = null;
-    this.#sim = null;
+    this.#sims = null;
+    const made: Simulation[] = [];
     try {
       if (!hasSource(schematic)) throw new Error('It has no supply or logic input.');
-      const { circuit, terminals } = schematicCircuit(schematic, this.#nets);
-      circuit.elements = withNoise(circuit.elements, this.#project.conditions ?? USUAL, () => NOISE_DENSITY.MCP6002);
-      const known = new Set(old?.circuit.elements.map((e) => `${e.type} ${e.id}`));
-      if (old)
-        for (const e of circuit.elements) {
-          if (!known.has(`${e.type} ${e.id}`)) continue; // added since
-          if (e.type === 'capacitor' || e.type === 'motor') e.initial = old.state(e.id);
-          if (e.type === 'motor') e.initialSpeed = old.state(e.id, 1);
-          if (e.type === 'timer') e.initial = old.state(e.id) > 0;
-        }
-      this.#sim = this.#engine.simulate({ ...circuit, startTime });
-      this.#terminals = terminals;
-      this.#flow = wireCurrents(schematic, terminals);
-      const row = Float64Array.from(this.#columns.keys(), (n) => this.#sim!.voltage(n)), now = { t: startTime, ideal: row, component: row };
+      const { circuit, terminals } = schematicCircuit(schematic, this.#nets), joins = blockNets(schematic, this.#nets), conditions = this.#project.conditions ?? USUAL;
+      const levels = blocks.length ? LEVELS : (['component'] as const), inside = levels.map((level) => blockElements(blocks, joins, this.#project, level, this.#held));
+      // Both run at one step, which the larger of them decides.
+      const step = circuit.elements.length + inside.at(-1)!.length > LARGE ? Math.max(circuit.step!, LONG_STEP) : circuit.step!;
+      levels.forEach((level, k) => {
+        const drawn = circuit.elements.map((e) => ({ ...e })), elements = [...withNoise(drawn, level === 'ideal' ? USUAL : conditions, () => NOISE_DENSITY.MCP6002), ...(level === 'ideal' ? inside[k] : withNoise(inside[k], conditions, blockNoise(blocks)))];
+        const was = before?.[level], known = new Set(was?.circuit.elements.map((e) => `${e.type} ${e.id}`));
+        if (was)
+          for (const e of elements) {
+            if (!known.has(`${e.type} ${e.id}`)) continue; // added since
+            if (e.type === 'capacitor' || e.type === 'motor' || e.type === 'integral') e.initial = was.state(e.id);
+            if (e.type === 'motor') e.initialSpeed = was.state(e.id, 1);
+            if (e.type === 'timer') e.initial = was.state(e.id) > 0;
+          }
+        made.push(this.#engine.simulate({ ...circuit, step, elements, startTime, seed: this.#project.partSet + 1 }));
+      });
+      const sims = { ideal: made[0], component: made.at(-1)! };
+      this.#sims = sims;
+      this.#terminals = { ideal: terminals, component: [...terminals, ...blockTerminals(schematic)] };
+      this.#flow = { ideal: wireCurrents(schematic, this.#terminals.ideal), component: wireCurrents(schematic, this.#terminals.component) };
+      const read = (sim: Simulation) => Float64Array.from(this.#columns.keys(), (n) => sim.voltage(n)), component = read(sims.component);
+      const now = { t: startTime, component, ideal: sims.ideal === sims.component ? component : read(sims.ideal) };
       if (this.rows.length) this.rows[this.rows.length - 1] = now; else this.rows.push(now);
     } catch (error) {
+      made.forEach((sim) => sim.dispose());
+      this.#sims = null;
       this.#stop(error);
     }
-    old?.dispose();
+    if (old) for (const sim of new Set(LEVELS.map((level) => old[level]))) sim.dispose();
   }
   #stop(error: unknown) {
     this.dispose();
@@ -284,15 +318,25 @@ export class SchematicRunner implements Run {
   /** Present voltage at a point of the drawing. */
   voltage(point: [number, number]): number { return this.level(this.#nets.at(point) ?? 'gnd'); }
   /** Present voltage of a net. */
-  level(net: string): number { return this.rows.at(-1)?.component[this.column(net)] || 0; }
-  /** Present current from the first end of a part to the second, or into its first terminal. */
-  current(id: string): number { return this.#sim?.current(id) ?? 0; }
+  level(net: string): number { return this.rows.at(-1)?.[this.shown][this.column(net)] || 0; }
+  /** Present current from the first end of a part to the second, or into its first terminal. With `inside`, that of a part of a block. */
+  current(id: string, inside?: string): number { return (inside ? this.#sims?.component.current(`${id}.${inside}`) : this.#sims?.[this.shown].current(id)) ?? 0; }
   /** Present speed of a motor in rad/s. */
-  speed(id: string): number { return this.#sim?.state(id, 1) ?? 0; }
+  speed(id: string): number { return this.#sims?.[this.shown].state(id, 1) ?? 0; }
   /** Present current along every wire. */
   wires(): Map<string, number> {
-    const sim = this.#sim;
-    return sim ? this.#flow(this.#terminals.map((t) => sim.terminal(t.element, t.k))) : new Map();
+    const sim = this.#sims?.[this.shown];
+    return sim ? this.#flow[this.shown](this.#terminals[this.shown].map((t) => sim.terminal(t.element, t.k))) : new Map();
   }
-  dispose() { this.#sim?.dispose(); this.#sim = null; }
+  #joins() { return blockNets(this.#project.schematic!, this.#nets); }
+  /** Present voltage at the output of a block. */
+  output(id: string, level: Level): number { return this.rows.at(-1)?.[level][this.column(this.#joins().out(id))] || 0; }
+  /** Present voltage at an input of a block. */
+  input(id: string, port: number, level: Level): number { return this.rows.at(-1)?.[level][this.column(this.#joins().input(id, port))] || 0; }
+
+  dispose() {
+    const sims = this.#sims;
+    if (sims) for (const sim of new Set(LEVELS.map((level) => sims[level]))) sim.dispose();
+    this.#sims = null;
+  }
 }

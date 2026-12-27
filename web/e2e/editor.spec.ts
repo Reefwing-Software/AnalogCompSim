@@ -211,7 +211,7 @@ test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
 
 test('runs a reflex circuit, works its button and changes a value', async ({ page }) => {
   await page.getByLabel('New project or example').selectOption('Reflex monostable');
-  await expect(page.getByRole('navigation', { name: 'Add a block' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Add' }).getByRole('button', { name: 'Parts' })).toHaveAttribute('aria-pressed', 'true');
   const button = inspector(page).getByRole('button', { name: 'Push button' });
   await button.dispatchEvent('pointerdown', { pointerId: 1 });
   await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -296,7 +296,7 @@ const savedParts = async (page: Page): Promise<SavedPart[]> => (await saved(page
 
 test('draws a circuit from an empty one with the mouse, and undoes it', async ({ page }) => {
   await page.getByLabel('New project or example').selectOption('Empty circuit');
-  await expect(page.getByText('Choose a part on the left to begin.')).toBeVisible();
+  await expect(page.getByText('Choose a block or a part on the left to begin.')).toBeVisible();
   // A new part goes to the middle of the view.
   await page.getByTitle('Add resistor').click();
   const box = (await page.locator('#stage canvas').boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -485,4 +485,35 @@ test('changes the temperature and noise, and shows the error they cause', async 
   await page.getByLabel('New project or example').selectOption('Spiking neuron');
   await expect(inspector(page).getByLabel('Noise')).toBeVisible();
   await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveCount(0);
+});
+
+test('mixes blocks and components in one design', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  const add = page.getByRole('navigation', { name: 'Add' }), before = (await saved(page)).blocks.length;
+  await add.getByRole('button', { name: 'Parts' }).click();
+  await add.getByRole('button', { name: 'LED' }).click();
+  // The diagram is now a drawn circuit with the same blocks and one LED.
+  const parts = await savedParts(page);
+  expect(parts.filter((p) => p.type === 'block')).toHaveLength(before);
+  expect(parts.filter((p) => p.type === 'led')).toHaveLength(1);
+  await page.getByLabel('Colour').selectOption({ label: 'Blue' });
+  expect((await savedParts(page)).find((p) => p.type === 'led')).toMatchObject({ colour: 'blue' });
+  await add.getByRole('button', { name: 'PNP' }).click();
+  expect((await savedParts(page)).find((p) => p.type === 'transistor')).toMatchObject({ pnp: true });
+  await add.getByRole('button', { name: 'Blocks' }).click();
+  await add.getByRole('button', { name: 'Inverter' }).click();
+  expect((await savedParts(page)).filter((p) => p.type === 'block')).toHaveLength(before + 1);
+  for (let i = 0; i < 4; ++i) await page.getByRole('button', { name: 'Undo' }).click();
+  expect((await saved(page)).blocks).toHaveLength(before);
+
+  // The example runs, compares both levels and exports.
+  await page.getByLabel('New project or example').selectOption('Drive level lamps');
+  await page.getByRole('button', { name: 'Both' }).click();
+  await expect(page.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' }), file = page.waitForEvent('download');
+  await expect(dialog.getByRole('row', { name: /Yellow LED/ })).toContainText('C2287');
+  await expect(dialog.getByRole('row', { name: /TL072CDR/ })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save schematic' }).click();
+  expect(JSON.parse(await readFile(await (await file).path(), 'utf8')).schematics[0].dataStr.shape.length).toBeGreaterThan(80);
 });

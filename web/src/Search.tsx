@@ -3,9 +3,10 @@ import { boardProblem } from './circuitBoard';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, EXAMPLES, isEmpty } from './project';
 import { CROSSBARS } from './crossbar';
+import { MIXED } from './lamps';
 import { NEURAL } from './neurons';
 import { REFLEXES } from './reflexes';
-import { PART_NAMES, type Part, endUsed, ends, netsOf, pinName, titleOf } from './schematic';
+import { PART_NAMES, type Part, blocksOf, endUsed, ends, netsOf, pinName, titleOf } from './schematic';
 import { noTable } from './truth';
 import { CHOICES, PALETTE, canTurn } from './wiring';
 
@@ -22,20 +23,20 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
     const { schematic } = s.project, nets = schematic && netsOf(schematic);
     const parts = schematic?.parts.filter((p) => p.type !== 'wire' && p.type !== 'ground' && p.type !== 'label') ?? [];
     const part = editor.selectedPart, pins = (p: Part) => ends(p).flatMap((at, i) => (endUsed(p, i) ? [{ at, name: `${titleOf(p, nets!)}${ends(p).length > 1 ? ` ${pinName(p, i)}` : ''}`, net: nets!.at(at) }] : []));
-    const forBlocks = (list: Command[]) => (schematic ? [] : list);
+    const inside = blocksOf(schematic), forBlocks = (list: Command[]) => (schematic && !inside.length ? [] : list);
     return [
       ...parts.flatMap((p): Command[] => (p.type === 'input' || (p.type === 'switch' && !p.momentary) ? [[`Toggle ${titleOf(p, nets!)}`, PART_NAMES[p.type], () => editor.operate(p.id)]] : [])),
       ...parts.map((p): Command => [`Select ${titleOf(p, nets!)}`, PART_NAMES[p.type], () => editor.set({ selection: { block: p.id } })]),
-      ...(schematic ? CHOICES.map((c): Command => [`Add ${PALETTE[c] === PALETTE[c].toUpperCase() ? PALETTE[c] : PALETTE[c].toLowerCase()}`, 'Part', () => editor.addPart(c)]) : []),
+      ...CHOICES.map((c): Command => [`Add ${PALETTE[c] === PALETTE[c].toUpperCase() ? PALETTE[c] : PALETTE[c].toLowerCase()}`, 'Part', () => editor.addPart(c)]),
       ...(part && canTurn(part) ? [['Turn the selected part', 'Edit', () => editor.turn()] as Command] : []),
       ...(part ? [['Delete the selected part', 'Edit', () => editor.remove()] as Command] : []),
       // Joins two ends from the keyboard.
       ...(part && part.type !== 'wire' ? pins(part).flatMap((a) => schematic!.parts.filter((p) => p !== part && p.type !== 'wire').flatMap(pins).filter((b) => b.net !== a.net)
         .map((b): Command => [`Connect ${a.name} to ${b.name}`, 'Wire', () => editor.drawWire(a.at, b.at)])) : []),
       ...(schematic && !noTable(schematic) ? [['Truth table', 'Check', onTruth] as Command] : []),
-      ...forBlocks(BLOCK_TYPES.map((t): Command => [`Add ${BLOCKS[t].label.toLowerCase()}`, 'Block', () => editor.add(t)])),
+      ...BLOCK_TYPES.map((t): Command => [`Add ${BLOCKS[t].label.toLowerCase()}`, 'Block', () => editor.add(t)]),
       ...blocks.map((b): Command => [`Select ${b.name}`, BLOCKS[b.type].label, () => editor.set({ selection: { block: b.id }, open: null })]),
-      ...blocks.filter((b) => b.type !== 'source').map((b): Command => [`Open ${b.name}`, 'Components', () => editor.enter(b.id)]),
+      ...[...blocks, ...inside].filter((b) => b.type !== 'source').map((b): Command => [`Open ${b.name}`, 'Components', () => editor.enter(b.id)]),
       ...(selected ? inputs.filter(({ b, port }) => !wires.some((w) => w.from === selected.id && w.to === b.id && w.port === port))
         .map(({ b, port }): Command => [`Connect ${selected.name} to ${b.name}${BLOCKS[b.type].inputs > 1 ? ` input ${'AB'[port]}` : ''}`, 'Wire', () => editor.connect(selected.id, b.id, port)]) : []),
       [s.playing ? 'Pause' : 'Run', 'Simulation', () => editor.set({ playing: !s.playing })],
@@ -53,7 +54,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
       ['Save project', 'File', () => void editor.save()],
       ['New empty project', 'File', () => editor.clear()],
       ['New empty circuit', 'File', () => editor.clearCircuit()],
-      ...Object.entries({ ...EXAMPLES, ...REFLEXES, ...NEURAL, ...CROSSBARS }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
+      ...Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...CROSSBARS }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
     ];
   }, [editor, onBoard, onFigure, onTruth, s]);
   const words = query.toLowerCase().split(/\s+/);
@@ -67,7 +68,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
   return (
     <dialog id="search" ref={dialog} aria-label="Search" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
       <input
-        placeholder={s.project.schematic ? 'Add a part, or type a command' : 'Add a block, or type a command'} aria-label="Search commands" autoFocus autoComplete="off" value={query}
+        placeholder={'Add a block or a part, or type a command'} aria-label="Search commands" autoFocus autoComplete="off" value={query}
         role="combobox" aria-expanded aria-controls="results" aria-activedescendant={found.length ? `result-${index}` : undefined}
         onChange={(e) => { setQuery(e.target.value); setActive(0); }}
         onKeyDown={(e) => {

@@ -1,5 +1,6 @@
 // A circuit drawn part by part, as opposed to a diagram of blocks. Parts join where their ends are at the same point.
 import type { Circuit, PrimitiveElement, Wave } from '../../engine/js/engine.mjs';
+import { BLOCKS, type Block, type BlockValues } from './block';
 import type { Box, Point } from './geometry';
 
 type At = [x: number, y: number];
@@ -15,6 +16,9 @@ export type Part = Common & (
   /** A logic level that is changed by clicking on it. */
   | { type: 'input'; on: boolean; high: number; low: number }
   | { type: 'resistor'; ohms: number }
+  | { type: 'led'; colour: LedColour }
+  /** An integrator, summer or other block. `from` is midway between its inputs and `to` is its output. */
+  | { type: 'block'; block: BlockValues }
   | { type: 'capacitor'; farads: number }
   /** `offBoard` is for a switch that joins the board by a cable, such as a sensor. */
   | { type: 'switch'; name: string; closed: boolean; momentary: boolean; offBoard?: boolean }
@@ -40,13 +44,13 @@ export const STEPS = [5e-6, 10e-6, 25e-6];
 export type Schematic = { parts: Part[]; step?: number };
 
 export const PART_NAMES: Record<PartType, string> = {
-  wire: 'Wire', ground: 'Ground', output: 'Output', diode: 'Diode', label: 'Label', rail: 'Supply', input: 'Logic input', resistor: 'Resistor',
+  wire: 'Wire', ground: 'Ground', output: 'Output', diode: 'Diode', led: 'LED', block: 'Block', label: 'Label', rail: 'Supply', input: 'Logic input', resistor: 'Resistor',
   capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor', decoder: 'Decoder', driver: 'Motor driver', opamp: 'Op amp', text: 'Text',
 };
 
 /** What the id of a part starts with. */
 export const PREFIX: Record<PartType, string> = {
-  wire: 'W', ground: 'GND', output: 'OUT', diode: 'D', label: 'N', rail: 'V', input: 'IN', resistor: 'R', capacitor: 'C',
+  wire: 'W', ground: 'GND', output: 'OUT', diode: 'D', led: 'D', block: 'B', label: 'N', rail: 'V', input: 'IN', resistor: 'R', capacitor: 'C',
   switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M', decoder: 'U', driver: 'U', opamp: 'U', text: 'T',
 };
 /** Models of the MOSFETs that the board uses, from the typical values in the data sheets of the AO3400A and AO3401A. */
@@ -57,6 +61,36 @@ export const MOSFETS = { n: { threshold: 1.05, k: 95, ohms: 0.016 }, p: { thresh
  * supply, and its resistance is what the short-circuit current of 23 mA at 5.5 V gives.
  */
 export const opAmpModel = (high: number) => ({ gain: 4e5, bandwidth: 1e6, slew: 0.6e6, maxOut: high - 0.05, minOut: 0.05, offset: 0, outputOhms: 240 });
+
+/**
+ * LEDs of the KENTO KT-0603 family that the board uses. `volts` is the forward voltage at 5 mA, the middle of the range that
+ * the maker gives, `amps` the most that the part takes all the time, and `rgb` the colour of its light on the screen.
+ */
+export const LEDS = {
+  red: { name: 'Red', volts: 2, amps: 25e-3, rgb: [255, 48, 32] },
+  yellow: { name: 'Yellow', volts: 2, amps: 20e-3, rgb: [255, 190, 0] },
+  green: { name: 'Green', volts: 2.9, amps: 25e-3, rgb: [20, 210, 90] },
+  blue: { name: 'Blue', volts: 2.9, amps: 25e-3, rgb: [40, 110, 255] },
+  white: { name: 'White', volts: 2.9, amps: 25e-3, rgb: [175, 205, 255] },
+} as const;
+export type LedColour = keyof typeof LEDS;
+/** A diode with that forward voltage. The emission coefficient of 2 and the 15 Ω in series are estimates, which set how it changes with current. */
+export const ledModel = (colour: LedColour) => ({ saturation: 5e-3 * Math.exp(-(LEDS[colour].volts - 5e-3 * 15) / (2 * 0.02585)), emission: 2, ohms: 15 });
+
+// ---- blocks as parts
+
+/** Distance of a block's ports from its middle, and of its two inputs from its centre line. */
+export const BLOCK_PORTS = { half: 48, spread: 16 } as const;
+type BlockPart = Extract<Part, { type: 'block' }>;
+/** A block part as it would be in a block diagram. */
+export const blockOf = (p: BlockPart): Block => ({ ...p.block, id: p.id, x: (p.from[0] + p.to[0]) / 2, y: p.from[1], flip: p.to[0] < p.from[0] } as Block);
+export const valuesOf = ({ id: _id, x: _x, y: _y, flip: _flip, ...values }: Block) => values as BlockValues;
+export const blocksOf = (s: Schematic | undefined): Block[] => (s?.parts ?? []).flatMap((p) => (p.type === 'block' ? [blockOf(p)] : []));
+export const hasBlocks = (s: Schematic | undefined) => !!s?.parts.some((p) => p.type === 'block');
+/** The parts inside a block that its inputs lead to. Those of a multiplier take no current. */
+const inputParts = (b: BlockValues): string[] => (b.type === 'summer' ? ['R1', 'R2'] : b.type === 'coefficient' ? ['Rtop'] : b.type === 'integrator' || b.type === 'inverter' ? ['R1'] : []);
+/** Whether an end of a block is an input. */
+export const blockInput = (p: BlockPart, end: number) => end < BLOCKS[p.block.type].inputs;
 
 // ---- where the ends of a part are
 
@@ -79,11 +113,12 @@ export const DECODER = { width: 96, height: 112 } as const;
 export const DRIVER = { width: 112, height: 64, above: 32 } as const;
 /** Resistance of each transistor of the DRV8876: typical value from the data sheet. */
 export const DRIVER_OHMS = 0.35;
-/** The ends of a part. An op amp lists its non-inverting input, its inverting input and its output. A motor driver lists enable, direction, motor supply and outputs 1 and 2. A decoder lists A0, A1, A2, E and then outputs 0 to 7. A gate lists its inputs then its output, a transistor its collector, base and emitter, a MOSFET its drain, gate and source, and a timer pins 1 to 8. */
+/** The ends of a part. A block lists its inputs then its output. An op amp lists its non-inverting input, its inverting input and its output. A motor driver lists enable, direction, motor supply and outputs 1 and 2. A decoder lists A0, A1, A2, E and then outputs 0 to 7. A gate lists its inputs then its output, a transistor its collector, base and emitter, a MOSFET its drain, gate and source, and a timer pins 1 to 8. */
 export function ends(p: Part): At[] {
   switch (p.type) {
     case 'ground': case 'label': case 'rail': case 'input': case 'output': return [p.from];
     case 'text': return [];
+    case 'block': { const { inputs } = BLOCKS[p.block.type], [x, y] = p.from; return [...(inputs === 2 ? [-1, 1].map((k): At => [x, y + k * BLOCK_PORTS.spread]) : inputs ? [p.from] : []), p.to]; }
     case 'gate': return [...(p.inputs === 1 ? [p.from] : inputOffsets(p).map((across) => offset(p, 0, across))), p.to];
     case 'opamp': { const side = p.mirror ? -16 : 16; return [offset(p, 0, -side), offset(p, 0, side), p.to]; }
     case 'transistor': case 'mosfet': {
@@ -181,7 +216,8 @@ export const railWave = (p: PartOf<'rail'>): Wave => (p.shape === 'constant' ? {
 export const potOhms = (p: PartOf<'pot'>) => [Math.max(1, p.ohms * p.position), Math.max(1, p.ohms * (1 - p.position))] as const;
 
 /** Seconds. A large circuit takes a longer step, so that it can run as fast as a small one. */
-const STEP = 5e-6, LONG_STEP = 10e-6, LARGE = 100;
+const STEP = 5e-6;
+export const LONG_STEP = 10e-6, LARGE = 100;
 export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Circuit<PrimitiveElement>; terminals: Terminal[] } {
   const elements: PrimitiveElement[] = [], terminals: Terminal[] = [];
   for (const p of s.parts) {
@@ -194,6 +230,7 @@ export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Cir
       case 'resistor': add({ id, type: 'resistor', nodes: two, ohms: p.ohms }); break;
       case 'capacitor': add({ id, type: 'capacitor', nodes: two, farads: p.farads }); break;
       case 'diode': add({ id, type: 'diode', nodes: two }); break;
+      case 'led': add({ id, type: 'diode', nodes: two, model: ledModel(p.colour) }); break;
       case 'switch': add({ id, type: 'switch', nodes: two, closed: p.closed }); break;
       case 'transistor': add({ id, type: 'transistor', collector: n[0], base: n[1], emitter: n[2], model: { pnp: p.pnp, beta: p.beta } }); break;
       case 'mosfet': add({ id, type: 'mosfet', drain: n[0], gate: n[1], source: n[2], model: { pChannel: p.pChannel, threshold: p.threshold, k: p.k, ohms: p.ohms } }); break;
@@ -243,17 +280,27 @@ export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Cir
         break;
       }
       case 'motor': add({ id, type: 'motor', nodes: two, henries: p.henries, ohms: p.ohms, torque: p.torque, emf: p.emf, inertia: p.inertia, friction: p.friction }); break;
-      default: break; // wires, labels, grounds and outputs only join nets
+      default: break; // wires, labels, grounds and outputs only join nets, and `blockElements` makes blocks
     }
   }
-  // The input of an op amp takes no current, so one that nothing drives has no voltage of its own. It reads 0 V.
-  const driven = new Set(s.parts.flatMap((p) => (['wire', 'label', 'output'].includes(p.type) ? [] : ends(p).filter((_, i) => p.type !== 'opamp' || i === 2).map((e) => nets.at(e)))));
-  for (const n of new Set(s.parts.flatMap((p) => (p.type === 'opamp' ? ends(p).slice(0, 2).map((e) => nets.at(e)!) : [])))) if (n !== 'gnd' && !driven.has(n)) elements.push({ id: `open ${n}`, type: 'resistor', nodes: [n, 'gnd'], ohms: 1e6 });
+  // The input of an op amp or a block that nothing drives has no voltage of its own. It reads 0 V.
+  const reads = (p: Part, i: number) => (p.type === 'opamp' && i < 2) || (p.type === 'block' && blockInput(p, i)), used = s.parts.filter((p) => !['wire', 'label', 'output'].includes(p.type));
+  const netsWhere = (keep: (p: Part, i: number) => boolean) => new Set(used.flatMap((p) => ends(p).filter((_, i) => keep(p, i)).map((e) => nets.at(e)!)));
+  const driven = netsWhere((p, i) => !reads(p, i));
+  for (const n of netsWhere(reads)) if (n !== 'gnd' && !driven.has(n)) elements.push({ id: `open ${n}`, type: 'resistor', nodes: [n, 'gnd'], ohms: 1 });
   return { circuit: { elements, step: s.step ?? (elements.length > LARGE ? LONG_STEP : STEP) }, terminals };
 }
 
 /** The part of the circuit that decides whether it can run at all. */
-export const hasSource = (s: Schematic) => s.parts.some((p) => p.type === 'rail' || p.type === 'input');
+export const hasSource = (s: Schematic) => s.parts.some((p) => p.type === 'rail' || p.type === 'input' || p.type === 'block');
+/** Where the blocks of a circuit join it: the net at each input and output. */
+export function blockNets(s: Schematic, nets: Nets) {
+  const byId = new Map(s.parts.map((p) => [p.id, p])), at = (id: string) => byId.get(id)!;
+  return { out: (id: string) => nets.at(at(id).to)!, input: (id: string, port: number) => nets.at(ends(at(id))[port])! };
+}
+/** The current into the inputs of the blocks. That of their outputs is what is left over in the wires. */
+export const blockTerminals = (s: Schematic): Terminal[] => s.parts.flatMap((p) => (p.type === 'block'
+  ? inputParts(p.block).map((name, port) => ({ point: ends(p)[port], element: `${p.id}.${name}`, k: 0 })) : []));
 
 // ---- currents in wires
 
@@ -279,12 +326,12 @@ export function wireCurrents(s: Schematic, terminals: Terminal[]): (amps: ArrayL
     const m = island.matrix;
     m[a][a] += 1; m[b][b] += 1; m[a][b] -= 1; m[b][a] -= 1;
   }
-  // Grounds, supplies, inputs and shared labels take whatever current is left over.
+  // Grounds, supplies, inputs, outputs of blocks and shared labels take whatever current is left over.
   const shared = (name: string) => s.parts.filter((p) => p.type === 'label' && p.name === name).length > 1;
   const open = new Set<string>();
   for (const p of s.parts) {
-    if (p.type !== 'ground' && p.type !== 'rail' && p.type !== 'input' && !(p.type === 'label' && shared(p.name))) continue;
-    const root = groups.find(key(p.from)), island = islands.get(root), i = island?.points.get(key(p.from));
+    if (p.type !== 'ground' && p.type !== 'rail' && p.type !== 'input' && p.type !== 'block' && !(p.type === 'label' && shared(p.name))) continue;
+    const at = key(p.type === 'block' ? p.to : p.from), root = groups.find(at), island = islands.get(root), i = island?.points.get(at);
     if (island && i !== undefined) { island.matrix[i][i] += 1; open.add(root); }
   }
   for (const [root, island] of islands) {
@@ -332,6 +379,7 @@ export function schematicBox({ parts }: Schematic): Box {
     if (p.type === 'rail' || p.type === 'input' || p.type === 'output') include(p.to, 14, 26);
     if (p.type === 'transistor' || p.type === 'mosfet') include([p.to[0] + 34, p.to[1]], 8, 34);
     if (p.type === 'timer') { include(p.from, 10); include([p.from[0] + 4 * p.pitch, p.from[1] + 4 * p.pitch], 16); }
+    if (p.type === 'block') { const { x, y } = blockOf(p); include([x, y + 20], 60, 60); }
     if (p.type === 'motor') include([(p.from[0] + p.to[0]) / 2, (p.from[1] + p.to[1]) / 2], 20, 64);
   }
   return parts.length ? box : [-300, -170, 300, 170];
@@ -344,6 +392,7 @@ const toSegment = (p: Point, [x, y]: At, [a, b]: At) => {
 export function partAt({ parts }: Schematic, p: Point): Part | undefined {
   const reach = (q: Part) => {
     if (q.type === 'text') { const [l, t, r, b] = textBox(q); return p.x > l && p.x < r && p.y > t && p.y < b ? 0 : Infinity; }
+    if (q.type === 'block') { const { x, y } = blockOf(q); return Math.abs(p.x - x) < 36 && Math.abs(p.y - y) < 38 ? 0 : Infinity; }
     if (q.type === 'decoder') { const [x, y] = q.from; return p.x > x + 8 && p.x < x + DECODER.width - 8 && p.y > y - 12 && p.y < y + DECODER.height + 12 ? 0 : Infinity; }
     if (q.type === 'driver') { const [x, y] = q.from; return p.x > x + 8 && p.x < x + DRIVER.width - 8 && p.y > y - 16 && p.y < y + DRIVER.height + 16 ? 0 : Infinity; }
     if (q.type === 'timer') { const [x, y] = q.from, w = 4 * q.pitch; return p.x > x + 8 && p.x < x + w - 8 && p.y > y - 8 && p.y < y + w + 8 ? 0 : Infinity; }
@@ -357,7 +406,7 @@ export function partAt({ parts }: Schematic, p: Point): Part | undefined {
 
 /** Where a part is probed: its output if it has one, or else its first end that is not grounded. */
 export function probeNet(p: Part, nets: Nets): string | undefined {
-  const points = ends(p), first = p.type === 'gate' || p.type === 'opamp' ? points.at(-1)! : p.type === 'timer' ? points[2] : p.type === 'decoder' ? points[4] : p.type === 'driver' ? points[3] : undefined;
+  const points = ends(p), first = p.type === 'gate' || p.type === 'opamp' || p.type === 'block' ? points.at(-1)! : p.type === 'timer' ? points[2] : p.type === 'decoder' ? points[4] : p.type === 'driver' ? points[3] : undefined;
   return (first ? [first] : points).map((e) => nets.at(e)).find((n) => n && n !== 'gnd');
 }
 
@@ -365,6 +414,7 @@ export function probeNet(p: Part, nets: Nets): string | undefined {
 export function titleOf(p: Part, nets: Nets): string {
   if ((p.type === 'switch' || p.type === 'pot' || p.type === 'label') && p.name) return p.name;
   if (p.type === 'text') return p.text;
+  if (p.type === 'block') return p.block.name;
   if (p.type === 'switch' && p.momentary) return 'Push button';
   if (p.type === 'input' || p.type === 'rail') { const net = nets.at(p.from); if (net && !/^-?\d+,-?\d+$/.test(net)) return net; }
   return p.id;
@@ -373,6 +423,8 @@ export function titleOf(p: Part, nets: Nets): string {
 export const pinName = (p: Part, i: number): string => (p.type === 'timer' ? ['ground', 'trigger', 'output', 'reset', 'control', 'threshold', 'discharge', 'supply'][i]
   : p.type === 'decoder' ? ['input A0', 'input A1', 'input A2', 'enable'][i] ?? `output ${i - 4}`
   : p.type === 'driver' ? ['enable', 'direction', 'motor supply', 'output 1', 'output 2'][i]
+  : p.type === 'block' ? (!blockInput(p, i) ? 'output' : BLOCKS[p.block.type].inputs === 2 ? `input ${'AB'[i]}` : 'input')
+  : p.type === 'led' || p.type === 'diode' ? ['anode', 'cathode'][i]
   : p.type === 'opamp' ? ['input +', 'input −', 'output'][i]
   : p.type === 'transistor' ? ['collector', 'base', 'emitter'][i] : p.type === 'mosfet' ? ['drain', 'gate', 'source'][i]
     : p.type === 'gate' ? (i === p.inputs ? 'output' : `input ${i + 1}`) : p.type === 'pot' && i === 2 ? 'wiper' : `end ${i + 1}`);
@@ -380,6 +432,8 @@ export const pinName = (p: Part, i: number): string => (p.type === 'timer' ? ['g
 export function netTitle(s: Schematic, net: string): string {
   if (!/^-?\d+,-?\d+$/.test(net)) return net;
   const nets = netsOf(s), at = (type: PartType) => s.parts.find((p) => p.type === type && nets.at(p.from) === net);
+  const block = s.parts.find((p) => p.type === 'block' && nets.at(p.to) === net);
+  if (block) return titleOf(block, nets);
   if (at('output')) return 'Output';
   if (at('rail')) return 'Supply';
   const order: PartType[] = ['timer', 'opamp', 'transistor', 'mosfet', 'gate', 'decoder', 'driver', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
@@ -388,6 +442,7 @@ export function netTitle(s: Schematic, net: string): string {
   const [p, , i] = touching;
   // The drawing does not show ids, so a part that is the only one of its kind goes by its kind.
   const alone = s.parts.filter((q) => q.type === p.type).length === 1;
+  if (p.type === 'block') return `${p.block.name} ${pinName(p, i)}`;
   return `${alone ? (p.type === 'timer' ? '555' : PART_NAMES[p.type]) : p.id} ${p.type === 'gate' && i < p.inputs ? 'input' : pinName(p, i)}`;
 }
 /** Lowest and highest voltage the supplies and inputs give. */

@@ -4,7 +4,7 @@ import { engineering } from './circuit';
 import { FONT, FULL_SCALE, type Pen, label, line, volts } from './draw';
 import type { Project } from './project';
 import type { Row, Run } from './runner';
-import { netTitle, voltageRange } from './schematic';
+import { hasBlocks, netTitle, voltageRange } from './schematic';
 import type { Theme } from './theme';
 
 /** `error` shows the component circuit minus the ideal one. */
@@ -38,8 +38,10 @@ function thinned(rows: Row[], columns: number, value: (r: Row) => number): Row[]
 const DASHES = [[], [8, 4], [2, 3], [10, 3, 2, 3]];
 
 export function drawScope(g: Pen, left: number, top: number, width: number, height: number, p: Project, run: Run, t: Theme, { compare, xy, window, hover = null, print = false }: ScopeOptions) {
-  if (p.schematic) return drawLanes(g, left, top, width, height, p, run, t, window, hover);
-  const probes = p.probes.flatMap((id) => { const b = p.blocks.find((q) => q.id === id); return b ? [{ name: b.name, column: run.column(id) }] : []; });
+  const s = p.schematic;
+  // Signals of blocks share the range of ±10 V, and so an axis.
+  if (s && !hasBlocks(s)) return drawLanes(g, left, top, width, height, p, run, t, window, hover);
+  const probes = s ? p.probes.map((net) => ({ name: netTitle(s, net), column: run.column(net) })).filter((q) => q.column >= 0) : p.probes.flatMap((id) => { const b = p.blocks.find((q) => q.id === id); return b ? [{ name: b.name, column: run.column(id) }] : []; });
   const error = compare === 'error', levels: Level[] = compare === 'both' ? ['ideal', 'component'] : [error ? 'component' : compare];
   const value = (r: Row, level: Level, column: number) => (error ? r.component[column] - r.ideal[column] : r[level][column]);
   const end = Math.max(run.time, window), start = end - window;
@@ -51,7 +53,7 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
   g.save();
   g.lineJoin = 'round';
   if (!probes.length) {
-    label(g, 'Select a block and choose Show in scope.', left + width / 2, top + height / 2, { colour: t.dim, size: 15 });
+    label(g, `Select a ${s ? 'part' : 'block'} and choose Show in scope.`, left + width / 2, top + height / 2, { colour: t.dim, size: 15 });
     g.restore();
     return;
   }

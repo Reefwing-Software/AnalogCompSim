@@ -134,7 +134,7 @@ describe('parts', () => {
   });
   test('totals match the circuit that is simulated', () => {
     const elements = toCircuit(oscillator, 'component').elements, count = (t: string) => elements.filter((e) => e.type === t).length;
-    const totals = Object.fromEntries(partTotals(oscillator));
+    const totals = Object.fromEntries(partTotals(oscillator.blocks));
     expect(totals['Op amp sections']).toBe(count('opamp'));
     expect(totals.Capacitors).toBe(count('capacitor'));
     // In the simulation a potentiometer is two resistors, and so is a pair of switches.
