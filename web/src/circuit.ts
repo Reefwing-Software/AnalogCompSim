@@ -1,7 +1,7 @@
 // Turns a project into the circuit the engine solves, and lists the parts it needs.
 import { expand } from '../../engine/js/blocks.mjs';
 import type { BlockElement, Circuit, Level, PrimitiveElement } from '../../engine/js/engine.mjs';
-import { FEEDBACK, RESET_OHMS, SUPPLY, SWITCH_OHMS, TL072, TYPICAL_OFFSET, nearestOhms } from './parts';
+import { AD633, FEEDBACK, MULTIPLIER_ERROR, MULTIPLIER_OFFSET, RESET_OHMS, SUPPLY, SWITCH_OHMS, TL072, TYPICAL_OFFSET, nearestOhms } from './parts';
 import type { Block, Integrator, Project } from './project';
 
 export const STEP = 5e-6;
@@ -31,6 +31,7 @@ function toElement(b: Block, input: (port: number) => string, level: Level, held
     case 'integrator': return integrator(b, input(0), level, held);
     case 'summer': return { id, type: 'summer', out, inputs: b.gains.map((gain, port) => ({ node: input(port), gain })) };
     case 'inverter': return { id, type: 'summer', out, inputs: [{ node: input(0), gain: 1 }] };
+    case 'multiplier': return { id, type: 'multiplier', out, inputs: [input(0), input(1)] };
     case 'coefficient': return { id, type: 'coefficient', out, input: input(0), gain: b.value };
     case 'source': return {
       id, type: 'voltage', nodes: [out, 'gnd'],
@@ -61,14 +62,16 @@ export function toCircuit(p: Project, level: Level, held = false): Circuit<Primi
     if (starts.some((b) => b.initial < 0)) elements.push({ id: PLUS, type: 'voltage', nodes: [PLUS, 'gnd'], wave: { kind: 'dc', offset: SUPPLY } });
     if (starts.some((b) => b.initial > 0)) elements.push({ id: MINUS, type: 'voltage', nodes: [MINUS, 'gnd'], wave: { kind: 'dc', offset: -SUPPLY } });
   }
-  const circuit = { ...expand({ elements, opamp: TL072, nearestOhms }, level), step: STEP };
+  const circuit = { ...expand({ elements, opamp: TL072, multiplier: AD633, nearestOhms }, level), step: STEP };
   if (level === 'ideal' || !p.partSet) return circuit;
+  const multipliers = new Set(p.blocks.filter((b) => b.type === 'multiplier').map((b) => `${b.id}.U1`));
   const vary = (e: PrimitiveElement): PrimitiveElement => {
     const s = spread(`${e.id}/${p.partSet}`);
     if (/\.S\d$/.test(e.id)) return e; // a switch
     if (e.type === 'resistor') return { ...e, ohms: e.ohms * (1 + RESISTOR_TOLERANCE * s) };
     if (e.type === 'capacitor') return { ...e, farads: e.farads * (1 + CAPACITOR_TOLERANCE * s) };
-    if (e.type === 'opamp') return { ...e, model: { ...e.model, offset: TYPICAL_OFFSET * s } };
+    if (e.type === 'product') return { ...e, gain: e.gain * (1 + MULTIPLIER_ERROR * s) };
+    if (e.type === 'opamp') return { ...e, model: { ...e.model, offset: (multipliers.has(e.id) ? MULTIPLIER_OFFSET : TYPICAL_OFFSET) * s } };
     return e;
   };
   const varied = new Map(circuit.elements.map((e) => [e.id, vary(e)])), ohms = (id: string) => { const e = varied.get(id); return e?.type === 'resistor' ? e.ohms : 0; };
@@ -108,6 +111,7 @@ export function partsOf(b: Block): (readonly [string, string])[] {
     case 'summer': return [['R1', resistor(summerOhms(b.gains[0]))], ['R2', resistor(summerOhms(b.gains[1]))], ['Rf', resistor(10e3)], OP_AMP];
     case 'inverter': return [['R1, Rf', resistor(10e3)], OP_AMP];
     case 'coefficient': return [['P1', '10 kΩ potentiometer'], OP_AMP];
+    case 'multiplier': return [['U1', 'AD633 multiplier']];
     case 'source': return [];
   }
 }
@@ -122,5 +126,6 @@ export function partTotals(p: Project): [string, number][] {
     ['Capacitors', integrators],
     ['Potentiometers', pots],
     ['Switch pairs', integrators],
+    ['Multiplier chips', count('multiplier')],
   ];
 }

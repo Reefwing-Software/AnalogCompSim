@@ -110,6 +110,7 @@ public:
     // Ideal blocks. Inputs draw no current; the output is a perfect voltage source to ground.
     Element addSum(Node out, const std::vector<WeightedInput>& inputs);                          // v = sum(g u)
     Element addIntegral(Node out, const std::vector<WeightedInput>& inputs, double initialVolts);  // dv/dt = sum(g u)
+    Element addProduct(Node out, Node a, Node b, double gain);  // v = gain a b
 
     bool setStep(double seconds);
     // Goes to `time` with every capacitor and integral at its initial voltage and op amps settled.
@@ -135,7 +136,7 @@ public:
     long iterations() const { return iterations_; }
 
 private:
-    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral, Inductor, Diode, Transistor, Mosfet, Motor, Gate, Timer };
+    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral, Product, Inductor, Diode, Transistor, Mosfet, Motor, Gate, Timer };
     struct Part {
         explicit Part(Kind k) : kind(k) {}
         Kind kind;

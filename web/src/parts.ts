@@ -11,6 +11,8 @@ const chosen = (p: Chosen): Part => ({ ...p, stock: (stocked.stock as Record<str
 export const CHECKED = stocked.checked;
 
 export const OP_AMP = chosen({ lcsc: 'C67473', mpn: 'TL072CDR', maker: 'Texas Instruments', value: 'TL072CDR', footprint: 'SOIC-8_L4.9-W3.9-P1.27-LS6.1-BL', footprintId: '1012bfc264ed4c3c95b7659697ddf346' });
+/** Pin 5 gives (X1 - X2)(Y1 - Y2) / 10 V + Z. It is a costly part that LCSC holds a few hundred of. */
+export const MULTIPLIER = chosen({ lcsc: 'C412448', mpn: 'AD633JRZ-R7', maker: 'Analog Devices', value: 'AD633', footprint: 'SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL', footprintId: '806a55eb4d3c40ab838f70f86785d85e' });
 export const SWITCHES = chosen({ lcsc: 'C145284', mpn: 'DG403DY-T1-E3', maker: 'Vishay', value: 'DG403DY', footprint: 'SOIC-16_L9.9-W3.9-P1.27-LS6.0-BL', footprintId: '5cafa9ae5a9e4b2ab529c9f08b47eb94' });
 export const REGULATOR = chosen({ lcsc: 'C42738', mpn: 'L78L05ABUTR', maker: 'STMicroelectronics', value: 'L78L05', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.2-TL', footprintId: '78bceec4000c401c8ca0a540a24beebd' });
 export const BUTTON = chosen({ lcsc: 'C318884', mpn: 'TS-1187A-B-A-B', maker: 'XKB Connection', value: 'Push button', footprint: 'SW-SMD_4P-L5.1-W5.1-P3.70-LS6.5-TL_H1.5', footprintId: '5b5b16d7faee41f894243f3dab7ab98e' });
@@ -124,6 +126,13 @@ export function resistor(ohms: number): Part {
  */
 export const TL072: OpAmpModel = { gain: 2e5, bandwidth: 5.25e6, slew: 20e6, maxOut: 10.5, minOut: -10.5, offset: 0, outputOhms: 125 };
 export const TYPICAL_OFFSET = 3e-3;
+/**
+ * The output stage of an AD633: typical bandwidth and slew rate from the Analog Devices data sheet. The sheet gives a
+ * swing of at least ±11 V on ±15 V. The ±10 V here on ±12 V is an estimate, and the examples stay within ±8.5 V.
+ */
+export const AD633: OpAmpModel = { gain: 1e5, bandwidth: 1e6, slew: 20e6, maxOut: 10, minOut: -10, offset: 0, outputOhms: 1 };
+/** Typical total error at full scale, and typical output offset in volts. */
+export const MULTIPLIER_ERROR = 0.01, MULTIPLIER_OFFSET = 5e-3;
 /** The TL072 board runs from plus and minus this. */
 export const SUPPLY = 12;
 /** DG403 on-resistance: typical value from the Vishay data sheet (61562). */

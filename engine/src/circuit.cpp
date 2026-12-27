@@ -77,6 +77,11 @@ Element Circuit::addIntegral(Node out, const std::vector<WeightedInput>& inputs,
     Part p{Kind::Integral}; p.a = out; p.inputs = inputs; p.initial = initialVolts;
     return add(std::move(p));
 }
+Element Circuit::addProduct(Node out, Node a, Node b, double gain) {
+    if (!std::isfinite(gain)) { fail("The gain of a product must be a finite number."); return -1; }
+    Part p{Kind::Product}; p.a = out; p.b = a; p.c = b; p.value = gain;
+    return add(std::move(p));
+}
 
 Element Circuit::addInductor(Node a, Node b, double henries, double initialAmps) {
     if (!(henries > 0.0) || !std::isfinite(henries)) { fail("An inductor must be greater than zero henries."); return -1; }
@@ -291,6 +296,13 @@ void Circuit::assemble(Mode mode) {
                 linear(p.branch, a, 1.0);
                 for (const auto& in : p.inputs) linear(p.branch, in.node - 1, -in.gain);
                 break;
+            case Kind::Product:
+                linear(a, p.branch, 1.0);
+                linear(p.branch, a, 1.0);
+                jacobian(p.branch, b, -p.value * at(c));
+                jacobian(p.branch, c, -p.value * at(b));
+                residual(p.branch, -p.value * at(b) * at(c));
+                break;
             case Kind::Integral: {
                 const double inv = settle ? 0.0 : 1.0 / rate_;
                 linear(a, p.branch, 1.0);
@@ -430,13 +442,13 @@ bool Circuit::prepare() {
     nonlinear_ = junctions_ = false;
     for (Part& p : parts_) {
         switch (p.kind) {
-            case Kind::Voltage: case Kind::Sum: case Kind::Integral: case Kind::OpAmp: case Kind::Inductor: case Kind::Motor: case Kind::Gate:
+            case Kind::Voltage: case Kind::Sum: case Kind::Integral: case Kind::Product: case Kind::OpAmp: case Kind::Inductor: case Kind::Motor: case Kind::Gate:
                 p.branch = size_++;
                 break;
             default: break;
         }
         if (p.kind == Kind::OpAmp || p.kind == Kind::Motor) p.internal = size_++;
-        if (p.kind == Kind::OpAmp || p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet || p.kind == Kind::Gate) nonlinear_ = true;
+        if (p.kind == Kind::OpAmp || p.kind == Kind::Product || p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet || p.kind == Kind::Gate) nonlinear_ = true;
         if (p.kind == Kind::Capacitor || p.kind == Kind::Integral || p.kind == Kind::OpAmp || p.kind == Kind::Inductor || p.kind == Kind::Motor) p.state = states++;
         if (p.kind == Kind::Motor) ++states;
         if (p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet) junctions_ = true;
@@ -684,7 +696,7 @@ double Circuit::terminal(Element e, int k) const {
             }
         }
         case Kind::OpAmp: return k == 2 ? current(e) : 0.0;
-        case Kind::Sum: case Kind::Integral: case Kind::Gate: return k == 0 ? current(e) : 0.0;
+        case Kind::Sum: case Kind::Integral: case Kind::Product: case Kind::Gate: return k == 0 ? current(e) : 0.0;
         default: return k == 0 ? current(e) : k == 1 ? -current(e) : 0.0;
     }
 }

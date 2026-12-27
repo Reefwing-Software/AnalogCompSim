@@ -99,6 +99,7 @@ function Settings({ block: b, editor }: { block: Block; editor: Editor }) {
         {b.shape !== 'constant' && <NumberField label="Frequency (Hz)" value={b.hertz} limits={LIMITS.hertz} step={5} onChange={(hertz) => edit({ hertz })} />}
       </>
     );
+    case 'multiplier': return <p>Two inputs of 10 V give 10 V. Connect one signal to both inputs to square it.</p>;
     case 'inverter': return null;
   }
 }
@@ -148,7 +149,7 @@ export function Inspector({ editor, onBoard }: { editor: Editor; onBoard: () => 
         <Table rows={partTotals(project)} />
         <div className="actions wide"><button disabled={!!s.problem || !hasBoard(project)} onClick={onBoard}>Export to EasyEDA</button></div>
         <small>Drag from an output to an input to connect. Double-click a block to open it.</small>
-        <small>The op amps are TL072 on ±12 V supplies, simulated with typical data sheet values.</small>
+        <small>The op amps are TL072 on ±12 V supplies, simulated with typical data sheet values.{project.blocks.some((b) => b.type === 'multiplier') && ' The multipliers are AD633.'}</small>
       </>
     );
   }

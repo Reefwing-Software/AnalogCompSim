@@ -1,4 +1,4 @@
-// Turns integrator, summer and coefficient blocks into the elements the engine simulates.
+// Turns integrator, summer, coefficient and multiplier blocks into the elements the engine simulates.
 //
 // The same block can be expanded two ways:
 //   ideal      one equation, exact
@@ -8,6 +8,7 @@
 //   integrator   dv/dt = -(k1 u1 + k2 u2 + ...)    k in 1/s
 //   summer           v = -(g1 u1 + g2 u2 + ...)
 //   coefficient      v = a u, with 0 <= a <= 1
+//   multiplier       v = u1 u2 / 10 V, which does not invert
 
 const E96 = [
   100, 102, 105, 107, 110, 113, 115, 118, 121, 124, 127, 130, 133, 137, 140, 143, 147, 150, 154, 158, 162, 165, 169, 174,
@@ -25,10 +26,19 @@ export function nearestE96(ohms) {
   return Number((best * decade).toPrecision(4));
 }
 
-const isBlock = (e) => e.type === 'integrator' || e.type === 'summer' || e.type === 'coefficient';
+const isBlock = (e) => e.type === 'integrator' || e.type === 'summer' || e.type === 'coefficient' || e.type === 'multiplier';
+/** A multiplier divides by this, so that two inputs of 10 V give 10 V. */
+const MULTIPLIER_VOLTS = 10;
 
-function component(b, { opamp, nearestOhms = nearestE96 }) {
+function component(b, { opamp, multiplier = opamp, nearestOhms = nearestE96 }) {
   const inner = (name) => `${b.id}.${name}`;
+  if (b.type === 'multiplier') {
+    // A multiplier chip: an exact product, then an output stage with the limits of a real one.
+    return [
+      { id: inner('core'), type: 'product', out: inner('product'), inputs: b.inputs, gain: 1 / MULTIPLIER_VOLTS },
+      { id: inner('U1'), type: 'opamp', plus: inner('product'), minus: b.out, out: b.out, model: multiplier },
+    ];
+  }
   if (b.type === 'coefficient') {
     // Potentiometer followed by a unity-gain buffer.
     const track = b.ohms ?? 10e3;
@@ -79,6 +89,7 @@ function withReset(b, reset, inner, sum, round, perGain) {
 
 function ideal(b) {
   if (b.type === 'coefficient') return [{ id: b.id, type: 'sum', out: b.out, inputs: [{ node: b.input, gain: b.gain }] }];
+  if (b.type === 'multiplier') return [{ id: b.id, type: 'product', out: b.out, inputs: b.inputs, gain: 1 / MULTIPLIER_VOLTS }];
   const inputs = b.inputs.map((i) => ({ node: i.node, gain: -i.gain }));
   if (b.reset?.held) return [{ id: b.id, type: 'voltage', nodes: [b.out, 'gnd'], wave: { kind: 'dc', offset: b.initial ?? 0 } }];
   return [b.type === 'integrator'
@@ -88,7 +99,7 @@ function ideal(b) {
 
 /**
  * Replaces every block with engine elements.
- * @param circuit {elements: [...]}, with optional `opamp` values and a `nearestOhms` function that picks a resistor
+ * @param circuit {elements: [...]}, with optional `opamp` and `multiplier` values and a `nearestOhms` function that picks a resistor
  * @param level   'ideal' or 'component', for blocks that do not set their own `level`
  */
 export function expand(circuit, level = 'ideal') {

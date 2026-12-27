@@ -57,6 +57,7 @@ export function toNgspice(sim, { stop, step, options = 'reltol=1e-6 abstol=1e-13
           `C${i} ${x} 0 ${e.inertia} ic=${sim.state(e.id, 1)}`, `G${i} ${x} 0 ${x} 0 ${e.friction}`);
         break;
       }
+      case 'product': lines.push(`B${i} ${node(e.out)} 0 V=${e.gain}*${e.inputs.map((n) => (node(n) === '0' ? '0' : `v(${node(n)})`)).join('*')}`); break;
       case 'opamp': {
         const m = { ...GENERIC_OPAMP, ...e.model };
         const unity = 2 * Math.PI * m.bandwidth, c = 1e-9, k = (c * m.slew) / CLAMP_KNEE ** 2, x = `x${i}`;

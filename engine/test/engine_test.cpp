@@ -375,6 +375,19 @@ int main() {
         near("held low by its reset pin, V", d.voltage(q), 0, 1e-3);
     }
 
+    begin("A product: v' = -v^2 / 10 has the solution 1 / (1/v0 + t/10)");
+    {
+        Circuit c;
+        const Node v = c.addNode(), square = c.addNode();
+        c.addProduct(square, v, v, 0.1);
+        c.addIntegral(v, {{square, -1000}}, 8);
+        c.reset();
+        near("square at the start, V", c.voltage(square), 6.4, 1e-9);
+        c.run(2000);
+        near("after 10 ms, V", c.voltage(v), 1 / (1 / 8.0 + 1000 * c.time() / 10), 1e-5);
+        isTrue("a gain that is not a number", c.addProduct(v, v, v, NAN) == -1);
+    }
+
     begin("Mistakes are reported");
     {
         Circuit c;

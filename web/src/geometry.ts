@@ -3,7 +3,8 @@ import { BLOCKS, type Block, type Project, type Wire } from './project';
 
 export type Point = { x: number; y: number };
 export type Camera = Point & { zoom: number };
-type Port = Point & { side: number }; // side: 1 faces right, -1 faces left
+/** `side` is 1 for a port that faces right and -1 for left. A wire turns `reach` away from it. */
+type Port = Point & { side: number; reach?: number };
 export type Box = [left: number, top: number, right: number, bottom: number];
 
 const HALF = 44; // from a block's centre to its ports
@@ -11,12 +12,12 @@ const HALF = 44; // from a block's centre to its ports
 export const outPort = (b: Block): Port => { const side = b.flip ? -1 : 1; return { x: b.x + side * HALF, y: b.y, side }; };
 export function inPort(b: Block, port: number): Port {
   const side = b.flip ? 1 : -1;
-  return { x: b.x + side * HALF, y: b.y + (BLOCKS[b.type].inputs === 2 ? (port ? 18 : -18) : 0), side };
+  return { x: b.x + side * HALF, y: b.y + (BLOCKS[b.type].inputs === 2 ? (port ? 18 : -18) : 0), side, reach: port ? 32 : 20 }; // so that two wires do not run on top of each other
 }
 
 /** Right-angled path between two ports. */
 export function route(from: Port, to: Port): Point[] {
-  const a = from.x + from.side * 20, b = to.x + to.side * 20;
+  const a = from.x + from.side * (from.reach ?? 20), b = to.x + to.side * (to.reach ?? 20);
   let points: [number, number][];
   if (from.side === to.side) {
     const x = from.side > 0 ? Math.max(a, b) : Math.min(a, b);
