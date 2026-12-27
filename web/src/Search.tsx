@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { hasBoard } from './board';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, EXAMPLES } from './project';
 
 type Command = [text: string, group: string, run: () => void];
 
-export function Search({ editor, onClose, onFigure }: { editor: Editor; onClose: () => void; onFigure: () => void }) {
+export function Search({ editor, onClose, onFigure, onBoard }: { editor: Editor; onClose: () => void; onFigure: () => void; onBoard: () => void }) {
   const s = useEditor(editor), dialog = useRef<HTMLDialogElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [active, setActive] = useState(0);
   useEffect(() => { dialog.current!.showModal(); }, []);
@@ -25,11 +26,12 @@ export function Search({ editor, onClose, onFigure }: { editor: Editor; onClose:
       ['Time view', 'Scope', () => editor.set({ xy: false })],
       ['Fit to screen', 'View', () => editor.set({ fit: s.fit + 1 })],
       ...(s.problem || !blocks.length ? [] : [['Create figure', 'Export', onFigure] as Command]),
+      ...(s.problem || !hasBoard(s.project) ? [] : [['Export to EasyEDA', 'Export', onBoard] as Command]),
       ['Save project', 'File', () => void editor.save()],
       ['New empty project', 'File', () => editor.clear()],
       ...Object.entries(EXAMPLES).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
     ];
-  }, [editor, onFigure, s]);
+  }, [editor, onBoard, onFigure, s]);
   const words = query.toLowerCase().split(/\s+/);
   const found = commands.filter(([text, group]) => words.every((w) => `${text} ${group}`.toLowerCase().includes(w)));
   const index = Math.min(active, Math.max(0, found.length - 1));

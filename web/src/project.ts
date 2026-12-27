@@ -57,6 +57,8 @@ export const emptyProject = (): Project => ({ name: 'Untitled', blocks: [], wire
 
 // ---- files
 
+export const fileName = (p: Project) => p.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
+
 const FORMAT = 'analogcompsim';
 const VERSION = 1;
 

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { engineering, integratorOhms, partTotals, partsOf, summerOhms } from './circuit';
+import { hasBoard } from './board';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, type Block, CAPACITORS, LIMITS, type SourceShape } from './project';
 
@@ -70,7 +71,7 @@ function Settings({ block: b, editor }: { block: Block; editor: Editor }) {
           <NumberField label="Gain (per second)" value={b.gain} limits={LIMITS.gain} step={50} onChange={(gain) => edit({ gain })} />
           <NumberField label="Start value (V)" value={b.initial} limits={LIMITS.initial} step={0.5} onChange={(initial) => { edit({ initial }); editor.restart(); }} />
           <Choice label="Capacitor" value={b.farads} options={CAPACITORS.map((c) => [c, engineering(c, 'F')])} onChange={(farads) => edit({ farads })} />
-          <p>Nearest standard resistor: {engineering(ohms, 'Ω')} ({rounding(b.gain, 1 / (ohms * b.farads), ' per second')}).</p>
+          <p>Nearest resistor in stock: {engineering(ohms, 'Ω')} ({rounding(b.gain, 1 / (ohms * b.farads), ' per second')}).</p>
         </>
       );
     }
@@ -104,7 +105,7 @@ const Table = ({ rows }: { rows: (readonly [string, string | number])[] }) => (
   <table><tbody>{rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
 );
 
-export function Inspector({ editor }: { editor: Editor }) {
+export function Inspector({ editor, onBoard }: { editor: Editor; onBoard: () => void }) {
   const s = useEditor(editor), { project, selection } = s, b = editor.selected;
   const name = (id: string) => editor.block(id)?.name;
   let content;
@@ -125,7 +126,7 @@ export function Inspector({ editor }: { editor: Editor }) {
           {!s.open && <button onClick={() => editor.remove()}>Delete block</button>}
         </div>
         {parts.length > 0 && <><h3>Parts</h3><Table rows={parts} /></>}
-        {b.type === 'integrator' && <small>On a board, the start value needs a reset switch. It is not in this circuit yet.</small>}
+        {b.type === 'integrator' && <small>On a board, the start value needs a reset switch. It is not in this circuit yet, so an exported board starts near zero.</small>}
       </>
     );
   } else if (selection && 'wire' in selection) {
@@ -144,8 +145,9 @@ export function Inspector({ editor }: { editor: Editor }) {
         <p>{project.blocks.length} blocks, {project.wires.length} connections.</p>
         <h3>Parts needed</h3>
         <Table rows={partTotals(project)} />
+        <div className="actions wide"><button disabled={!!s.problem || !hasBoard(project)} onClick={onBoard}>Export to EasyEDA</button></div>
         <small>Drag from an output to an input to connect. Double-click a block to open it.</small>
-        <small>The op amp is a generic model with 1 MHz bandwidth and a ±10.5 V output range, not a particular part.</small>
+        <small>The op amps are TL072 on ±12 V supplies, simulated with typical data sheet values.</small>
       </>
     );
   }

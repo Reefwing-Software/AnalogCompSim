@@ -27,7 +27,7 @@ export function nearestE96(ohms) {
 
 const isBlock = (e) => e.type === 'integrator' || e.type === 'summer' || e.type === 'coefficient';
 
-function component(b, opamp) {
+function component(b, { opamp, nearestOhms = nearestE96 }) {
   const inner = (name) => `${b.id}.${name}`;
   if (b.type === 'coefficient') {
     // Potentiometer followed by a unity-gain buffer.
@@ -40,7 +40,7 @@ function component(b, opamp) {
     ];
   }
   const sum = inner('sum');
-  const round = b.exactParts ? (r) => r : nearestE96;
+  const round = b.exactParts ? (r) => r : nearestOhms;
   const parts = [{ id: inner('U1'), type: 'opamp', plus: 'gnd', minus: sum, out: b.out, model: opamp }];
   let perGain;
   if (b.type === 'integrator') {
@@ -69,7 +69,7 @@ function ideal(b) {
 
 /**
  * Replaces every block with engine elements.
- * @param circuit {elements: [...]}
+ * @param circuit {elements: [...]}, with optional `opamp` values and a `nearestOhms` function that picks a resistor
  * @param level   'ideal' or 'component', for blocks that do not set their own `level`
  */
 export function expand(circuit, level = 'ideal') {
@@ -78,7 +78,7 @@ export function expand(circuit, level = 'ideal') {
     elements: circuit.elements.flatMap((e) => {
       if (!isBlock(e)) return [e];
       if (e.type === 'coefficient' && !(e.gain >= 0 && e.gain <= 1)) throw new Error(`${e.id}: a coefficient must be between 0 and 1.`);
-      return (e.level ?? level) === 'component' ? component(e, circuit.opamp) : ideal(e);
+      return (e.level ?? level) === 'component' ? component(e, circuit) : ideal(e);
     }),
   };
 }
