@@ -1,7 +1,7 @@
 // Draws the scope: traces against time, or one block against another.
 import type { Level } from '../../engine/js/engine.mjs';
 import { engineering } from './circuit';
-import { FULL_SCALE, type Pen, label, line, volts } from './draw';
+import { FONT, FULL_SCALE, type Pen, label, line, volts } from './draw';
 import type { Project } from './project';
 import type { Row, Run } from './runner';
 import { netTitle, voltageRange } from './schematic';
@@ -126,14 +126,22 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
       label(g, `${(read.t * 1e3).toFixed(2)} ms`, Math.max(x0 + 34, Math.min(x1 - 34, x(read.t))), y1 - 10, { colour: t.ink });
     }
   }
-  let at = x0;
-  probes.forEach(({ name, column }, i) => {
+  const titles = probes.map(({ name, column }, i) => {
     const v = (read && value(read, levels.at(-1)!, column)) || 0;
-    const rms = error ? Math.sqrt(rows.reduce((sum, r) => sum + (value(r, 'component', column) || 0) ** 2, 0) / (rows.length || 1)) : 0;
-    const text = error ? `${name}  ${small(v)}, rms ${engineering(rms, 'V')}` : `${name}  ${volts(v)}`;
     if (read) { g.fillStyle = t.traces[i]; g.beginPath(); g.arc(x(read.t), y(clamp(v)), 4.5, 0, 7); g.fill(); }
-    label(g, text, at, top + 11, { align: 'left', weight: 600, size: 14, colour: t.traces[i] });
-    at += g.measureText(text).width + 22;
+    if (!error) return `${name}  ${volts(v)}`;
+    const rms = Math.sqrt(rows.reduce((sum, r) => sum + (value(r, 'component', column) || 0) ** 2, 0) / (rows.length || 1));
+    return `${name}  ${small(v)}, rms ${engineering(rms, 'V')}`;
+  });
+  // Titles that are too wide for the scope get smaller together, so that none is cut off.
+  const gap = 22;
+  g.font = `600 14px ${FONT}`;
+  const wide = titles.reduce((sum, text) => sum + g.measureText(text).width + gap, -gap);
+  const size = 14 * Math.min(1, (x1 - x0) / wide);
+  let at = x0;
+  titles.forEach((text, i) => {
+    label(g, text, at, top + 11, { align: 'left', weight: 600, size, colour: t.traces[i] });
+    at += g.measureText(text).width + (gap * size) / 14;
   });
   if ((error || levels.length > 1) && at + 230 < x1) label(g, error ? 'Components minus ideal.' : 'Dashed: ideal. Solid: components.', x1, top + 11, { align: 'right', colour: t.dim });
   g.restore();
