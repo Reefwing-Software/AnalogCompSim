@@ -36,6 +36,11 @@ EMSCRIPTEN_KEEPALIVE int acs_transistor(Circuit* c, int collector, int base, int
     m.pnp = pnp != 0; m.beta = beta; m.reverseBeta = reverseBeta; m.saturation = saturation;
     return c->addTransistor(collector, base, emitter, m);
 }
+EMSCRIPTEN_KEEPALIVE int acs_mosfet(Circuit* c, int drain, int gate, int source, int pChannel, double threshold, double k, double ohms, double saturation) {
+    MosfetModel m;
+    m.pChannel = pChannel != 0; m.threshold = threshold; m.k = k; m.ohms = ohms; m.saturation = saturation;
+    return c->addMosfet(drain, gate, source, m);
+}
 EMSCRIPTEN_KEEPALIVE int acs_motor(Circuit* c, int a, int b, double henries, double ohms, double torque, double emf,
                                    double inertia, double friction, double amps0, double speed0) {
     MotorModel m;

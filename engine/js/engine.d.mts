@@ -8,6 +8,8 @@ export type OpAmpModel = {
 export type WeightedInput = { node: string; gain: number };
 export type DiodeModel = { saturation: number; emission: number; ohms: number };
 export type TransistorModel = { pnp: boolean; beta: number; reverseBeta: number; saturation: number };
+/** `k` is in A/V², and the threshold is positive for either channel. */
+export type MosfetModel = { pChannel: boolean; threshold: number; k: number; ohms: number; saturation: number };
 export type GateKind = 'and' | 'or' | 'xor';
 export type PrimitiveElement =
   | { id: string; type: 'resistor'; nodes: [string, string]; ohms: number }
@@ -17,6 +19,7 @@ export type PrimitiveElement =
   | { id: string; type: 'inductor'; nodes: [string, string]; henries: number; initial?: number }
   | { id: string; type: 'diode'; nodes: [anode: string, cathode: string]; model?: Partial<DiodeModel> }
   | { id: string; type: 'transistor'; collector: string; base: string; emitter: string; model?: Partial<TransistorModel> }
+  | { id: string; type: 'mosfet'; drain: string; gate: string; source: string; model?: Partial<MosfetModel> }
   | {
     id: string; type: 'motor'; nodes: [string, string]; henries: number; ohms: number;
     /** N m/A, V s/rad, kg m² and N m s/rad. */
@@ -44,6 +47,7 @@ export type Circuit<E = PrimitiveElement | BlockElement> = {
 export const GENERIC_OPAMP: Readonly<OpAmpModel>;
 export const DIODE: Readonly<DiodeModel>;
 export const TRANSISTOR: Readonly<TransistorModel>;
+export const MOSFET: Readonly<MosfetModel>;
 export class Simulation {
   private constructor();
   readonly circuit: Circuit<PrimitiveElement>;

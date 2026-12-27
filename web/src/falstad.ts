@@ -3,19 +3,15 @@
 //
 // Each line is a part: a type code, the x and y of both ends, flags, and then values that depend on the type.
 import { MAX_PROBES, type Project, emptyProject } from './project';
-import { type Part, type Schematic, ends, netsOf } from './schematic';
+import { PREFIX, type Part, type Schematic, ends, netsOf } from './schematic';
 
 /** Lines that are not parts: settings, scopes, hints, sliders and shared models. */
 const SETTINGS = new Set(['$', 'o', 'h', '38', '34', '32', '%', '?', 'B', '!']);
 const GATES: Record<string, ['and' | 'or' | 'xor', boolean]> = { 150: ['and', false], 151: ['and', true], 152: ['or', false], 153: ['or', true], 154: ['xor', false] };
 /** Types people are likely to have, named so that the message is useful. */
 const KNOWN: Record<string, string> = {
-  l: 'inductor', v: 'voltage source with two ends', i: 'current source', a: 'op amp', f: 'MOSFET', z: 'Zener diode', S: 'two-way switch', x: 'text',
+  l: 'inductor', v: 'voltage source with two ends', i: 'current source', a: 'op amp', z: 'Zener diode', S: 'two-way switch', x: 'text',
   162: 'LED', 155: 'D flip-flop', 156: 'JK flip-flop', 181: 'lamp', 178: 'relay', 187: 'spark gap', 193: 'T flip-flop',
-};
-const PREFIX: Record<Part['type'], string> = {
-  wire: 'W', ground: 'GND', output: 'OUT', diode: 'D', label: 'N', rail: 'V', input: 'IN', resistor: 'R', capacitor: 'C',
-  switch: 'S', transistor: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M',
 };
 const ESCAPES: Record<string, string> = { s: ' ', p: '+', q: '=', h: '#', a: '&', r: '\r', n: '\n', '\\': '\\' };
 const plain = (text = '') => text.replace(/\\(.)/g, (_, c: string) => ESCAPES[c] ?? c).trim().slice(0, 40);
@@ -58,6 +54,11 @@ export function parseFalstad(text: string): { schematic: Schematic; probes: stri
       case 'r': part = { ...place, type: 'resistor', ohms: above(number(5)) }; break;
       case 'c': part = { ...place, type: 'capacitor', farads: above(number(5)) }; break;
       case 't': part = { ...place, type: 'transistor', pnp: number(5) < 0, beta: above(number(8, 100)), mirror: (flags & 1) === 1 }; break;
+      // Read as an N-channel part drawn the usual way. How the file draws the other kinds has not been checked, so they are refused.
+      case 'f':
+        if (flags & 9) { missing.add(flags & 1 ? 'P-channel MOSFET' : 'MOSFET that is flipped'); break; }
+        part = { ...place, type: 'mosfet', pChannel: false, threshold: number(5, 1.5), k: above(number(6, 0.02)), ohms: 0, mirror: false };
+        break;
       case '174': part = { ...place, type: 'pot', ohms: above(number(5)), position: Math.max(0, Math.min(1, number(6))), name: plain(rest.slice(7).join(' ')) }; break;
       case 'I': part = { ...place, type: 'gate', kind: 'and', invert: true, inputs: 1, pitch: 8, high: above(number(6, 5)) }; break;
       case '165':

@@ -93,6 +93,13 @@ Element Circuit::addTransistor(Node collector, Node base, Node emitter, const Tr
     Part p{Kind::Transistor}; p.a = collector; p.b = base; p.c = emitter; p.bjt = m;
     return add(std::move(p));
 }
+Element Circuit::addMosfet(Node drain, Node gate, Node source, const MosfetModel& m) {
+    if (!(m.k > 0.0 && m.ohms >= 0.0 && m.saturation > 0.0) || !std::isfinite(m.threshold)) { fail("A MOSFET model value is out of range."); return -1; }
+    if (!validNode(drain) || !validNode(gate) || !validNode(source)) { fail("An element refers to a node that does not exist."); return -1; }
+    Part p{Kind::Mosfet}; p.a = drain; p.b = gate; p.c = source; p.mos = m;
+    p.inner = m.ohms > 0.0 ? addNode() : drain;
+    return add(std::move(p));
+}
 Element Circuit::addMotor(Node a, Node b, const MotorModel& m, double initialAmps, double initialSpeed) {
     if (!(m.henries > 0.0 && m.ohms > 0.0 && m.inertia > 0.0 && m.friction >= 0.0) || !std::isfinite(m.torque) || !std::isfinite(m.emf)) {
         fail("A motor model value is out of range.");
@@ -212,6 +219,18 @@ Circuit::Junction Circuit::junction(double volts, double& last, double saturatio
     last = v;
     const double e = std::exp(v / scale), g = saturation * e / scale + kGmin;
     return {saturation * (e - 1.0) + kGmin * v + g * (volts - v), g};
+}
+
+// Voltages are from the source. The channel is symmetrical, so with the drain below the source the two change places.
+Circuit::Channel Circuit::channel(const MosfetModel& m, double gate, double drain) {
+    if (drain < 0.0) {
+        const Channel c = channel(m, gate - drain, -drain);
+        return {-c.amps, -c.byGate, c.byGate + c.byDrain};
+    }
+    const double over = gate - m.threshold;
+    if (over <= 0.0) return {0.0, 0.0, 0.0};
+    if (drain >= over) return {0.5 * m.k * over * over, m.k * over, 0.0};
+    return {m.k * (over - 0.5 * drain) * drain, m.k * drain, m.k * (over - drain)};
 }
 
 bool Circuit::timerWants(const Part& p) const {
@@ -342,6 +361,30 @@ void Circuit::assemble(Mode mode) {
                 jacobian(c, b, -(icf + icr + ibf + ibr)); jacobian(c, c, icf + ibf); jacobian(c, a, icr + ibr);
                 break;
             }
+            case Kind::Mosfet: {
+                // A P-channel part is the same with every voltage and current reversed.
+                const MosfetModel& m = p.mos;
+                const int d = p.inner - 1;
+                if (p.inner != p.a) {
+                    const double g = 1.0 / m.ohms;
+                    linear(a, a, g); linear(d, d, g); linear(a, d, -g); linear(d, a, -g);
+                }
+                // A saturated channel says nothing about the drain voltage, so the first guesses can be far off.
+                const auto limit = [&](double v, double& last) {
+                    const double most = 2.0 + std::fabs(last), kept = std::min(last + most, std::max(last - most, v));
+                    if (kept != v) limited_ = true;
+                    return last = kept;
+                };
+                const double sign = m.pChannel ? -1.0 : 1.0, vg = sign * (at(b) - at(c)), vd = sign * (at(d) - at(c));
+                const double g = limit(vg, p.v2), v = limit(vd, p.v3);
+                const Channel q = channel(m, g, v);
+                const Junction body = junction(-vd, p.v1, m.saturation, kThermal);
+                const double amps = q.amps + q.byGate * (vg - g) + q.byDrain * (vd - v) - body.amps, slope = q.byDrain + body.siemens;
+                residual(d, sign * amps); residual(c, -sign * amps);
+                jacobian(d, b, q.byGate); jacobian(d, d, slope); jacobian(d, c, -q.byGate - slope);
+                jacobian(c, b, -q.byGate); jacobian(c, d, -slope); jacobian(c, c, q.byGate + slope);
+                break;
+            }
             case Kind::Gate: {
                 // Each input becomes a level from 0 to 1, and the gate is the product form of its truth table.
                 const size_t n = p.pins.size();
@@ -391,11 +434,11 @@ bool Circuit::prepare() {
             default: break;
         }
         if (p.kind == Kind::OpAmp || p.kind == Kind::Motor) p.internal = size_++;
-        if (p.kind == Kind::OpAmp || p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Gate) nonlinear_ = true;
+        if (p.kind == Kind::OpAmp || p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet || p.kind == Kind::Gate) nonlinear_ = true;
         if (p.kind == Kind::Capacitor || p.kind == Kind::Integral || p.kind == Kind::OpAmp || p.kind == Kind::Inductor || p.kind == Kind::Motor) p.state = states++;
         if (p.kind == Kind::Motor) ++states;
-        if (p.kind == Kind::Diode || p.kind == Kind::Transistor) junctions_ = true;
-        p.v1 = p.v2 = 0.0;
+        if (p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet) junctions_ = true;
+        p.v1 = p.v2 = p.v3 = 0.0;
     }
     if (size_ == 0) return fail("The circuit is empty.");
     const size_t n = static_cast<size_t>(size_), m = static_cast<size_t>(states);
@@ -587,7 +630,8 @@ double Circuit::current(Element e) const {
             const double v = at(p.a - 1) - at(p.b - 1);
             return p.diode.saturation * (std::exp(v / (p.diode.emission * kThermal)) - 1.0) + kGmin * v;
         }
-        case Kind::Transistor: return terminal(e, 0);
+        case Kind::Transistor:
+        case Kind::Mosfet: return terminal(e, 0);
         case Kind::Timer: return terminal(e, 2);
         default: return at(p.branch);
     }
@@ -604,6 +648,12 @@ double Circuit::terminal(Element e, int k) const {
             const double f = amps(p.c), r = amps(p.a);
             const double ic = f - r * (1.0 + 1.0 / m.reverseBeta), ib = f / m.beta + r / m.reverseBeta;
             return sign * (k == 0 ? ic : k == 1 ? ib : k == 2 ? -(ic + ib) : 0.0);
+        }
+        case Kind::Mosfet: {
+            const MosfetModel& m = p.mos;
+            const double sign = m.pChannel ? -1.0 : 1.0, source = at(p.c - 1), drain = sign * (at(p.inner - 1) - source);
+            const double amps = channel(m, sign * (at(p.b - 1) - source), drain).amps - m.saturation * (std::exp(-drain / kThermal) - 1.0);
+            return k == 0 ? sign * amps : k == 2 ? -sign * amps : 0.0;
         }
         case Kind::Timer: {
             const auto through = [&](size_t i, size_t j, double ohms) { return (at(p.pins[i - 1] - 1) - at(p.pins[j - 1] - 1)) / ohms; };

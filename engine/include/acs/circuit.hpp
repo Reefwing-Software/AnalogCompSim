@@ -55,6 +55,17 @@ struct TransistorModel {
     double saturation = 1e-14;  // A
 };
 
+// Square-law (SPICE level 1) MOSFET with its body diode and a resistor in series with the drain. The gate draws no
+// current: its capacitance, channel-length modulation and conduction below the threshold are not modelled.
+// The defaults fit the typical on-resistance and transconductance in the AO3400A data sheet.
+struct MosfetModel {
+    bool pChannel = false;
+    double threshold = 1.05;    // V, positive for either channel
+    double k = 95.0;            // A/V^2; the saturated drain current is k/2 (vgs - threshold)^2
+    double ohms = 0.016;        // 0 leaves the resistor out
+    double saturation = 1e-12;  // A, body diode
+};
+
 // A permanent-magnet DC motor: v = ohms i + henries di/dt + emf w, inertia dw/dt = torque i - friction w.
 struct MotorModel {
     double henries = 0.5, ohms = 1.0;
@@ -88,6 +99,7 @@ public:
     Element addInductor(Node a, Node b, double henries, double initialAmps = 0.0);
     Element addDiode(Node anode, Node cathode, const DiodeModel& model = {});
     Element addTransistor(Node collector, Node base, Node emitter, const TransistorModel& model = {});
+    Element addMosfet(Node drain, Node gate, Node source, const MosfetModel& model = {});
     Element addMotor(Node a, Node b, const MotorModel& model = {}, double initialAmps = 0.0, double initialSpeed = 0.0);
     // Logic gate with outputs at 0 V and `high`, a threshold halfway between, and no delay. An AND with one input
     // and `invert` set is an inverter. Inputs draw no current.
@@ -123,7 +135,7 @@ public:
     long iterations() const { return iterations_; }
 
 private:
-    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral, Inductor, Diode, Transistor, Motor, Gate, Timer };
+    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral, Inductor, Diode, Transistor, Mosfet, Motor, Gate, Timer };
     struct Part {
         explicit Part(Kind k) : kind(k) {}
         Kind kind;
@@ -135,17 +147,20 @@ private:
         std::vector<WeightedInput> inputs;
         DiodeModel diode;
         TransistorModel bjt;
+        MosfetModel mos;
         MotorModel motor;
         GateKind gate = GateKind::And;
         bool invert = false;
         std::vector<Node> pins;       // gate inputs, or the eight pins of a timer
         bool on = false;              // timer output
-        double v1 = 0.0, v2 = 0.0;    // junction voltages of the last iteration
+        double v1 = 0.0, v2 = 0.0, v3 = 0.0;  // junction, gate and drain voltages of the last iteration
+        Node inner = 0;     // MOSFET drain, inside its resistor
         int branch = -1;    // index of an extra unknown
         int internal = -1;  // op amp internal voltage, or motor speed
         int state = -1;     // index into the dynamic states; a motor has two
     };
     struct Junction { double amps, siemens; };
+    struct Channel { double amps, byGate, byDrain; };  // drain current and its slopes
     enum class Mode { Settle, Step };
 
     Element add(Part part);
@@ -157,6 +172,7 @@ private:
     bool advance(double t0, double h, int depth);
     void finishStage();
     Junction junction(double volts, double& last, double saturation, double scale);
+    static Channel channel(const MosfetModel& m, double gate, double drain);
     bool timerWants(const Part& p) const;
     bool timersChange() const;
     void switchTimers();

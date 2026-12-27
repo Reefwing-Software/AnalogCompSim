@@ -6,10 +6,11 @@ import { advanceSchematic } from './drawSchematic';
 import { looksLikeFalstad, openFalstad } from './falstad';
 import { saveFile } from './figure';
 import { diagramBox } from './geometry';
-import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
+import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
 import { Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
-import { type Part, netsOf, probeNet } from './schematic';
+import { type Part, carryNets, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
+import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2];
 /** Seconds of circuit time per second of viewing. */
@@ -30,6 +31,8 @@ export type State = {
   speed: number;
   undo: Project[];
   redo: Project[];
+  /** Whether a drag anywhere in a circuit draws a wire. */
+  wiring: boolean;
   /** Why the diagram cannot run. */
   problem: string | null;
   /** Something to tell the user, such as a file that could not be opened. */
@@ -43,6 +46,8 @@ export class Editor {
   readonly engine: Engine;
   run: Runner | SchematicRunner;
   flow = new Flow();
+  /** Middle of what the canvas shows, where new parts go. */
+  centre: () => At = () => [0, 0];
   #listeners = new Set<() => void>();
   #lastKey: string | null = null;
   #lastTime = 0;
@@ -52,7 +57,7 @@ export class Editor {
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, problem: this.run.error, notice: null, fit: 0,
     };
     this.run.advance(0.015); // so there is something to see before the first frame
   }
@@ -81,7 +86,7 @@ export class Editor {
       this.run.dispose();
       this.run = makeRun(this.engine, project);
       this.flow = new Flow();
-      extra = { ...extra, held: false, fit: this.state.fit + 1 };
+      extra = { ...extra, held: false, wiring: false, fit: this.state.fit + 1 };
     } else this.run.update(project);
     const next = { ...this.state, ...extra }, has = (id: string) => (project.schematic?.parts ?? project.blocks).some((b) => b.id === id);
     const s = next.selection;
@@ -124,7 +129,8 @@ export class Editor {
   }
   remove() {
     const { project, selection: s, open } = this.state;
-    if (!s || open || project.schematic) return;
+    if (!s || open) return;
+    if (project.schematic) { if ('block' in s) this.setParts(removePart(project.schematic.parts, s.block)); return; }
     if ('wire' in s) return this.change({ ...project, wires: project.wires.filter((w) => w.to !== s.wire.to || w.port !== s.wire.port) });
     this.change({
       ...project,
@@ -152,12 +158,38 @@ export class Editor {
     const { project } = this.state;
     return { ...project, schematic: { parts: project.schematic!.parts.map((p) => (p.id === id ? { ...p, ...values } as Part : p)) } };
   }
-  editPart(id: string, values: object) { this.change(this.#withPart(id, values), {}, `${id}.${Object.keys(values)}`); }
+  editPart(id: string, values: object) { this.setParts(this.#withPart(id, values).schematic!.parts, {}, `${id}.${Object.keys(values)}`); }
+  /** Changes the parts of a circuit. The scope stays on the same nets, whose names can change with the wiring. */
+  setParts(parts: Part[], extra: Partial<State> = {}, key: string | null = null) {
+    const { project } = this.state, before = project.schematic?.parts;
+    if (!before || parts === before) return;
+    const { forward } = carryNets(before, parts), kept = project.probes.flatMap((n) => forward.get(n) ?? []).filter((n) => n !== 'gnd');
+    const held = this.#pressed?.id; // an edit lets go of a button
+    this.#pressed = null;
+    if (held) parts = parts.map((p) => (p.id === held && p.type === 'switch' ? { ...p, closed: false } : p));
+    this.change({ ...project, schematic: { parts }, probes: [...new Set(kept)] }, extra, key);
+  }
+  addPart(choice: Choice) {
+    const parts = this.state.project.schematic?.parts;
+    if (!parts) return;
+    const added = addPart(parts, choice, this.centre());
+    this.setParts(added.parts, { selection: { block: added.id }, wiring: false });
+  }
+  movePart(id: string, dx: number, dy: number, key: string | null = null) { this.setParts(movePart(this.state.project.schematic!.parts, id, dx, dy), { selection: { block: id } }, key); }
+  drawWire(from: At, to: At) { this.setParts(drawWire(this.state.project.schematic!.parts, from, to), { selection: null }); }
+  /** Changes how the selected part lies, or what stands in its place. Its wires stay joined. */
+  #alter(change: (p: Part) => Part) {
+    const p = this.selectedPart, next = p && change(p);
+    if (p && next !== p) this.setParts(reshape(this.state.project.schematic!.parts, p.id, next!));
+  }
+  turn() { this.#alter(turned); }
+  flip() { this.#alter((p) => (p.type === 'transistor' || p.type === 'mosfet' ? { ...p, mirror: !p.mirror } : p)); }
+  swap() { this.#alter(swapped); }
   /** Works a logic input or a switch. That is using the circuit, not changing its design, so it adds no undo step. */
   operate(id: string) {
     const p = this.part(id);
     if (p?.type === 'input') this.#show(this.#withPart(id, { on: !p.on }), {});
-    if (p?.type === 'switch') this.#show(this.#withPart(id, { closed: !p.closed }), {});
+    if (p?.type === 'switch' && !p.momentary) this.#show(this.#withPart(id, { closed: !p.closed }), {});
   }
   #pressed: { id: string; time: number } | null = null;
   /** Holds a push button down until `release`. */
@@ -187,10 +219,11 @@ export class Editor {
     this.#pressed = null;
     // Reflex pulses last milliseconds, so circuits run faster than block diagrams.
     const speed = !project.schematic === !this.state.project.schematic ? this.state.speed : project.schematic ? 20e-3 : 2e-3;
-    this.change(project, { selection: null, open: null, notice: null, speed, fit: this.state.fit + 1 });
+    this.change(project, { selection: null, open: null, wiring: false, notice: null, speed, fit: this.state.fit + 1 });
     this.restart();
   }
   clear() { this.load(emptyProject()); }
+  clearCircuit() { this.load(emptyCircuit()); }
   async openFile(file: File) {
     try {
       const text = await file.text();

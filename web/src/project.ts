@@ -25,7 +25,7 @@ export type Project = {
   schematic?: Schematic;
 };
 /** Whether there is nothing in the project. */
-export const isEmpty = (p: Project) => !p.blocks.length && !p.schematic;
+export const isEmpty = (p: Project) => !p.blocks.length && !p.schematic?.parts.length;
 
 export const MAX_PROBES = 4;
 export const CAPACITORS = [10e-9, 100e-9, 1e-6];
@@ -62,6 +62,7 @@ export function newBlock(type: BlockType, id: string, name: string, x: number, y
 }
 
 export const emptyProject = (): Project => ({ name: 'Untitled', blocks: [], wires: [], probes: [], partSet: 0 });
+export const emptyCircuit = (): Project => ({ ...emptyProject(), schematic: { parts: [] } });
 
 // ---- files
 
@@ -164,6 +165,7 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
     case 'capacitor': return { ...placed, type: q.type, farads: above('farads') };
     case 'switch': return { ...placed, type: q.type, name: text('name'), closed: flag('closed'), momentary: flag('momentary') };
     case 'transistor': return { ...placed, type: q.type, pnp: flag('pnp'), beta: above('beta'), mirror: flag('mirror') };
+    case 'mosfet': return { ...placed, type: q.type, pChannel: flag('pChannel'), threshold: number('threshold'), k: above('k'), ohms: number('ohms', 0), mirror: flag('mirror') };
     case 'pot': return { ...placed, type: q.type, name: text('name'), ohms: above('ohms'), position: number('position', 0, 1) };
     case 'gate': {
       const inputs = number('inputs', 1, 8);

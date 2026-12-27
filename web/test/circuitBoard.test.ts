@@ -9,6 +9,7 @@ import { type Project, emptyProject } from '../src/project';
 import { REFLEXES } from '../src/reflexes';
 import { netsOf, railWave, schematicCircuit, titleOf } from '../src/schematic';
 import stocked from '../src/stock.json';
+import { addPart, drawWire, movePart, removePart, reshape, swapped, turned } from '../src/wiring';
 import { readNetlist } from './netlist';
 
 const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-engine.wasm', import.meta.url)));
@@ -63,7 +64,13 @@ w 384 -32 384 0 0
 w 384 -32 260 -32 0
 w 260 -32 260 0 0
 `, 'Analog');
-const all: [string, Project][] = [...Object.entries(REFLEXES), ['gates in several chips', awkward], ['analog parts', analog]];
+const PWM = REFLEXES['PWM generator'];
+/** The PWM generator with a MOSFET of either channel in place of its transistor, as the editor makes it. */
+const withMosfet = (pChannel: boolean): Project => {
+  const { parts } = PWM.schematic!, q = parts.find((p) => p.type === 'transistor')!;
+  return { ...PWM, schematic: { parts: reshape(parts, q.id, swapped({ ...q, pnp: pChannel, mirror: pChannel })) } };
+};
+const all: [string, Project][] = [...Object.entries(REFLEXES), ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['analog parts', analog]];
 const s = (p: Project) => p.schematic!;
 
 /** The nets of a board as sets of pins, whatever they are called. */
@@ -113,6 +120,7 @@ function rebuild(project: Project, board: CircuitBoard) {
     else if (ref.startsWith('C')) { if (pins[1] !== '+5V' && pins[2] !== '+5V') elements.push({ id: ref, type: 'capacitor', nodes: [n(1), n(2)], farads: valueOf(value) }); }
     else if (value === '1N4148W') elements.push({ id: ref, type: 'diode', nodes: [n(2), n(1)] });
     else if (value === 'SS34') elements.push({ id: ref, type: 'diode', nodes: [n(1), n(2)] });
+    else if (value.startsWith('AO34')) elements.push({ id: ref, type: 'mosfet', gate: n(1), source: n(2), drain: n(3), model: { pChannel: value === 'AO3401A' } });
     else if (ref.startsWith('Q')) elements.push({ id: ref, type: 'transistor', collector: n(2), base: n(1), emitter: n(3), model: { pnp: value.startsWith('BCX53'), beta: s(project).parts.find((q) => q.type === 'transistor')!.beta } });
     else if (value === 'Push button') { expect([pins[2], pins[4]]).toEqual([pins[1], pins[3]]); elements.push({ id: ref, type: 'switch', nodes: [n(1), n(3)], closed: switches.get(ref)!.closed }); }
     else if (value === 'DIP switch x4') for (const k of [1, 2, 3, 4]) { if (pins[k] !== 'GND' || pins[9 - k] !== 'GND') elements.push({ id: `${ref}.${k}`, type: 'switch', nodes: [n(k), n(9 - k)], closed: switches.get(`${ref}.${k}`)!.closed }); }
@@ -163,8 +171,8 @@ describe('EasyEDA schematic of a drawn circuit', () => {
   });
 
   test('the one-shot and the PWM generator in the files keep the timing of the drawings', () => {
-    for (const [name, probe, press] of [['Reflex monostable', [512, 176], 'button'], ['PWM generator', [384, 208], null]] as const) {
-      const project = REFLEXES[name], board = makeCircuitBoard(project), { elements, switches, parts } = rebuild(project, board);
+    for (const [name, probe, press] of [['Reflex monostable', [512, 176], 'button'], ['PWM generator', [384, 208], null], ['PWM with a MOSFET', [528, 192], null]] as const) {
+      const project = all.find(([n]) => n === name)![1], board = makeCircuitBoard(project), { elements, switches, parts } = rebuild(project, board);
       const timer = [...parts.values()].find((q) => q.fields.Value === 'TLC555')!;
       const drawn = schematicCircuit(s(project)).circuit, nets = netsOf(s(project)), button = [...switches][0];
       const run = (e: typeof drawn, id: string | null, node: string) => {
@@ -174,12 +182,34 @@ describe('EasyEDA schematic of a drawn circuit', () => {
         const v = parts.flatMap((x) => [...x].filter((_, i) => i % 2)), edges = v.flatMap((x, i) => (i && x > 2.5 !== v[i - 1] > 2.5 ? [i] : []));
         return edges;
       };
-      const a = run({ elements, step: drawn.step }, button?.[0] ?? null, timer.pins[3]), b = run(drawn, button?.[1].id ?? null, nets.at([...probe])!);
+      const a = run({ elements, step: drawn.step }, button?.[0] ?? null, name === 'PWM with a MOSFET' ? [...parts.values()].find((q) => q.fields.Value === 'Screw terminal')!.pins[2] : timer.pins[3]), b = run(drawn, button?.[1].id ?? null, nets.at([...probe])!);
       expect(a.length, name).toBeGreaterThanOrEqual(2);
       expect(a.length).toBe(b.length);
       // Edges agree to 40 µs. The motor diode differs, but it does not affect the timer.
       a.forEach((at, i) => expect(Math.abs(at - b[i])).toBeLessThanOrEqual(2));
     }
+  });
+});
+
+describe('circuits that were edited', () => {
+  test('any of them exports, and connects the pins it should', () => {
+    let seed = 7, count = 0;
+    const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    const step = () => (random(9) - 4) * 8;
+    for (const [name, { schematic }] of Object.entries(REFLEXES)) for (let round = 0; round < 12; ++round) {
+      let { parts } = schematic!;
+      for (let k = 0; k < 8; ++k) {
+        const p = parts[random(parts.length)], q = parts[random(parts.length)], what = random(6);
+        parts = what === 0 ? removePart(parts, p.id) : what === 1 ? addPart(parts, (['resistor', 'capacitor', 'gate', 'nmos', 'switch', 'label'] as const)[random(6)], p.from).parts
+          : what === 2 ? drawWire(parts, p.from, q.from) : what === 3 ? reshape(parts, p.id, turned(p)) : movePart(parts, p.id, step(), step());
+      }
+      const project: Project = { ...REFLEXES[name], schematic: { parts } };
+      if (boardProblem(project)) continue;
+      ++count;
+      const board = makeCircuitBoard(project), read = readNetlist(circuitToEasyEda(board));
+      expect(pinSets([...read.parts].map(([ref, x]) => [ref, x.pins])), `${name}, round ${round}`).toEqual(pinSets(board.parts.map((x) => [x.ref, x.pins])));
+    }
+    expect(count).toBeGreaterThan(50);
   });
 });
 
@@ -203,6 +233,7 @@ describe('board of a drawn circuit', () => {
   });
   test('warns about what the simulation cannot show', () => {
     expect(board('PWM generator').notes.join('\n')).toMatch(/passes at most 0\.4 A.*5\.0 A when stalled.*up to 2\.0 W/);
+    expect(makeCircuitBoard(withMosfet(false)).notes.join('\n')).toMatch(/5\.0 A when stalled, and Q1 \(AO3400A\) carries 4\.7 A/);
     expect(board('PWM generator').notes.join('\n')).toMatch(/Set RV1 \(Resistance\) to 52%/);
     expect(board('Reflex monostable').notes.join('\n')).toMatch(/C\d+ \(10 µF\) empties straight through pin 7/);
     expect(makeCircuitBoard(analog).notes.join('\n')).not.toMatch(/not in the parts list/);

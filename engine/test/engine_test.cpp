@@ -281,6 +281,33 @@ int main() {
         }
     }
 
+    begin("MOSFET");
+    for (const bool pChannel : {false, true}) {
+        // A load of 100 ohms at the drain, with the gate below the threshold, just above it, and fully on.
+        Circuit c;
+        const Node supply = c.addNode(), gate = c.addNode(), drain = c.addNode();
+        const double sign = pChannel ? -1 : 1;
+        MosfetModel m;
+        m.pChannel = pChannel;
+        const Element rail = c.addVoltage(supply, 0, dc(sign * 5)), drive = c.addVoltage(gate, 0, dc(0));
+        c.addResistor(supply, drain, 100);
+        const Element q = c.addMosfet(drain, gate, 0, m);
+        isTrue(pChannel ? "P-channel settles" : "N-channel settles", c.reset() && c.run(1));
+        near("off below the threshold, A", c.current(q), 0, 1e-10);
+        c.set(drive, Param::Value, sign * (m.threshold + 0.02));
+        c.run(1);
+        near("saturated current is k/2 (vgs - vt)^2, A", c.current(q), sign * 0.5 * m.k * 0.02 * 0.02, 1e-9);
+        c.set(drive, Param::Value, sign * 4.5);
+        c.run(1);
+        near("on-resistance at 4.5 V, ohms", c.voltage(drain) / c.current(q), 0.019, 2e-4);
+        near("no gate current, A", c.terminal(q, 1), 0, 0);
+        near("terminal currents add to zero, A", c.terminal(q, 0) + c.terminal(q, 2), 0, 1e-15);
+        c.set(drive, Param::Value, 0);
+        c.set(rail, Param::Value, sign * -5);
+        c.run(1);
+        near("the body diode conducts in reverse, V", c.voltage(drain) * sign, -0.7, 0.1);
+    }
+
     begin("Logic gates");
     for (const GateKind kind : {GateKind::And, GateKind::Or, GateKind::Xor})
         for (const bool invert : {false, true}) {

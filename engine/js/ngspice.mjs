@@ -1,6 +1,6 @@
 // Writes a component-level circuit as an ngspice netlist, so that an independent solver can check the live engine.
 // The op amp uses the same equations as the live engine, so agreement tests the solver, not the op amp model.
-import { DIODE, GENERIC_OPAMP, TRANSISTOR } from './engine.mjs';
+import { DIODE, GENERIC_OPAMP, MOSFET, TRANSISTOR } from './engine.mjs';
 
 const CLAMP_KNEE = 0.05; // volts, as in circuit.cpp
 
@@ -40,6 +40,13 @@ export function toNgspice(sim, { stop, step, options = 'reltol=1e-6 abstol=1e-13
         const m = { ...TRANSISTOR, ...e.model };
         lines.push(`Q${i} ${node(e.collector)} ${node(e.base)} ${node(e.emitter)} QM${i}`,
           `.model QM${i} ${m.pnp ? 'PNP' : 'NPN'}(IS=${m.saturation} BF=${m.beta} BR=${m.reverseBeta})`);
+        break;
+      }
+      case 'mosfet': {
+        // The size only sets a gate capacitance, too small to matter here.
+        const m = { ...MOSFET, ...e.model };
+        lines.push(`M${i} ${node(e.drain)} ${node(e.gate)} ${node(e.source)} ${node(e.source)} MM${i} W=1u L=1u`,
+          `.model MM${i} ${m.pChannel ? 'PMOS' : 'NMOS'}(LEVEL=1 VTO=${m.pChannel ? -m.threshold : m.threshold} KP=${m.k} RD=${m.ohms} IS=${m.saturation})`);
         break;
       }
       case 'motor': {

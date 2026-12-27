@@ -42,6 +42,11 @@ export const LOGIC_CHIPS: Record<Logic, Part> = {
 export const TIMER = chosen({ lcsc: 'C6986', mpn: 'TLC555CDR', maker: 'Texas Instruments', value: 'TLC555', footprint: 'SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL', footprintId: '71450838f2174409b429143f6acc9d2a' });
 export const NPN = chosen({ lcsc: 'C100026', mpn: 'BCX56-16,115', maker: 'Nexperia', value: 'BCX56-16', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.1-TL-CW', footprintId: 'e9cb747ddd664ed3ae9cd7095f6eba21' });
 export const PNP = chosen({ lcsc: 'C47787', mpn: 'BCX53-16,115', maker: 'Nexperia', value: 'BCX53-16', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.2-TR', footprintId: '81315a7e50734274b60580b5f3c0aa98' });
+/** Pins 1 to 3 are the gate, source and drain. Both turn on fully from a 3 V supply. */
+export const NMOS = chosen({ lcsc: 'C20917', mpn: 'AO3400A', maker: 'AOS', value: 'AO3400A', footprint: 'SOT-23-3_L2.9-W1.3-P1.90-LS2.4-BR', footprintId: 'bade90667a6e4731855e9a223387b8a6' });
+export const PMOS = chosen({ lcsc: 'C15127', mpn: 'AO3401A', maker: 'AOS', value: 'AO3401A', footprint: 'SOT-23_L2.9-W1.3-P1.90-LS2.4-BR', footprintId: '2a819e02584e46aea9f04b619de61270' });
+/** Continuous drain current at 70 °C, from the data sheets, in amperes. */
+export const MOSFET_AMPS = { n: 4.7, p: 3.2 } as const;
 /** Pin 1 is the cathode. */
 export const DIODE = chosen({ lcsc: 'C81598', mpn: '1N4148W', maker: 'Semtech', value: '1N4148W', footprint: 'SOD-123F_L2.7-W1.6-LS3.8-RD', footprintId: '1ea2e7045b10400cba09c2b065998c9f' });
 /** Goes across a motor. Pin 1 is the anode. */

@@ -142,12 +142,23 @@ function drawPart(d: Drawing, p: Exclude<Part, { type: 'wire' }>, chip: Placed |
         text: upright ? [middle[0] + 20, middle[1] - 2] : [middle[0] - 12, middle[1] + 24],
       };
     }
-    case 'transistor': {
+    case 'transistor': case 'mosfet': {
       const [collector, base, emitter] = at, tip: At = [to0(p)[0] * SCALE, 0], reach = tip[0], own = { from: base, to: base };
       own.to = [(collector[0] + emitter[0]) / 2, (collector[1] + emitter[1]) / 2];
       const local = (along: number, across: number) => round(offset(own, along, across)), bar = reach - 17.5, half = 20;
       const unit = (q: At) => { const plus = local(reach, half); return same(round(q), plus) ? 1 : -1; }, side = unit(collector);
       const draw = (...points: XY[]) => s.line(...points.map(([a, b]) => local(a, b)));
+      if (p.type === 'mosfet') {
+        // The arrow is on the source, and points out of an N-channel part and into a P-channel one.
+        const arrow: XY[] = [[-3.5, -3], [3.5, 0], [-3.5, 3]].map(([a, b]) => [bar + 10 + (p.pChannel ? -a : a), -side * 10 + b]);
+        return {
+          symbol: [
+            draw([bar, -14], [bar, 14]), draw([bar - 4, -11], [bar - 4, 11]), draw([bar, side * 10], [reach, side * 10]), draw([bar, -side * 10], [reach, -side * 10]), draw(...arrow),
+            d.lead('1', base, local(bar - 4, 0), net(1)), d.lead('3', collector, local(reach, side * 10), net(0)), d.lead('2', emitter, local(reach, -side * 10), net(2)),
+          ],
+          text: [Math.max(collector[0], emitter[0], base[0]) + 8, own.to[1] - 2],
+        };
+      }
       // The arrow is on the emitter, and points out of an NPN and into a PNP.
       const arrow: XY[] = p.pnp ? [[bar + 9, -side * 5], [bar + 2, -side * 5.9], [bar + 7, -side * 10]] : [[bar + 8, -side * 10.5], [reach - 2.5, -side * 11], [bar + 12, -side * 5]];
       return {
@@ -171,7 +182,7 @@ function drawPart(d: Drawing, p: Exclude<Part, { type: 'wire' }>, chip: Placed |
   }
 }
 /** Length of a transistor from its base to the line of its other two pins, before scaling. */
-const to0 = (p: PartOf<'transistor'>): At => [lengthOf(p), 0];
+const to0 = (p: PartOf<'transistor' | 'mosfet'>): At => [lengthOf(p), 0];
 
 function timerSymbol(d: Drawing, p: PartOf<'timer'>, at: At[], net: (i: number) => string): { symbol: string[]; text: At } {
   const { s } = d, inset = p.pitch * SCALE * 0.5, wide = 4 * p.pitch * SCALE, x = at[1][0], y = at[7][1] + p.pitch * SCALE;
