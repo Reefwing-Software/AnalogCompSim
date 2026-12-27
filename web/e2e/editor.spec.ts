@@ -351,7 +351,7 @@ test('changes the timing parts of the one-shot', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).not.toContainText('150 mA');
 });
 
-for (const shield of ['Reflex shield', 'Compact reflex shield']) test(`works a sensor of the ${shield.toLowerCase()} and exports it as one board`, async ({ page }) => {
+for (const shield of ['Reflex shield', 'Compact reflex shield', 'Reflex shield with motor drivers']) test(`works a sensor of the ${shield.toLowerCase()} and exports it as one board`, async ({ page }) => {
   await page.getByLabel('New project or example').selectOption(shield);
   // A reflex lasts half a second, so the view starts faster and longer than for the other circuits.
   await expect(page.getByLabel('Time shown')).toHaveValue('1');

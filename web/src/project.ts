@@ -174,6 +174,11 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
     }
     case 'timer': return { ...placed, type: q.type, pitch: one('pitch', 16, 32), resetPin: flag('resetPin'), groundPin: flag('groundPin') };
     case 'decoder': return { ...placed, type: q.type, high: above('high') };
+    case 'driver': {
+      const high = above('high'), limit = above('limit');
+      if (high < 3 || limit > 3.5) throw new Error(`${q.id}: a motor driver needs logic of 3 V or more and a limit of 3.5 A or less.`);
+      return { ...placed, type: q.type, limit, high };
+    }
     case 'motor': return { ...placed, type: q.type, henries: above('henries'), ohms: above('ohms'), torque: number('torque'), emf: number('emf'), inertia: above('inertia'), friction: number('friction', 0) };
     default: return bad(`${id} is an unknown type of part`);
   }

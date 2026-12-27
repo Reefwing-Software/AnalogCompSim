@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { loadEngine } from '../../engine/js/engine.mjs';
 import { REFLEXES } from '../src/reflexes';
-import { TIMING } from '../src/shield';
-import { STEP, netsOf, schematicCircuit } from '../src/schematic';
+import { MOTOR, MOTOR_VOLTS, TIMING, WHEELS } from '../src/shield';
+import { netsOf, schematicCircuit } from '../src/schematic';
 
 const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-engine.wasm', import.meta.url)));
 
@@ -30,10 +30,10 @@ function shield(title: string, nerves: Nerve[]) {
   return {
     sim, high,
     touch: (n: number, on: boolean) => sim.set(idOf(`SENSOR_${n}`), 'closed', on ? 1 : 0),
-    wait: (seconds: number) => sim.run({ samples: 1, stride: Math.round(seconds / STEP), probes: [] }),
+    wait: (seconds: number) => sim.run({ samples: 1, stride: Math.round(seconds / circuit.step!), probes: [] }),
     /** What the motors would do over one PWM period, and how much of it they are driven. */
     motion: (): { motion: Motion; driven: number; pwm: number } => {
-      const samples = 200, probes = ['PWM', 'EN_L', 'EN_R', 'DIR_L', 'DIR_R'].map(node), v = sim.run({ samples, stride: 8, probes });
+      const samples = 200, probes = ['PWM', 'EN_L', 'EN_R', 'DIR_L', 'DIR_R'].map(node), v = sim.run({ samples, stride: Math.round(40e-6 / circuit.step!), probes });
       const at = (i: number, k: number) => v[i * 6 + k + 1] > 2.5, count = (k: number) => Array.from({ length: samples }, (_, i) => at(i, k)).filter(Boolean).length / samples;
       for (let i = 0; i < samples; ++i) { expect(at(i, 1)).toBe(at(i, 2)); if (at(i, 1)) expect(at(i, 0)).toBe(true); }
       const [left, right] = [at(samples - 1, 3), at(samples - 1, 4)];
@@ -79,4 +79,32 @@ describe.each(['Reflex shield', 'Compact reflex shield'])('%s', (title) => {
     expect(motion().motion).toBe('stop');
     sim.dispose();
   }, 30_000);
+});
+
+describe('Reflex shield with motor drivers', () => {
+  const title = 'Reflex shield with motor drivers', { parts } = REFLEXES[title].schematic!, motors = parts.filter((p) => p.type === 'motor').map((p) => p.id);
+  // Forward is the way that a motor turns when its DIR is high, and each wheel is mounted to suit.
+  const SIGNS: Record<Motion, [left: number, right: number]> = { stop: [0, 0], forward: [1, 1], reverse: [-1, -1], 'turn left': [-1, 1], 'turn right': [1, -1] };
+  test('all four motors turn as the article says, within the current limit, and brake when the sensors let go', () => {
+    expect(motors).toHaveLength(WHEELS.length);
+    for (const nerves of [[nerve('avoid', 'left')], [nerve('avoid', 'right')], [nerve('avoid', 'left'), nerve('avoid', 'right')], [nerve('approach', 'left'), nerve('approach', 'right')], [nerve('avoid', 'left'), nerve('freeze')]]) {
+      const { sim, touch, wait } = shield(title, nerves), [left, right] = SIGNS[expected(nerves)];
+      nerves.forEach((_, i) => touch(i + 1, true));
+      let most = 0;
+      for (let k = 0; k < 150; ++k) { wait(0.4e-3); for (const id of motors) most = Math.max(most, Math.abs(sim.current(id))); }
+      motors.forEach((id, k) => {
+        const speed = sim.state(id, 1), side = k < 2 ? left : right;
+        if (side) expect(speed * side, `${WHEELS[k]}, ${expected(nerves)}`).toBeGreaterThan(3); else expect(Math.abs(speed)).toBeLessThan(0.01);
+      });
+      if (left) { expect(most).toBeGreaterThan(1.3); expect(most).toBeLessThan(1.55); } else expect(most).toBeLessThan(0.01);
+      sim.dispose();
+    }
+  }, 60_000);
+  test('the motor model gives the current, speed and torque of its data sheet', () => {
+    const speed = (160 * 2 * Math.PI) / 60, free = (MOTOR.friction * speed) / MOTOR.torque;
+    expect(free).toBeCloseTo(0.17, 2);
+    expect(free * MOTOR.ohms + MOTOR.emf * speed).toBeCloseTo(MOTOR_VOLTS, 1);
+    expect(MOTOR_VOLTS / MOTOR.ohms).toBeCloseTo(2.8, 1);
+    expect((MOTOR.torque * MOTOR_VOLTS) / MOTOR.ohms).toBeCloseTo(0.8 * 0.0980665, 2);
+  });
 });

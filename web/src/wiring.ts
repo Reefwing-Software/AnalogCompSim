@@ -1,7 +1,7 @@
 // Edits to a circuit drawn part by part. Parts join where their ends meet, so an edit that moves an end also moves,
 // adds or removes wires to keep what was joined. Every function returns a new list of parts.
 import type { Box } from './geometry';
-import { DECODER, MOSFETS, PREFIX, type Part, type PartType, endUsed, ends, textBox } from './schematic';
+import { DECODER, DRIVER, MOSFETS, PREFIX, type Part, type PartType, endUsed, ends, textBox } from './schematic';
 
 export type At = [x: number, y: number];
 type Segment = readonly [from: At, to: At];
@@ -18,7 +18,7 @@ const isWire = (p: Part): p is WirePart => p.type === 'wire';
 
 export const PALETTE = {
   resistor: 'Resistor', capacitor: 'Capacitor', diode: 'Diode', npn: 'NPN', nmos: 'MOSFET', pot: 'Pot', switch: 'Switch', button: 'Button',
-  input: 'Input', gate: 'Gate', decoder: 'Decoder', timer: '555', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
+  input: 'Input', gate: 'Gate', decoder: 'Decoder', timer: '555', driver: 'Driver', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
 } as const;
 export type Choice = keyof typeof PALETTE;
 export const CHOICES = Object.keys(PALETTE) as Choice[];
@@ -45,6 +45,7 @@ function newPart(choice: Choice, parts: Part[]): Part {
     case 'input': return { ...make('input', -32), type: 'input', on: false, high, low: 0 };
     case 'gate': return { ...make('gate', 96), type: 'gate', kind: 'and', invert: false, inputs: 2, pitch: 16, high };
     case 'decoder': return { ...make('decoder', DECODER.width, DECODER.height), type: 'decoder', high };
+    case 'driver': return { ...make('driver', DRIVER.width, DRIVER.height), type: 'driver', limit: 1.5, high };
     case 'timer': return { ...make('timer', 64), type: 'timer', pitch: 32, resetPin: true, groundPin: true };
     case 'motor': return { ...make('motor', 0, 64), type: 'motor', henries: 0.5, ohms: 1, torque: 0.15, emf: 0.15, inertia: 0.02, friction: 0.05 };
     case 'supply': return { ...make('rail', 0, -32), type: 'rail', shape: 'constant', volts: 5, amplitude: 0, hertz: 100, duty: 0.5 };
@@ -247,7 +248,7 @@ export function movePart(parts: Part[], id: string, dx: number, dy: number): Par
   return p && (dx || dy) ? reshape(parts, id, shifted(p, dx, dy)) : parts;
 }
 
-export const canTurn = (p: Part) => p.type !== 'timer' && p.type !== 'decoder' && p.type !== 'wire' && p.type !== 'text';
+export const canTurn = (p: Part) => p.type !== 'timer' && p.type !== 'decoder' && p.type !== 'driver' && p.type !== 'wire' && p.type !== 'text';
 /** A quarter turn clockwise: about its end for a part that has one, or else about its middle. */
 export function turned(p: Part): Part {
   if (!canTurn(p)) return p;
