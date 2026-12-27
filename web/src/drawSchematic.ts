@@ -1,8 +1,8 @@
 // Draws a circuit part by part. Coordinates are those of the schematic, whose grid is 8 units.
 import { engineering } from './circuit';
 import { FONT, Flow, type Pen, disc, dots, label, line, voltageColour, volts } from './draw';
-import type { SchematicRunner } from './runner';
-import { type Part, type PartOf, type Schematic, ends, inputOffsets, lengthOf } from './schematic';
+import type { Readings, SchematicRunner } from './runner';
+import { type Part, type PartOf, type Schematic, endUsed, ends, inputOffsets, lengthOf } from './schematic';
 import type { Theme } from './theme';
 
 type XY = readonly [number, number];
@@ -25,7 +25,7 @@ export function advanceSchematic(flow: Flow, run: SchematicRunner, seconds: numb
 
 export type SchematicOptions = { flow: Flow; selected?: string | null; print?: boolean };
 
-export function drawSchematic(g: Pen, s: Schematic, run: SchematicRunner, t: Theme, { flow, selected = null, print = false }: SchematicOptions) {
+export function drawSchematic(g: Pen, s: Schematic, run: Readings, t: Theme, { flow, selected = null, print = false }: SchematicOptions) {
   g.lineJoin = g.lineCap = 'round';
   const colour = (at: [number, number]) => voltageColour(t, run.voltage(at)), size = print ? 11 : 9.5;
   const chosen = s.parts.find((p) => p.id === selected);
@@ -40,8 +40,12 @@ export function drawSchematic(g: Pen, s: Schematic, run: SchematicRunner, t: The
 
   // A dot where three or more ends meet.
   const met = new Map<string, { at: [number, number]; n: number }>();
-  for (const p of s.parts) for (const at of ends(p)) { const k = `${at}`, m = met.get(k); if (m) ++m.n; else met.set(k, { at, n: 1 }); }
-  for (const { at, n } of met.values()) if (n > 2) { g.fillStyle = colour(at); disc(g, at[0], at[1], 2.8); }
+  for (const p of s.parts) ends(p).forEach((at, i) => { if (!endUsed(p, i)) return; const k = `${at}`, m = met.get(k); if (m) ++m.n; else met.set(k, { at, n: 1 }); });
+  for (const { at, n } of met.values()) {
+    if (n > 2) { g.fillStyle = colour(at); disc(g, at[0], at[1], 2.8); }
+    // An open ring where an end is not joined to anything.
+    if (n === 1 && !print) { g.fillStyle = t.bg; g.strokeStyle = t.dim; g.lineWidth = 1.2; g.beginPath(); g.arc(at[0], at[1], 2.6, 0, 7); g.fill(); g.stroke(); }
+  }
 }
 
 function highlight(g: Pen, p: Part, t: Theme) {
@@ -52,7 +56,7 @@ function highlight(g: Pen, p: Part, t: Theme) {
   g.globalAlpha = 1;
 }
 
-function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: SchematicRunner, t: Theme, flow: Flow, size: number, print: boolean) {
+function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: Theme, flow: Flow, size: number, print: boolean) {
   const points = ends(p), colours = points.map((e) => voltageColour(t, run.voltage(e)));
   const [x, y] = p.from, length = lengthOf(p), angle = Math.atan2(p.to[1] - y, p.to[0] - x), middle: XY = [(x + p.to[0]) / 2, (y + p.to[1]) / 2];
   const upright = Math.abs(p.to[1] - y) > Math.abs(p.to[0] - x);
@@ -152,6 +156,22 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: SchematicRunn
       label(g, `β = ${p.beta}`, p.to[0] + (upright ? 20 : 7), p.to[1], { colour: t.ink, size, align: 'left' });
       break;
     }
+    case 'mosfet': {
+      const [drain] = points, bar = length - 14, side = Math.sign((drain[0] - x) * -Math.sin(angle) + (drain[1] - y) * Math.cos(angle));
+      along(() => {
+        stroke(colours[1], [0, 0], [bar - 4, 0]);
+        stroke(colours[1], [bar - 4, -8], [bar - 4, 8]);
+        stroke(colours[0], [length, side * 16], [length, side * 8], [bar, side * 8]);
+        stroke(colours[2], [bar, -side * 8], [length, -side * 8], [length, -side * 16]);
+        // The arrow is on the source, and points out of an N-channel part and into a P-channel one.
+        const tip = p.pChannel ? bar + 3 : bar + 11, back = p.pChannel ? 7 : -7;
+        g.fillStyle = colours[2];
+        g.beginPath(); g.moveTo(tip, -side * 8); g.lineTo(tip + back, -side * 8 - 3); g.lineTo(tip + back, -side * 8 + 3); g.fill();
+        g.lineWidth = 3; stroke(t.ink, [bar, -11], [bar, 11]); g.lineWidth = STROKE;
+      });
+      label(g, `Vt = ${p.threshold} V`, p.to[0] + (upright ? 20 : 7), p.to[1], { colour: t.ink, size, align: 'left' });
+      break;
+    }
     case 'pot': {
       const [a, b, wiper] = points, flat = a[1] === b[1], body = Math.min(32, Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.7);
       const reach = Math.hypot(b[0] - a[0], b[1] - a[1]), start = (reach - body) / 2, tap = start + body * p.position;
@@ -227,7 +247,8 @@ export function reading(p: Part, run: SchematicRunner): string {
   const v = ends(p).map((e) => run.voltage(e));
   switch (p.type) {
     case 'resistor': case 'capacitor': case 'diode': case 'switch': case 'motor': return `${volts(v[0] - v[1])} across it, ${engineering(run.current(p.id), 'A')} through it.`;
-    case 'transistor': return `${volts(v[0] - v[2])} from collector to emitter, ${engineering(run.current(p.id), 'A')} into the collector.`;
+    case 'transistor': return `${volts(v[0] - v[2])} from collector to emitter, ${engineering(run.current(p.id), 'A')} into the collector, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
+    case 'mosfet': return `${volts(v[0] - v[2])} from drain to source, ${engineering(run.current(p.id), 'A')} into the drain, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'gate': return `Output ${volts(v.at(-1)!)}.`;
     case 'timer': return `Output ${volts(v[2])}.`;
     default: return `${volts(v[0])}.`;

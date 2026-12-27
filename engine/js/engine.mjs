@@ -10,6 +10,8 @@ export const GENERIC_OPAMP = Object.freeze({
 const GATES = { and: 0, or: 1, xor: 2 };
 export const DIODE = Object.freeze({ saturation: 2.52e-9, emission: 1.752, ohms: 0.568 });
 export const TRANSISTOR = Object.freeze({ pnp: false, beta: 100, reverseBeta: 1, saturation: 1e-14 });
+/** Fits the typical on-resistance and transconductance in the AO3400A data sheet. */
+export const MOSFET = Object.freeze({ pChannel: false, threshold: 1.05, k: 95, ohms: 0.016, saturation: 1e-12 });
 
 // The two functions the WebAssembly module expects from its host.
 const IMPORTS = {
@@ -109,6 +111,11 @@ export class Simulation {
       case 'transistor': {
         const m = { ...TRANSISTOR, ...e.model };
         index = w.acs_transistor(c, this.#node(e.collector), this.#node(e.base), this.#node(e.emitter), m.pnp ? 1 : 0, m.beta, m.reverseBeta, m.saturation);
+        break;
+      }
+      case 'mosfet': {
+        const m = { ...MOSFET, ...e.model };
+        index = w.acs_mosfet(c, this.#node(e.drain), this.#node(e.gate), this.#node(e.source), m.pChannel ? 1 : 0, m.threshold, m.k, m.ohms, m.saturation);
         break;
       }
       case 'motor':

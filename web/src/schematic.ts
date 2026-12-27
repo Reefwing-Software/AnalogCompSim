@@ -16,6 +16,8 @@ export type Part = Common & (
   | { type: 'capacitor'; farads: number }
   | { type: 'switch'; name: string; closed: boolean; momentary: boolean }
   | { type: 'transistor'; pnp: boolean; beta: number; mirror: boolean }
+  /** The threshold is positive for either channel. `ohms` is in series with the drain. */
+  | { type: 'mosfet'; pChannel: boolean; threshold: number; k: number; ohms: number; mirror: boolean }
   | { type: 'pot'; name: string; ohms: number; position: number }
   /** An inverter is an AND with one input and an inverted output. `pitch` is the distance from the centre to the first input. */
   | { type: 'gate'; kind: 'and' | 'or' | 'xor'; invert: boolean; inputs: number; pitch: number; high: number }
@@ -28,8 +30,16 @@ export type Schematic = { parts: Part[] };
 
 export const PART_NAMES: Record<PartType, string> = {
   wire: 'Wire', ground: 'Ground', output: 'Output', diode: 'Diode', label: 'Label', rail: 'Supply', input: 'Logic input', resistor: 'Resistor',
-  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor',
+  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor',
 };
+
+/** What the id of a part starts with. */
+export const PREFIX: Record<PartType, string> = {
+  wire: 'W', ground: 'GND', output: 'OUT', diode: 'D', label: 'N', rail: 'V', input: 'IN', resistor: 'R', capacitor: 'C',
+  switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M',
+};
+/** Models of the MOSFETs that the board uses, from the typical values in the data sheets of the AO3400A and AO3401A. */
+export const MOSFETS = { n: { threshold: 1.05, k: 95, ohms: 0.016 }, p: { threshold: 0.9, k: 36, ohms: 0.039 } } as const;
 
 // ---- where the ends of a part are
 
@@ -46,14 +56,15 @@ export function inputOffsets({ inputs, pitch }: Pick<PartOf<'gate'>, 'inputs' | 
   return (inputs % 2 ? places : places.filter((k) => k)).map((k) => k * pitch);
 }
 
-/** The ends of a part. A gate lists its inputs and then its output, a transistor its collector, base and emitter, and a timer pins 1 to 8. */
+/** The ends of a part. A gate lists its inputs then its output, a transistor its collector, base and emitter, a MOSFET its drain, gate and source, and a timer pins 1 to 8. */
 export function ends(p: Part): At[] {
   switch (p.type) {
     case 'ground': case 'label': case 'rail': case 'input': case 'output': return [p.from];
     case 'gate': return [...(p.inputs === 1 ? [p.from] : inputOffsets(p).map((across) => offset(p, 0, across))), p.to];
-    case 'transistor': {
+    case 'transistor': case 'mosfet': {
+      const reversed = p.type === 'mosfet' ? p.pChannel : p.pnp;
       const length = lengthOf(p), [dx, dy] = [p.to[0] - p.from[0], p.to[1] - p.from[1]];
-      const side = 16 * (dy === 0 ? Math.sign(dx) : Math.sign(dy)) * (p.pnp ? -1 : 1) * (p.mirror ? -1 : 1);
+      const side = 16 * (dy === 0 ? Math.sign(dx) : Math.sign(dy)) * (reversed ? -1 : 1) * (p.mirror ? -1 : 1);
       return [offset(p, length, side), p.from, offset(p, length, -side)];
     }
     case 'pot': {
@@ -108,6 +119,25 @@ export function netsOf({ parts }: Schematic): Nets {
   return { at, names: [...new Set([...points].map((q) => names.get(groups.find(q))!))].filter((n) => n !== 'gnd') };
 }
 
+/** Which net after an edit is which net before it, both ways, found through the parts that are in both circuits. */
+export function carryNets(before: Part[], after: Part[]): { forward: Map<string, string>; back: Map<string, string> } {
+  const a = netsOf({ parts: before }), b = netsOf({ parts: after }), old = new Map(before.map((p) => [p.id, p]));
+  const forward = new Map<string, string>(), back = new Map<string, string>(), wire = (p: Part) => Number(p.type === 'wire');
+  for (const p of [...after].sort((q, r) => wire(q) - wire(r))) {
+    const was = old.get(p.id);
+    if (!was) continue;
+    const from = ends(was), to = ends(p), n = from.length;
+    // A gate that gained or lost an input still has its output last.
+    for (let i = n === to.length ? 0 : n - 1; i < n; ++i) {
+      const x = a.at(from[i]), y = b.at(to[to.length - n + i]);
+      if (!x || !y) continue;
+      if (!forward.has(x)) forward.set(x, y);
+      if (!back.has(y)) back.set(y, x);
+    }
+  }
+  return { forward, back };
+}
+
 // ---- the circuit the engine solves
 
 /** Current that enters a part at a point: terminal `k` of an element. */
@@ -132,6 +162,7 @@ export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Cir
       case 'diode': add({ id, type: 'diode', nodes: two }); break;
       case 'switch': add({ id, type: 'switch', nodes: two, closed: p.closed }); break;
       case 'transistor': add({ id, type: 'transistor', collector: n[0], base: n[1], emitter: n[2], model: { pnp: p.pnp, beta: p.beta } }); break;
+      case 'mosfet': add({ id, type: 'mosfet', drain: n[0], gate: n[1], source: n[2], model: { pChannel: p.pChannel, threshold: p.threshold, k: p.k, ohms: p.ohms } }); break;
       case 'pot': {
         const [a, b] = potOhms(p);
         add({ id: `${id}.a`, type: 'resistor', nodes: [n[0], n[2]], ohms: a }, [points[0], points[2]]);
@@ -229,11 +260,11 @@ export function schematicBox({ parts }: Schematic): Box {
     ends(p).forEach((e) => include(e, 10));
     if (p.type === 'label') { const w = 12 + 6.6 * p.name.length, right = p.to[0] >= p.from[0]; include([p.from[0] + (right ? w / 2 + 6 : -w / 2 - 6), p.from[1]], 8, w / 2); }
     if (p.type === 'rail' || p.type === 'input' || p.type === 'output') include(p.to, 14, 26);
-    if (p.type === 'transistor') include([p.to[0] + 26, p.to[1]], 8, 26);
+    if (p.type === 'transistor' || p.type === 'mosfet') include([p.to[0] + 34, p.to[1]], 8, 34);
     if (p.type === 'timer') { include(p.from, 10); include([p.from[0] + 4 * p.pitch, p.from[1] + 4 * p.pitch], 16); }
     if (p.type === 'motor') include([(p.from[0] + p.to[0]) / 2, (p.from[1] + p.to[1]) / 2], 20, 64);
   }
-  return parts.length ? box : [-200, -100, 200, 100];
+  return parts.length ? box : [-300, -170, 300, 170];
 }
 const toSegment = (p: Point, [x, y]: At, [a, b]: At) => {
   const length = (a - x) ** 2 + (b - y) ** 2 || 1, t = Math.max(0, Math.min(1, ((p.x - x) * (a - x) + (p.y - y) * (b - y)) / length));
@@ -244,7 +275,7 @@ export function partAt({ parts }: Schematic, p: Point): Part | undefined {
   const reach = (q: Part) => {
     if (q.type === 'timer') { const [x, y] = q.from, w = 4 * q.pitch; return p.x > x + 8 && p.x < x + w - 8 && p.y > y - 8 && p.y < y + w + 8 ? 0 : Infinity; }
     if (q.type === 'pot') { const [a, b] = ends(q); return toSegment(p, a, b) - 6; }
-    const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'motor' || q.type === 'transistor' ? 10 : 6;
+    const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'motor' || q.type === 'transistor' || q.type === 'mosfet' ? 10 : 6;
     return toSegment(p, q.from, q.to) - slack;
   };
   const nearest = (list: Part[]) => list.map((q) => [q, reach(q)] as const).filter(([, d]) => d < 5).sort((a, b) => a[1] - b[1])[0]?.[0];
@@ -264,21 +295,23 @@ export function titleOf(p: Part, nets: Nets): string {
   if (p.type === 'input' || p.type === 'rail') { const net = nets.at(p.from); if (net && !/^-?\d+,-?\d+$/.test(net)) return net; }
   return p.id;
 }
+/** What a person would call one end of a part. */
+export const pinName = (p: Part, i: number): string => (p.type === 'timer' ? ['ground', 'trigger', 'output', 'reset', 'control', 'threshold', 'discharge', 'supply'][i]
+  : p.type === 'transistor' ? ['collector', 'base', 'emitter'][i] : p.type === 'mosfet' ? ['drain', 'gate', 'source'][i]
+    : p.type === 'gate' ? (i === p.inputs ? 'output' : `input ${i + 1}`) : p.type === 'pot' && i === 2 ? 'wiper' : `end ${i + 1}`);
 /** Name of a net for the scope. */
 export function netTitle(s: Schematic, net: string): string {
   if (!/^-?\d+,-?\d+$/.test(net)) return net;
   const nets = netsOf(s), at = (type: PartType) => s.parts.find((p) => p.type === type && nets.at(p.from) === net);
   if (at('output')) return 'Output';
   if (at('rail')) return 'Supply';
-  const order: PartType[] = ['timer', 'transistor', 'gate', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
+  const order: PartType[] = ['timer', 'transistor', 'mosfet', 'gate', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
   const touching = [...s.parts].sort((a, b) => rank(a) - rank(b)).flatMap((p) => (p.type === 'wire' ? [] : ends(p).map((e, i) => [p, e, i] as const))).find(([, e]) => nets.at(e) === net);
   if (!touching) return net;
   const [p, , i] = touching;
-  const pin = p.type === 'timer' ? ['ground', 'trigger', 'output', 'reset', 'control', 'threshold', 'discharge', 'supply'][i]
-    : p.type === 'transistor' ? ['collector', 'base', 'emitter'][i] : p.type === 'gate' ? (i === p.inputs ? 'output' : 'input') : `end ${i + 1}`;
   // The drawing does not show ids, so a part that is the only one of its kind goes by its kind.
   const alone = s.parts.filter((q) => q.type === p.type).length === 1;
-  return `${alone ? (p.type === 'timer' ? '555' : PART_NAMES[p.type]) : p.id} ${pin}`;
+  return `${alone ? (p.type === 'timer' ? '555' : PART_NAMES[p.type]) : p.id} ${p.type === 'gate' && i < p.inputs ? 'input' : pinName(p, i)}`;
 }
 /** Lowest and highest voltage the supplies and inputs give. */
 export function voltageRange({ parts }: Schematic): [number, number] {

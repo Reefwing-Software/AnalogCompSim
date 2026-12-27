@@ -3,8 +3,9 @@ import { boardProblem } from './circuitBoard';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, EXAMPLES, isEmpty } from './project';
 import { REFLEXES } from './reflexes';
-import { PART_NAMES, netsOf, titleOf } from './schematic';
+import { PART_NAMES, type Part, endUsed, ends, netsOf, pinName, titleOf } from './schematic';
 import { noTable } from './truth';
+import { CHOICES, PALETTE, canTurn } from './wiring';
 
 type Command = [text: string, group: string, run: () => void];
 
@@ -18,10 +19,17 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
     const inputs = blocks.flatMap((b) => Array.from({ length: BLOCKS[b.type].inputs }, (_, port) => ({ b, port })));
     const { schematic } = s.project, nets = schematic && netsOf(schematic);
     const parts = schematic?.parts.filter((p) => p.type !== 'wire' && p.type !== 'ground' && p.type !== 'label') ?? [];
+    const part = editor.selectedPart, pins = (p: Part) => ends(p).flatMap((at, i) => (endUsed(p, i) ? [{ at, name: `${titleOf(p, nets!)}${ends(p).length > 1 ? ` ${pinName(p, i)}` : ''}`, net: nets!.at(at) }] : []));
     const forBlocks = (list: Command[]) => (schematic ? [] : list);
     return [
       ...parts.flatMap((p): Command[] => (p.type === 'input' || (p.type === 'switch' && !p.momentary) ? [[`Toggle ${titleOf(p, nets!)}`, PART_NAMES[p.type], () => editor.operate(p.id)]] : [])),
       ...parts.map((p): Command => [`Select ${titleOf(p, nets!)}`, PART_NAMES[p.type], () => editor.set({ selection: { block: p.id } })]),
+      ...(schematic ? CHOICES.map((c): Command => [`Add ${PALETTE[c] === PALETTE[c].toUpperCase() ? PALETTE[c] : PALETTE[c].toLowerCase()}`, 'Part', () => editor.addPart(c)]) : []),
+      ...(part && canTurn(part) ? [['Turn the selected part', 'Edit', () => editor.turn()] as Command] : []),
+      ...(part ? [['Delete the selected part', 'Edit', () => editor.remove()] as Command] : []),
+      // Joins two ends from the keyboard.
+      ...(part && part.type !== 'wire' ? pins(part).flatMap((a) => schematic!.parts.filter((p) => p !== part && p.type !== 'wire').flatMap(pins).filter((b) => b.net !== a.net)
+        .map((b): Command => [`Connect ${a.name} to ${b.name}`, 'Wire', () => editor.drawWire(a.at, b.at)])) : []),
       ...(schematic && !noTable(schematic) ? [['Truth table', 'Check', onTruth] as Command] : []),
       ...forBlocks(BLOCK_TYPES.map((t): Command => [`Add ${BLOCKS[t].label.toLowerCase()}`, 'Block', () => editor.add(t)])),
       ...blocks.map((b): Command => [`Select ${b.name}`, BLOCKS[b.type].label, () => editor.set({ selection: { block: b.id }, open: null })]),
@@ -41,11 +49,14 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
       ...(s.problem || boardProblem(s.project) ? [] : [['Export to EasyEDA', 'Export', onBoard] as Command]),
       ['Save project', 'File', () => void editor.save()],
       ['New empty project', 'File', () => editor.clear()],
+      ['New empty circuit', 'File', () => editor.clearCircuit()],
       ...Object.entries({ ...EXAMPLES, ...REFLEXES }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
     ];
   }, [editor, onBoard, onFigure, onTruth, s]);
   const words = query.toLowerCase().split(/\s+/);
-  const found = commands.filter(([text, group]) => words.every((w) => `${text} ${group}`.toLowerCase().includes(w)));
+  // Commands that hold the words as they were typed come first.
+  const typed = (c: Command) => (c[0].toLowerCase().includes(query.toLowerCase().trim()) ? 0 : 1);
+  const found = commands.filter(([text, group]) => words.every((w) => `${text} ${group}`.toLowerCase().includes(w))).sort((a, b) => typed(a) - typed(b));
   const index = Math.min(active, Math.max(0, found.length - 1));
   useEffect(() => { results.current?.children[index]?.scrollIntoView({ block: 'nearest' }); }, [index]);
   const pick = (c: Command | undefined) => { if (c) { dialog.current!.close(); onClose(); c[2](); } };
@@ -53,7 +64,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
   return (
     <dialog id="search" ref={dialog} aria-label="Search" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
       <input
-        placeholder={s.project.schematic ? 'Type a command' : 'Add a block, or type a command'} aria-label="Search commands" autoFocus autoComplete="off" value={query}
+        placeholder={s.project.schematic ? 'Add a part, or type a command' : 'Add a block, or type a command'} aria-label="Search commands" autoFocus autoComplete="off" value={query}
         role="combobox" aria-expanded aria-controls="results" aria-activedescendant={found.length ? `result-${index}` : undefined}
         onChange={(e) => { setQuery(e.target.value); setActive(0); }}
         onKeyDown={(e) => {
@@ -63,7 +74,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
       />
       <div id="results" ref={results} role="listbox" aria-label="Commands">
         {found.map((c, i) => <button key={`${c[0]}/${c[1]}/${i}`} id={`result-${i}`} role="option" aria-selected={i === index} tabIndex={-1} onClick={() => pick(c)}>{c[0]}<span>{c[1]}</span></button>)}
-        {!found.length && <p>Nothing matches. Try “integrator” or “figure”.</p>}
+        {!found.length && <p>Nothing matches. Try “add” or “figure”.</p>}
       </div>
     </dialog>
   );

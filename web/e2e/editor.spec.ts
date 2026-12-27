@@ -255,7 +255,7 @@ test('exports a reflex circuit for EasyEDA, or says why it cannot', async ({ pag
   await page.getByLabel('New project or example').selectOption('PWM generator');
   await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
-  await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('Use a logic-level MOSFET');
+  await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('Replace it with a MOSFET');
   await expect(dialog.getByRole('region', { name: 'Parts list' })).toContainText('TLC555CDR');
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Save schematic' }).click();
@@ -267,4 +267,86 @@ test('exports a reflex circuit for EasyEDA, or says why it cannot', async ({ pag
   await page.getByLabel('Project file').setInputFiles({ name: 'twelve.txt', mimeType: 'text/plain', buffer: Buffer.from('$ 1 0.000005 10 50 5 43\nR 0 0 0 -32 0 0 40 12 0 0 0.5\nr 0 0 0 64 0 1000\ng 0 64 0 80 0 0\n') });
   await expect(inspector(page).getByRole('button', { name: 'Export to EasyEDA' })).toBeDisabled();
   await expect(inspector(page)).toContainText('needs one supply from 3 V to 6 V. This circuit uses 12 V');
+});
+
+type SavedPart = { id: string; type: string; from: [number, number]; to: [number, number]; [key: string]: unknown };
+const savedParts = async (page: Page): Promise<SavedPart[]> => (await saved(page)).schematic.parts;
+
+test('draws a circuit from an empty one with the mouse, and undoes it', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Empty circuit');
+  await expect(page.getByText('Choose a part on the left to begin.')).toBeVisible();
+  // A new part goes to the middle of the view.
+  await page.getByTitle('Add resistor').click();
+  const box = (await page.locator('#stage canvas').boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+  const drag = async (from: [number, number], to: [number, number]) => { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2); await page.mouse.move(...to); await page.mouse.up(); };
+  const [first] = await savedParts(page);
+  await drag([x, y], [x - 240, y]);
+  const [moved] = await savedParts(page), zoom = 240 / (first.from[0] - moved.from[0]);
+  expect(moved.from[1]).toBe(first.from[1]);
+  expect(Math.abs(moved.from[0] % 8)).toBe(0);
+  // From its right end to an empty place: two wires with a corner.
+  const right: [number, number] = [x + (moved.to[0] - (first.from[0] + 32)) * zoom, y];
+  await drag(right, [right[0] + 64 * zoom, y + 32 * zoom]);
+  const parts = await savedParts(page), wires = parts.filter((p) => p.type === 'wire');
+  expect(wires).toHaveLength(2);
+  expect(wires.flatMap((w) => [w.from, w.to])).toContainEqual(moved.to);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  expect(await savedParts(page)).toEqual([moved]);
+  // The Wire tool starts anywhere, and Escape leaves it.
+  await page.getByRole('button', { name: 'Wire', exact: true }).click();
+  await drag([x + 80, y - 40], [x + 80 + 40 * zoom, y - 40]);
+  expect((await savedParts(page)).filter((p) => p.type === 'wire')).toHaveLength(1);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Wire', exact: true })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('builds and runs a circuit from the keyboard', async ({ page }) => {
+  await command(page, 'new empty circuit');
+  for (const part of ['supply', 'resistor', 'capacitor', 'ground']) await command(page, `add ${part}`);
+  await expect(inspector(page).getByRole('heading', { name: 'GND1' })).toBeVisible();
+  await command(page, 'connect gnd1 to c1 end 2');
+  await command(page, 'select r1');
+  await command(page, 'connect r1 end 1 to v1');
+  await command(page, 'select r1');
+  await command(page, 'connect r1 end 2 to c1 end 1');
+  await command(page, 'select c1');
+  await inspector(page).getByRole('button', { name: 'Show in scope' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(inspector(page).getByText('+5.00 V across it')).toBeVisible();
+  // R turns the selected part, and Delete removes it.
+  const before = await savedParts(page), turnedFrom = before.find((p) => p.id === 'C1')!;
+  await page.keyboard.press('r');
+  const after = (await savedParts(page)).find((p) => p.id === 'C1')!;
+  expect(after.from[1]).toBe(after.to[1]);
+  expect(turnedFrom.from[0]).toBe(turnedFrom.to[0]);
+  await expect(inspector(page).getByText('+5.00 V across it')).toBeVisible();
+  await page.keyboard.press('Delete');
+  expect((await savedParts(page)).some((p) => p.id === 'C1')).toBe(false);
+});
+
+test('replaces the transistor of the PWM generator with a MOSFET and exports it', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('PWM generator');
+  await command(page, 'select q1');
+  await inspector(page).getByRole('button', { name: 'Use a MOSFET' }).click();
+  await expect(inspector(page).getByLabel('Threshold (V)')).toHaveValue('1.05');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect((await savedParts(page)).find((p) => p.id === 'Q1')).toMatchObject({ type: 'mosfet', pChannel: false });
+  await inspector(page).getByRole('button', { name: 'Whole circuit' }).click();
+  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' }).getByRole('region', { name: 'Parts list' })).toContainText('AO3400A');
+});
+
+test('changes the timing parts of the one-shot', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Reflex monostable');
+  const parts = await savedParts(page), id = (test: (p: SavedPart) => boolean) => parts.find(test)!.id;
+  await command(page, `select ${id((p) => p.type === 'capacitor' && (p.farads as number) > 5e-6)}`);
+  await inspector(page).getByLabel('Capacitance (µF)').fill('0.1');
+  await page.keyboard.press('Enter');
+  await expect(inspector(page).getByLabel('Capacitance (nF)')).toHaveValue('100');
+  await command(page, 'select r2');
+  await inspector(page).getByLabel('Resistance (kΩ)').fill('100');
+  await page.keyboard.press('Enter');
+  await inspector(page).getByRole('button', { name: 'Whole circuit' }).click();
+  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).not.toContainText('150 mA');
 });

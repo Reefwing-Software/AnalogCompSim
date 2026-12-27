@@ -1,13 +1,14 @@
 // The side panel for a circuit drawn part by part.
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { boardProblem } from './circuitBoard';
-import { NameField, NumberField, Table } from './Inspector';
+import { Choice, NameField, NumberField, Table } from './Inspector';
 import { reading } from './drawSchematic';
 import { type Editor, useEditor } from './editor';
 import { LIMITS } from './project';
 import { SchematicRunner } from './runner';
-import { PART_NAMES, type Part, type PartOf, type Schematic, netTitle, netsOf, titleOf } from './schematic';
+import { MOSFETS, PART_NAMES, type Part, type PartOf, type Schematic, netTitle, netsOf, titleOf } from './schematic';
 import { noTable } from './truth';
+import { canTurn } from './wiring';
 
 /** Inputs, switches and potentiometers: everything a person can work while the circuit runs. */
 function Controls({ editor, schematic, only }: { editor: Editor; schematic: Schematic; only?: string }) {
@@ -52,13 +53,58 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
     const [size, prefix] = sizes.find(([s]) => value >= s * 0.9999) ?? sizes.at(-1)!;
     return <NumberField label={`${label} (${prefix}${unit})`} value={Number((value / size).toPrecision(6))} limits={[low / size, high / size]} step={1} onChange={(v) => edit({ [key]: v * size })} />;
   };
+  const name = (value: string) => <NameField value={value} longest={40} onChange={(v) => edit({ name: v })} />;
   switch (p.type) {
     case 'resistor': return scaled('Resistance', 'Ω', 'ohms', p.ohms, LIMITS.ohms);
-    case 'pot': return scaled('Track', 'Ω', 'ohms', p.ohms, LIMITS.ohms);
+    case 'pot': return <>{name(p.name)}{scaled('Track', 'Ω', 'ohms', p.ohms, LIMITS.ohms)}</>;
+    case 'label': return <><NameField value={p.name} longest={40} onChange={(name) => edit({ name })} /><p>Labels with the same name are joined.</p></>;
+    case 'switch': return <>{name(p.name)}<Choice label="Works as" value={p.momentary ? 1 : 0} options={[[0, 'Switch'], [1, 'Push button']]} onChange={(v) => edit({ momentary: v === 1, closed: false })} /></>;
+    case 'input': return <NumberField label="High level (V)" value={p.high} limits={[-15, 15]} step={0.5} onChange={(high) => edit({ high })} />;
+    case 'gate': {
+      const kinds = ['AND', 'NAND', 'OR', 'NOR', 'XOR', 'XNOR'], kind = p.inputs === 1 ? 'NOT' : kinds[2 * ['and', 'or', 'xor'].indexOf(p.kind) + Number(p.invert)];
+      return (
+        <>
+          <Choice
+            label="Kind" value={kind} options={[...kinds, 'NOT'].map((k) => [k, k])}
+            onChange={(k) => edit(k === 'NOT' ? { kind: 'and', invert: true, inputs: 1 } : { kind: (['and', 'or', 'xor'] as const)[kinds.indexOf(k) >> 1], invert: kinds.indexOf(k) % 2 === 1, inputs: Math.max(2, p.inputs) })}
+          />
+          {p.inputs > 1 && <Choice label="Inputs" value={p.inputs} options={[2, 3, 4, 5, 6, 7, 8].map((n) => [n, `${n}`])} onChange={(inputs) => edit({ inputs })} />}
+          <NumberField label="Supply (V)" value={p.high} limits={[1, 15]} step={0.5} onChange={(high) => edit({ high })} />
+        </>
+      );
+    }
+    case 'timer': return (
+      <>
+        <Choice label="Reset pin" value={p.resetPin ? 1 : 0} options={[[1, 'Shown'], [0, 'To supply']]} onChange={(v) => edit({ resetPin: v === 1 })} />
+        <Choice label="Ground pin" value={p.groundPin ? 1 : 0} options={[[1, 'Shown'], [0, 'To ground']]} onChange={(v) => edit({ groundPin: v === 1 })} />
+      </>
+    );
     case 'capacitor': return scaled('Capacitance', 'F', 'farads', p.farads, LIMITS.farads);
-    case 'transistor': return <NumberField label="Current gain" value={p.beta} limits={[1, 1000]} step={10} onChange={(beta) => edit({ beta })} />;
-    case 'rail': return p.shape === 'constant' ? <NumberField label="Voltage (V)" value={p.volts} limits={[-15, 15]} step={0.5} onChange={(volts) => edit({ volts })} />
-      : <NumberField label="Frequency (Hz)" value={p.hertz} limits={[0.1, 10000]} step={10} onChange={(hertz) => edit({ hertz })} />;
+    case 'transistor': return (
+      <>
+        <Choice label="Type" value={p.pnp ? 1 : 0} options={[[0, 'NPN'], [1, 'PNP']]} onChange={(v) => edit({ pnp: v === 1, mirror: v === 1 === p.pnp ? p.mirror : !p.mirror })} />
+        <NumberField label="Current gain" value={p.beta} limits={[1, 1000]} step={10} onChange={(beta) => edit({ beta })} />
+      </>
+    );
+    case 'mosfet': return (
+      <>
+        <Choice label="Channel" value={p.pChannel ? 1 : 0} options={[[0, 'N'], [1, 'P']]} onChange={(v) => { if (v === 1 !== p.pChannel) edit({ pChannel: v === 1, mirror: !p.mirror, ...MOSFETS[v ? 'p' : 'n'] }); }} />
+        <NumberField label="Threshold (V)" value={p.threshold} limits={[0, 10]} step={0.05} onChange={(threshold) => edit({ threshold })} />
+        <NumberField label="k (A/V²)" value={p.k} limits={[1e-4, 1000]} step={5} onChange={(k) => edit({ k })} />
+        {/* A resistance of zero is allowed, so the unit stays the same. */}
+        <NumberField label="Drain resistance (mΩ)" value={Number((p.ohms * 1e3).toPrecision(6))} limits={[0, 1e5]} step={1} onChange={(v) => edit({ ohms: v / 1e3 })} />
+        <p>In saturation the drain current is k/2 (Vgs − Vt)². The values {(['threshold', 'k', 'ohms'] as const).every((n) => p[n] === MOSFETS[p.pChannel ? 'p' : 'n'][n]) ? 'are' : 'were changed from'} those of the {p.pChannel ? 'AO3401A' : 'AO3400A'}.</p>
+      </>
+    );
+    case 'rail': return (
+      <>
+        <Choice label="Shape" value={p.shape} options={[['constant', 'Constant'], ['square', 'Square'], ['sine', 'Sine']]} onChange={(shape) => edit(shape === 'constant' ? { shape, volts: p.volts + p.amplitude, amplitude: 0 } : p.shape === 'constant' ? { shape, volts: p.volts / 2, amplitude: Math.abs(p.volts) / 2 } : { shape })} />
+        <NumberField label={p.shape === 'constant' ? 'Voltage (V)' : 'Middle (V)'} value={p.volts} limits={[-15, 15]} step={0.5} onChange={(volts) => edit({ volts })} />
+        {p.shape !== 'constant' && <NumberField label="Amplitude (V)" value={p.amplitude} limits={[0, 15]} step={0.5} onChange={(amplitude) => edit({ amplitude })} />}
+        {p.shape !== 'constant' && <NumberField label="Frequency (Hz)" value={p.hertz} limits={[0.1, 10000]} step={10} onChange={(hertz) => edit({ hertz })} />}
+        {p.shape === 'square' && <NumberField label="Time high (%)" value={Number((p.duty * 100).toPrecision(6))} limits={[1, 99]} step={5} onChange={(v) => edit({ duty: v / 100 })} />}
+      </>
+    );
     case 'motor': return (
       <>
         <NumberField label="Winding (Ω)" value={p.ohms} limits={[0.01, 1000]} step={0.5} onChange={(ohms) => edit({ ohms })} />
@@ -99,6 +145,10 @@ export function SchematicInspector({ editor, onTruth, onBoard }: { editor: Edito
         <div key={p.id}><Controls editor={editor} schematic={schematic} only={p.id} /><Values editor={editor} part={p} /></div>
         <div className="actions">
           <button className="main" onClick={() => editor.set({ selection: null })}>Whole circuit</button>
+          {(p.type === 'transistor' || p.type === 'mosfet') && <button title="Its wires stay joined" onClick={() => editor.swap()}>{p.type === 'mosfet' ? 'Use a bipolar' : 'Use a MOSFET'}</button>}
+          {canTurn(p) && <button title="Turn a quarter turn (R)" onClick={() => editor.turn()}>Turn</button>}
+          {(p.type === 'transistor' || p.type === 'mosfet') && <button title={`Exchange the places of the ${p.type === 'mosfet' ? 'drain and source' : 'collector and emitter'}`} onClick={() => editor.flip()}>Flip</button>}
+          <button title="Delete this part (Delete)" onClick={() => editor.remove()}>Delete</button>
           {net && <button aria-pressed={probed} title={netTitle(schematic, net)} onClick={() => editor.toggleProbe(net)}>{probed ? 'Shown in scope' : 'Show in scope'}</button>}
         </div>
       </aside>
@@ -115,8 +165,8 @@ export function SchematicInspector({ editor, onTruth, onBoard }: { editor: Edito
       <Table rows={count(schematic)} />
       <div className="actions wide"><button disabled={!!s.problem || !!problem} onClick={onBoard}>Export to EasyEDA</button></div>
       {problem && <small>{problem}</small>}
-      <small>Click an input or a switch in the drawing to change it. Click any other part to see its values.</small>
-      <small>Wiring cannot be edited here yet.</small>
+      <small>Drag a part to move it. Its wires follow. Drag from the end of a part to draw a wire, or choose Wire to start anywhere.</small>
+      <small>Click an input or a switch to change it. Click any other part to see its values.</small>
     </aside>
   );
 }

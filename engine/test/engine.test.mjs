@@ -95,6 +95,24 @@ test('a transistor driving a motor with a flyback diode agrees with ngspice', as
   assert.ok(await compare(t, circuit, { stop: 40e-3, probes: ['motor', 'base'], skip: edge, options: 'reltol=1e-5 abstol=1e-9 vntol=1e-6' }) < 5e-3);
 });
 
+for (const pChannel of [false, true]) test(`a ${pChannel ? 'P' : 'N'}-channel MOSFET agrees with ngspice`, async (t) => {
+  // A slow drive takes the MOSFET through every region, and the source follower lifts its source off the ground.
+  const sign = pChannel ? -1 : 1, model = { pChannel, threshold: 1.5, k: 0.02, ohms: 2 };
+  const circuit = {
+    step: 5e-6,
+    elements: [
+      { id: 'V1', type: 'voltage', nodes: ['supply', 'gnd'], wave: { kind: 'sine', offset: sign * 3, amplitude: 5, hertz: 130 } },
+      { id: 'V2', type: 'voltage', nodes: ['gate', 'gnd'], wave: { kind: 'sine', offset: sign * 2, amplitude: 3, hertz: 200 } },
+      { id: 'R1', type: 'resistor', nodes: ['supply', 'drain'], ohms: 220 },
+      { id: 'M1', type: 'mosfet', drain: 'drain', gate: 'gate', source: 'gnd', model },
+      { id: 'M2', type: 'mosfet', drain: 'supply', gate: 'gate', source: 'follow', model },
+      { id: 'R2', type: 'resistor', nodes: ['follow', 'gnd'], ohms: 1000 },
+      { id: 'C1', type: 'capacitor', nodes: ['follow', 'gnd'], farads: 1e-6 },
+    ],
+  };
+  assert.ok(await compare(t, circuit, { stop: 25e-3, probes: ['drain', 'follow'] }) < 2e-3);
+});
+
 test('a rectifier agrees with ngspice', async (t) => {
   const circuit = {
     step: 5e-6,

@@ -2,7 +2,7 @@
 import type { Engine, Level, Simulation } from '../../engine/js/engine.mjs';
 import { STEP, nodeOf, toCircuit } from './circuit';
 import type { Project } from './project';
-import { type Nets, type Part, type Terminal, hasSource, netsOf, potOhms, schematicCircuit, wireCurrents } from './schematic';
+import { type Nets, type Part, type Terminal, carryNets, ends, hasSource, netsOf, potOhms, schematicCircuit, wireCurrents } from './schematic';
 
 /** Seconds of circuit time between recorded points. */
 export const SAMPLE = 50e-6;
@@ -160,6 +160,17 @@ export class Runner implements Run {
   }
 }
 
+/** What a drawing of a circuit shows of its run. */
+export type Readings = Pick<SchematicRunner, 'project' | 'voltage' | 'current' | 'speed' | 'wires'>;
+/** The readings of a circuit, for a drawing of it with an edit that is not finished. */
+export function previewOf(run: SchematicRunner, parts: Part[]): Readings {
+  const nets = netsOf({ parts }), { back } = carryNets(run.project.schematic!.parts, parts);
+  return {
+    project: { ...run.project, schematic: { parts } }, voltage: (at) => run.level(back.get(nets.at(at) ?? '') ?? 'gnd'),
+    current: (id) => run.current(id), speed: (id) => run.speed(id), wires: () => run.wires(),
+  };
+}
+
 /** Runs a circuit drawn part by part. It has one level, so both columns of a row hold the same values. */
 export class SchematicRunner implements Run {
   rows: Row[] = [];
@@ -193,7 +204,17 @@ export class SchematicRunner implements Run {
     this.#project = project;
     if (before === parts) return;
     const live = this.#sim && before.length === parts.length && parts.every((p, i) => p === before[i] || this.#operate(before[i], p));
-    if (!live) this.#build(this.time, true);
+    if (live) return;
+    const old = this.#columns, { back } = carryNets(before, parts);
+    this.#build(this.time, true);
+    // Keep the recorded traces of nets that are still there.
+    const names = [...this.#columns.keys()], from = names.map((n) => old.get(back.get(n) ?? ''));
+    if (names.length === old.size && names.every((_, i) => from[i] === i)) return;
+    this.rows = this.rows.map((r, k) => {
+      if (k === this.rows.length - 1 && !this.error) return r;
+      const row = Float64Array.from(from, (i) => (i === undefined ? NaN : r.component[i]));
+      return { t: r.t, ideal: row, component: row };
+    });
   }
   #operate(from: Part, to: Part): boolean {
     const sim = this.#sim!, rest = (p: Part) => JSON.stringify({ ...p, on: 0, closed: 0, position: 0 });
@@ -225,14 +246,18 @@ export class SchematicRunner implements Run {
   #build(startTime: number, carryOn = false) {
     const schematic = this.#project.schematic!, old = carryOn ? this.#sim : null;
     this.#nets = netsOf(schematic);
-    this.#columns = new Map(this.#nets.names.map((n, i) => [n, i]));
+    // A net that no part uses, such as a label on its own, is not in the simulation.
+    const live = new Set(schematic.parts.flatMap((p) => (['wire', 'label', 'ground', 'output'].includes(p.type) ? [] : ends(p).map((e) => this.#nets.at(e)))));
+    this.#columns = new Map(this.#nets.names.filter((n) => live.has(n)).map((n, i) => [n, i]));
     this.error = null;
     this.#sim = null;
     try {
       if (!hasSource(schematic)) throw new Error('It has no supply or logic input.');
       const { circuit, terminals } = schematicCircuit(schematic, this.#nets);
+      const known = new Set(old?.circuit.elements.map((e) => `${e.type} ${e.id}`));
       if (old)
         for (const e of circuit.elements) {
+          if (!known.has(`${e.type} ${e.id}`)) continue; // added since
           if (e.type === 'capacitor' || e.type === 'motor') e.initial = old.state(e.id);
           if (e.type === 'motor') e.initialSpeed = old.state(e.id, 1);
           if (e.type === 'timer') e.initial = old.state(e.id) > 0;
@@ -240,7 +265,7 @@ export class SchematicRunner implements Run {
       this.#sim = this.#engine.simulate({ ...circuit, startTime });
       this.#terminals = terminals;
       this.#flow = wireCurrents(schematic, terminals);
-      const row = Float64Array.from(this.#nets.names, (n) => this.#sim!.voltage(n)), now = { t: startTime, ideal: row, component: row };
+      const row = Float64Array.from(this.#columns.keys(), (n) => this.#sim!.voltage(n)), now = { t: startTime, ideal: row, component: row };
       if (this.rows.length) this.rows[this.rows.length - 1] = now; else this.rows.push(now);
     } catch (error) {
       this.#stop(error);
@@ -254,7 +279,9 @@ export class SchematicRunner implements Run {
 
   column(net: string) { return this.#columns.get(net) ?? -1; }
   /** Present voltage at a point of the drawing. */
-  voltage(point: [number, number]): number { return this.rows.at(-1)?.component[this.column(this.#nets.at(point) ?? 'gnd')] || 0; }
+  voltage(point: [number, number]): number { return this.level(this.#nets.at(point) ?? 'gnd'); }
+  /** Present voltage of a net. */
+  level(net: string): number { return this.rows.at(-1)?.component[this.column(net)] || 0; }
   /** Present current from the first end of a part to the second, or into its first terminal. */
   current(id: string): number { return this.#sim?.current(id) ?? 0; }
   /** Present speed of a motor in rad/s. */

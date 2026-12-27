@@ -1,6 +1,6 @@
 # Live engine
 
-The live engine simulates circuits in the time domain and lets you change them while they run. It is written in C++17 with no dependencies, and is compiled to a 69 kB WebAssembly module for the browser.
+The live engine simulates circuits in the time domain and lets you change them while they run. It is written in C++17 with no dependencies, and is compiled to a 74 kB WebAssembly module for the browser.
 
 > **Status:** prototype. The circuit format and the programming interface will change.
 
@@ -13,6 +13,7 @@ The live engine simulates circuits in the time domain and lets you change them w
 | Op amp | Finite gain, bandwidth, slew rate, output range, offset and output resistance |
 | Diode | Exponential, with series resistance. Commonly published 1N4148 values by default |
 | Transistor | Ebers-Moll NPN or PNP, without Early effect or charge storage |
+| MOSFET | Square law (SPICE level 1) for either channel, with drain resistance and body diode. AO3400A values by default. No gate charge, channel-length modulation or conduction below the threshold |
 | DC motor | Winding resistance and inductance, back-EMF, inertia and friction |
 | Logic gate | AND, OR or XOR with any number of inputs, optionally inverted. The threshold is half the supply, the output is 50 Ω, and there is no delay |
 | 555 timer | Comparators, latch, reset and discharge. The output reaches both supply rails, as a CMOS 555 nearly does and a bipolar one does not |
@@ -47,7 +48,7 @@ npm run bench
 npm run build:demo     # build/demo.html, which opens straight from disk
 ```
 
-The native tests compare the engine with exact solutions. The Node.js tests compare component circuits with ngspice. Both sides use the same equations for op amps, diodes, transistors and motors, so agreement tests the solver and not whether a model matches a real part. Timers and gates are checked against formulas and truth tables instead.
+The native tests compare the engine with exact solutions. The Node.js tests compare component circuits with ngspice. Both sides use the same equations for op amps, diodes, transistors, MOSFETs and motors, so agreement tests the solver and not whether a model matches a real part. Timers and gates are checked against formulas and truth tables instead.
 
 ## Example
 

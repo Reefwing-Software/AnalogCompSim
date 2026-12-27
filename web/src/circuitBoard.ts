@@ -3,11 +3,11 @@
 import { GND, type Placed, hasBoard, numbered } from './board';
 import { engineering } from './circuit';
 import {
-  BUTTON, CAPACITORS, DECOUPLING, DIODE, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, NPN, PNP, POWER_DIODE, TERMINAL, TIMER, TIMING,
+  BUTTON, CAPACITORS, DECOUPLING, DIODE, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, MOSFET_AMPS, NMOS, NPN, PMOS, PNP, POWER_DIODE, TERMINAL, TIMER, TIMING,
   TRIMMERS, BULK, nearestIn, nearestOhms, resistor,
 } from './parts';
 import type { Project } from './project';
-import { type Part, type PartOf, type Schematic, endUsed, ends, netsOf, titleOf } from './schematic';
+import { MOSFETS, type Part, type PartOf, type Schematic, endUsed, ends, netsOf, titleOf } from './schematic';
 
 /** One gate of a logic chip or one switch of a DIP switch. A gate lists its input pins and then its output. */
 export type Unit = { chip: Placed; pins: string[] };
@@ -162,8 +162,17 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
         const base = all.find((r): r is PartOf<'resistor'> => r.type === 'resistor' && [nets.at(r.from), nets.at(r.to)].includes(nets.at(at[1])));
         if (motor && base && volts) {
           const most = (q.beta * (volts - 0.7)) / base.ohms, stall = volts / motor.ohms;
-          if (most < stall) notes.push(`With ${engineering(base.ohms, 'Ω')} at its base, ${placed.ref} passes at most ${most.toFixed(1)} A at a gain of ${q.beta}, and the motor would draw ${stall.toFixed(1)} A when stalled. ${placed.ref} then has most of the supply across it and gives off up to ${((volts - most * motor.ohms) * most).toFixed(1)} W, which can be too hot for a part this size. Use a logic-level MOSFET for a real motor.`);
+          if (most < stall) notes.push(`With ${engineering(base.ohms, 'Ω')} at its base, ${placed.ref} passes at most ${most.toFixed(1)} A at a gain of ${q.beta}, and the motor would draw ${stall.toFixed(1)} A when stalled. ${placed.ref} then has most of the supply across it and gives off up to ${((volts - most * motor.ohms) * most).toFixed(1)} W, which can be too hot for a part this size. Replace it with a MOSFET for a real motor.`);
         } else if (q.beta < 100 || q.beta > 250) notes.push(`${placed.ref} is simulated with a gain of ${q.beta}. The ${placed.part.value} has a gain of 100 to 250.`);
+        break;
+      }
+      case 'mosfet': {
+        const kind = q.pChannel ? 'p' : 'n', placed = place('Q', q.pChannel ? PMOS : NMOS, { 1: n[1], 2: n[2], 3: n[0] }), usual = MOSFETS[kind];
+        drawn.set(q.id, placed);
+        const motor = all.find((m): m is PartOf<'motor'> => m.type === 'motor' && [nets.at(m.from), nets.at(m.to)].includes(nets.at(at[0])));
+        const stall = motor && volts ? volts / motor.ohms : 0;
+        if (stall > MOSFET_AMPS[kind]) notes.push(`The motor would draw ${stall.toFixed(1)} A when stalled, and ${placed.ref} (${placed.part.value}) carries ${MOSFET_AMPS[kind]} A at most at 70 °C. Use a motor with a higher resistance, or a larger MOSFET.`);
+        if (q.threshold !== usual.threshold || q.k !== usual.k || q.ohms !== usual.ohms) notes.push(`${placed.ref} is an ${placed.part.value} on the board, and its values in the simulation were changed from those of that part.`);
         break;
       }
       case 'pot': {

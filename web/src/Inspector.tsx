@@ -43,7 +43,7 @@ export function NameField({ value, longest = 18, onChange }: { value: string; lo
     </div>
   );
 }
-function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+export function Choice<T extends string | number>({ label, value, options, onChange }: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
   const id = useId();
   return (
     <div className="field">
