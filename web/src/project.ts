@@ -1,5 +1,7 @@
 // The project: what the user draws, and what is saved in a file.
 
+import { type Part, type Schematic, netsOf } from './schematic';
+
 export type BlockType = 'integrator' | 'summer' | 'inverter' | 'coefficient' | 'source';
 type Placed = { id: string; name: string; x: number; y: number; flip: boolean };
 export type Integrator = Placed & { type: 'integrator'; gain: number; farads: number; initial: number };
@@ -19,7 +21,11 @@ export type Project = {
   probes: string[];
   /** 0 uses exact part values. Any other number picks a repeatable set of parts within tolerance. */
   partSet: number;
+  /** A circuit drawn part by part. A project has either this or blocks. Its probes are names of nets. */
+  schematic?: Schematic;
 };
+/** Whether there is nothing in the project. */
+export const isEmpty = (p: Project) => !p.blocks.length && !p.schematic;
 
 export const MAX_PROBES = 4;
 export const CAPACITORS = [10e-9, 100e-9, 1e-6];
@@ -31,6 +37,8 @@ export const LIMITS = {
   value: [0, 1],
   volts: [-10, 10],
   hertz: [1, 1000],
+  ohms: [1, 1e8],
+  farads: [1e-12, 1],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export const BLOCKS: Record<BlockType, { label: string; inputs: number; does: string }> = {
@@ -124,9 +132,47 @@ export function parseProject(text: string): Project {
     used.add(key);
     return { from: w.from as string, to: to.id, port };
   });
-  const probes = [...new Set(list(data.probes, 'the scope list').filter((p): p is string => byId.has(p as string)))].slice(0, MAX_PROBES);
+  let schematic: Schematic | undefined;
+  if (data.schematic !== undefined) {
+    if (!isObject(data.schematic) || blocks.length) return bad('it mixes blocks with a schematic');
+    schematic = { parts: list(data.schematic.parts, 'the parts list').map((q) => readPart(q, bad)) };
+    if (new Set(schematic.parts.map((q) => q.id)).size < schematic.parts.length) bad('two parts share an id');
+  }
+  const probeNames = schematic ? new Set(netsOf(schematic).names) : byId;
+  const probes = [...new Set(list(data.probes, 'the scope list').filter((p): p is string => probeNames.has(p as string)))].slice(0, MAX_PROBES);
   const partSet = Number.isInteger(data.partSet) && (data.partSet as number) >= 0 ? data.partSet as number : 0;
-  return { name: text1(data.name, 'the project name'), blocks, wires, probes, partSet };
+  return { name: text1(data.name, 'the project name'), blocks, wires, probes, partSet, ...(schematic && { schematic }) };
+}
+
+/** Checks one part of a schematic. */
+function readPart(q: unknown, bad: (what: string) => never): Part {
+  if (!isObject(q)) return bad('a part cannot be read');
+  const id = typeof q.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(q.id) ? q.id : bad('a part has no valid id');
+  const number = (name: string, low = -1e9, high = 1e9) => { const v = q[name]; return typeof v === 'number' && v >= low && v <= high ? v : bad(`${id} has no valid ${name}`); };
+  const above = (name: string) => number(name, 1e-15);
+  const text = (name: string) => { const v = q[name]; return typeof v === 'string' ? v.slice(0, 40) : bad(`${id} has no valid ${name}`); };
+  const flag = (name: string) => { const v = q[name]; return typeof v === 'boolean' ? v : bad(`${id} has no valid ${name}`); };
+  const one = <T extends string | number>(name: string, ...options: T[]) => options.find((o) => o === q[name]) ?? bad(`${id} has no valid ${name}`);
+  const point = (v: unknown): [number, number] => (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Math.abs(n) <= 1e5) ? [v[0], v[1]] : bad(`${id} has no valid position`));
+  const placed = { id, from: point(q.from), to: point(q.to) };
+  switch (q.type) {
+    case 'wire': case 'ground': case 'output': case 'diode': return { ...placed, type: q.type };
+    case 'label': return { ...placed, type: q.type, name: text('name') || bad(`${id} has no name`) };
+    case 'rail': return { ...placed, type: q.type, shape: one('shape', 'constant', 'square', 'sine'), volts: number('volts'), amplitude: number('amplitude'), hertz: above('hertz'), duty: number('duty', 0, 1) };
+    case 'input': return { ...placed, type: q.type, on: flag('on'), high: number('high'), low: number('low') };
+    case 'resistor': return { ...placed, type: q.type, ohms: above('ohms') };
+    case 'capacitor': return { ...placed, type: q.type, farads: above('farads') };
+    case 'switch': return { ...placed, type: q.type, name: text('name'), closed: flag('closed'), momentary: flag('momentary') };
+    case 'transistor': return { ...placed, type: q.type, pnp: flag('pnp'), beta: above('beta'), mirror: flag('mirror') };
+    case 'pot': return { ...placed, type: q.type, name: text('name'), ohms: above('ohms'), position: number('position', 0, 1) };
+    case 'gate': {
+      const inputs = number('inputs', 1, 8);
+      return { ...placed, type: q.type, kind: one('kind', 'and', 'or', 'xor'), invert: flag('invert'), inputs: Number.isInteger(inputs) ? inputs : bad(`${id} has no valid inputs`), pitch: one('pitch', 8, 16), high: above('high') };
+    }
+    case 'timer': return { ...placed, type: q.type, pitch: one('pitch', 16, 32), resetPin: flag('resetPin'), groundPin: flag('groundPin') };
+    case 'motor': return { ...placed, type: q.type, henries: above('henries'), ohms: above('ohms'), torque: number('torque'), emf: number('emf'), inertia: above('inertia'), friction: number('friction', 0) };
+    default: return bad(`${id} is an unknown type of part`);
+  }
 }
 
 // ---- examples

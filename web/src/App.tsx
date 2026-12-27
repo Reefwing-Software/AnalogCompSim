@@ -3,10 +3,13 @@ import { BoardDialog } from './BoardDialog';
 import { FigureDialog } from './FigureDialog';
 import { Inspector } from './Inspector';
 import { Scope } from './ScopePanel';
+import { SchematicInspector } from './SchematicInspector';
 import { Search } from './Search';
 import { Stage } from './Stage';
+import { TruthDialog } from './TruthDialog';
 import { type Editor, useEditor } from './editor';
-import { BLOCKS, BLOCK_TYPES, type BlockType, EXAMPLES } from './project';
+import { BLOCKS, BLOCK_TYPES, type BlockType, EXAMPLES, isEmpty } from './project';
+import { REFLEXES } from './reflexes';
 
 const ICONS: Record<BlockType, React.ReactNode> = {
   integrator: <path d="M5 3h5v22H5zM10 3l24 11-24 11z" />,
@@ -18,10 +21,10 @@ const ICONS: Record<BlockType, React.ReactNode> = {
 
 export function App({ editor }: { editor: Editor }) {
   const s = useEditor(editor);
-  const [dialog, setDialog] = useState<'search' | 'figure' | 'board' | null>(null);
+  const [dialog, setDialog] = useState<'search' | 'figure' | 'board' | 'truth' | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
-  busy.current = dialog === 'figure' || dialog === 'board';
+  busy.current = dialog === 'figure' || dialog === 'board' || dialog === 'truth';
 
   useEffect(() => {
     let last = performance.now(), id = requestAnimationFrame(function tick(now) {
@@ -53,7 +56,7 @@ export function App({ editor }: { editor: Editor }) {
   const openBlock = editor.block(s.open);
   return (
     <div
-      id="app"
+      id="app" className={s.project.schematic ? 'schematic' : undefined}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) void editor.openFile(f); }}
     >
@@ -62,35 +65,37 @@ export function App({ editor }: { editor: Editor }) {
         <span className="space" />
         <select
           aria-label="New project or example" value=""
-          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else editor.load(EXAMPLES[e.target.value]); }}
+          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value]); }}
         >
           <option value="" disabled>New</option>
           <option value="new">Empty project</option>
-          {Object.keys(EXAMPLES).map((name) => <option key={name}>{name}</option>)}
+          <optgroup label="Block diagrams">{Object.keys(EXAMPLES).map((name) => <option key={name}>{name}</option>)}</optgroup>
+          <optgroup label="Primal Layers reflexes">{Object.keys(REFLEXES).map((name) => <option key={name}>{name}</option>)}</optgroup>
         </select>
         <button onClick={() => file.current!.click()}>Open</button>
         <input
-          ref={file} type="file" accept=".json,application/json" hidden aria-label="Project file"
+          ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden aria-label="Project file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void editor.openFile(f); e.target.value = ''; }}
         />
         <button onClick={() => void editor.save()}>Save</button>
         <button onClick={() => setDialog('search')}>Search<kbd>Ctrl K</kbd></button>
         <button onClick={editor.undo} disabled={!s.undo.length}>Undo</button>
         <button onClick={editor.redo} disabled={!s.redo.length}>Redo</button>
-        <button className="main" onClick={() => setDialog('figure')} disabled={!!s.problem || !s.project.blocks.length}>Create figure</button>
+        <button className="main" onClick={() => setDialog('figure')} disabled={!!s.problem || isEmpty(s.project)}>Create figure</button>
       </header>
-      <nav aria-label="Add a block">
+      {!s.project.schematic && <nav aria-label="Add a block">
         {BLOCK_TYPES.map((type) => (
           <button key={type} title={`Add ${BLOCKS[type].label.toLowerCase()}`} onClick={() => editor.add(type)}>
             <svg viewBox="0 0 38 28" aria-hidden="true">{ICONS[type]}</svg>{BLOCKS[type].label}
           </button>
         ))}
-      </nav>
+      </nav>}
       <Stage editor={editor} />
       <Scope editor={editor} />
-      <Inspector editor={editor} onBoard={() => setDialog('board')} />
-      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      {s.project.schematic ? <SchematicInspector editor={editor} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} onBoard={() => setDialog('board')} />}
+      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onTruth={() => setDialog('truth')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
+      {dialog === 'truth' && s.project.schematic && <TruthDialog editor={editor} schematic={s.project.schematic} onClose={() => setDialog(null)} />}
       {dialog === 'board' && <BoardDialog editor={editor} onClose={() => setDialog(null)} />}
     </div>
   );

@@ -6,11 +6,25 @@ export type OpAmpModel = {
   gain: number; bandwidth: number; slew: number; maxOut: number; minOut: number; offset: number; outputOhms: number;
 };
 export type WeightedInput = { node: string; gain: number };
+export type DiodeModel = { saturation: number; emission: number; ohms: number };
+export type TransistorModel = { pnp: boolean; beta: number; reverseBeta: number; saturation: number };
+export type GateKind = 'and' | 'or' | 'xor';
 export type PrimitiveElement =
   | { id: string; type: 'resistor'; nodes: [string, string]; ohms: number }
   | { id: string; type: 'switch'; nodes: [string, string]; closed: boolean }
   | { id: string; type: 'capacitor'; nodes: [string, string]; farads: number; initial?: number }
   | { id: string; type: 'voltage'; nodes: [string, string]; wave: Wave }
+  | { id: string; type: 'inductor'; nodes: [string, string]; henries: number; initial?: number }
+  | { id: string; type: 'diode'; nodes: [anode: string, cathode: string]; model?: Partial<DiodeModel> }
+  | { id: string; type: 'transistor'; collector: string; base: string; emitter: string; model?: Partial<TransistorModel> }
+  | {
+    id: string; type: 'motor'; nodes: [string, string]; henries: number; ohms: number;
+    /** N m/A, V s/rad, kg m² and N m s/rad. */
+    torque: number; emf: number; inertia: number; friction: number; initial?: number; initialSpeed?: number;
+  }
+  | { id: string; type: 'gate'; kind: GateKind; invert?: boolean; out: string; inputs: string[]; high?: number }
+  /** A 555. The pins are numbered as on the package: ground, trigger, output, reset, control, threshold, discharge, supply. */
+  | { id: string; type: 'timer'; pins: string[]; initial?: boolean }
   | { id: string; type: 'opamp'; plus: string; minus: string; out: string; model?: Partial<OpAmpModel> }
   | { id: string; type: 'sum'; out: string; inputs: WeightedInput[] }
   | { id: string; type: 'integral'; out: string; inputs: WeightedInput[]; initial?: number };
@@ -28,6 +42,8 @@ export type Circuit<E = PrimitiveElement | BlockElement> = {
 };
 
 export const GENERIC_OPAMP: Readonly<OpAmpModel>;
+export const DIODE: Readonly<DiodeModel>;
+export const TRANSISTOR: Readonly<TransistorModel>;
 export class Simulation {
   private constructor();
   readonly circuit: Circuit<PrimitiveElement>;
@@ -39,7 +55,8 @@ export class Simulation {
   set(id: string, param: string, value: number): void;
   voltage(node: string): number;
   current(id: string): number;
-  state(id: string): number;
+  terminal(id: string, k: number): number;
+  state(id: string, k?: number): number;
   dispose(): void;
 }
 export type Engine = { simulate(circuit: Circuit, level?: Level): Simulation };

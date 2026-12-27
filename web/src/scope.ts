@@ -2,7 +2,8 @@
 import type { Level } from '../../engine/js/engine.mjs';
 import { FULL_SCALE, type Pen, label, line, volts } from './draw';
 import type { Project } from './project';
-import type { Row, Runner } from './runner';
+import type { Row, Run } from './runner';
+import { netTitle, voltageRange } from './schematic';
 import type { Theme } from './theme';
 
 export type Compare = Level | 'both';
@@ -11,7 +12,8 @@ export type ScopeOptions = { compare: Compare; xy: boolean; window: number; hove
 const minus = (v: number) => (v < 0 ? `−${-v}` : `${v}`);
 const DASHES = [[], [8, 4], [2, 3], [10, 3, 2, 3]];
 
-export function drawScope(g: Pen, left: number, top: number, width: number, height: number, p: Project, run: Runner, t: Theme, { compare, xy, window, hover = null, print = false }: ScopeOptions) {
+export function drawScope(g: Pen, left: number, top: number, width: number, height: number, p: Project, run: Run, t: Theme, { compare, xy, window, hover = null, print = false }: ScopeOptions) {
+  if (p.schematic) return drawLanes(g, left, top, width, height, p, run, t, window, hover);
   const probes = p.probes.flatMap((id) => { const b = p.blocks.find((q) => q.id === id); return b ? [{ name: b.name, column: run.column(id) }] : []; });
   const levels: Level[] = compare === 'both' ? ['ideal', 'component'] : [compare];
   const end = Math.max(run.time, window), start = end - window;
@@ -103,5 +105,55 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
     at += g.measureText(text).width + 22;
   });
   if (levels.length > 1 && at + 230 < x1) label(g, 'Dashed: ideal. Solid: components.', x1, top + 11, { align: 'right', colour: t.dim });
+  g.restore();
+}
+
+/** Traces of a schematic, one above the other, because logic levels would hide each other on a shared axis. */
+function drawLanes(g: Pen, left: number, top: number, width: number, height: number, p: Project, run: Run, t: Theme, window: number, hover: number | null) {
+  const probes = p.probes.map((net) => ({ name: netTitle(p.schematic!, net), column: run.column(net) })).filter((q) => q.column >= 0);
+  if (!probes.length) return label(g, 'Select a part and choose Show in scope.', left + width / 2, top + height / 2, { colour: t.dim, size: 15 });
+  const [lowest, highest] = voltageRange(p.schematic!), room = (highest - lowest) * 0.12, low = lowest - room, high = highest + room;
+  const end = Math.max(run.time, window), start = end - window, rows = run.rows.filter((r) => r.t >= start - 1e-9), last = rows.at(-1);
+  const x0 = left + 42, x1 = left + width - 16, y0 = top + 2, y1 = top + height - 22, lane = (y1 - y0) / probes.length, title = Math.min(17, lane * 0.4);
+  const x = (time: number) => x0 + ((x1 - x0) * (time - start)) / window;
+  g.save();
+  g.lineJoin = 'round';
+  g.lineWidth = 1;
+  const tick = window / 4;
+  for (let k = Math.ceil(start / tick - 1e-6); k * tick <= end + 1e-9; ++k) {
+    const at = x(k * tick);
+    g.strokeStyle = t.grid;
+    line(g, [[at, y0], [at, y1]]);
+    label(g, `${Number((k * tick * 1e3).toFixed(1))} ms`, Math.min(at, x1 - 4), y1 + 12, { colour: t.dim, align: at > x1 - 30 ? 'right' : 'center' });
+  }
+  const read = hover !== null && hover >= x0 && hover <= x1 ? rows.findLast((r) => r.t <= start + ((hover - x0) / (x1 - x0)) * window + 1e-9) ?? last : last;
+  probes.forEach(({ name, column }, i) => {
+    const a = y0 + i * lane + title, b = y0 + (i + 1) * lane - 5, y = (v: number) => a + ((b - a) * (high - Math.max(low, Math.min(high, v)))) / (high - low);
+    g.lineWidth = 1;
+    for (const v of new Set([lowest, 0, highest])) {
+      g.strokeStyle = v ? t.grid : t.dim;
+      line(g, [[x0, y(v)], [x1, y(v)]]);
+      if (v === 0 || b - a > 26) label(g, minus(v), x0 - 6, y(v), { align: 'right', colour: t.dim, size: 12 });
+    }
+    g.strokeStyle = t.traces[i];
+    g.lineWidth = 2;
+    g.beginPath();
+    let drawing = false;
+    for (const r of rows) {
+      const v = r.component[column];
+      if (Number.isNaN(v)) { drawing = false; continue; }
+      if (drawing) g.lineTo(x(r.t), y(v)); else g.moveTo(x(r.t), y(v));
+      drawing = true;
+    }
+    g.stroke();
+    const v = read?.component[column] || 0;
+    if (read) { g.fillStyle = t.traces[i]; g.beginPath(); g.arc(x(read.t), y(v), 3.5, 0, 7); g.fill(); }
+    label(g, `${name}  ${volts(v)}`, x0, y0 + i * lane + title / 2, { align: 'left', weight: 600, size: Math.min(13, title), colour: t.traces[i] });
+  });
+  if (read && read !== last) {
+    g.strokeStyle = t.dim; g.lineWidth = 1;
+    line(g, [[x(read.t), y0], [x(read.t), y1]]);
+    label(g, `${(read.t * 1e3).toFixed(2)} ms`, Math.max(x0 + 34, Math.min(x1 - 34, x(read.t))), y1 - 8, { colour: t.ink });
+  }
   g.restore();
 }

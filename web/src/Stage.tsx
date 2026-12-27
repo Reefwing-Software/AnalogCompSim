@@ -2,12 +2,16 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { usePaint } from './canvas';
 import { drawDiagram, drawParts, line } from './draw';
+import { drawSchematic } from './drawSchematic';
 import { type Editor, SPEEDS, useEditor } from './editor';
 import { type Camera, type Point, blockAt, diagramBox, frame, inPort, inPortAt, outPort, outPortAt, partsBox, route, wireAt } from './geometry';
-import type { Block, Project } from './project';
+import { type Block, type Project, isEmpty } from './project';
+import { SchematicRunner } from './runner';
+import { type Part, partAt, schematicBox } from './schematic';
 import { pageTheme } from './theme';
 
 type Drag =
+  | { kind: 'press' } // a push button of a schematic is held down
   | { kind: 'wire'; from: Block }
   | { kind: 'block'; id: string; dx: number; dy: number }
   | { kind: 'pan'; x: number; y: number; camera: Camera };
@@ -25,7 +29,7 @@ export function Stage({ editor }: { editor: Editor }) {
     const { width, height } = canvas.current!.getBoundingClientRect();
     const { open, project } = editor.state;
     const block = editor.block(open);
-    if (width) camera.current = frame(block ? partsBox(block.type) : diagramBox(project), width, height, [block ? 64 : 24, 24, bar.current!.offsetHeight + 28, 24]);
+    if (width) camera.current = frame(project.schematic ? schematicBox(project.schematic) : block ? partsBox(block.type) : diagramBox(project), width, height, [block ? 64 : 24, 24, bar.current!.offsetHeight + 28, 24], project.schematic ? 3 : 1.9);
   }, [editor]);
   useEffect(fit, [fit, s.fit]);
   useEffect(() => {
@@ -69,6 +73,10 @@ export function Stage({ editor }: { editor: Editor }) {
     g.translate(width / 2, height / 2);
     g.scale(c.zoom, c.zoom);
     g.translate(-c.x, -c.y);
+    if (editor.run instanceof SchematicRunner) {
+      const selected = selection && 'block' in selection ? selection.block : null;
+      return drawSchematic(g, project.schematic!, editor.run, t, { flow: editor.flow, selected });
+    }
     const block = editor.block(open);
     if (block) return drawParts(g, block, editor.run, t, editor.flow);
     drawDiagram(g, project, editor.run, t, { level: compare === 'ideal' ? 'ideal' : 'component', flow: editor.flow, selection, ports: true });
@@ -88,6 +96,14 @@ export function Stage({ editor }: { editor: Editor }) {
     const p = world(e), { open, project } = editor.state;
     pointer.current = p;
     const pan = () => { drag.current = { kind: 'pan', x: e.clientX, y: e.clientY, camera: camera.current }; };
+    if (project.schematic) {
+      const part = partAt(project.schematic, p);
+      editor.set({ selection: part && !canOperate(part) ? { block: part.id } : null });
+      if (part?.type === 'switch' && part.momentary) { drag.current = { kind: 'press' }; editor.press(part.id); }
+      else if (part && canOperate(part)) editor.operate(part.id);
+      else pan();
+      return;
+    }
     if (open) return pan();
     const from = outPortAt(project, p, e.pointerType === 'touch' ? 22 : 14);
     if (from) { drag.current = { kind: 'wire', from }; return; }
@@ -104,7 +120,10 @@ export function Stage({ editor }: { editor: Editor }) {
   const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const p = world(e), d = drag.current, { open, project } = editor.state;
     pointer.current = p;
-    if (!d) {
+    if (!d && project.schematic) {
+      const part = partAt(project.schematic, p);
+      e.currentTarget.style.cursor = part ? 'pointer' : 'grab';
+    } else if (!d) {
       e.currentTarget.style.cursor = open ? 'grab' : outPortAt(project, p) ? 'crosshair' : blockAt(project, p) ? 'move' : wireAt(project, p) ? 'pointer' : 'grab';
     } else if (d.kind === 'pan') {
       camera.current = { ...d.camera, x: d.camera.x - (e.clientX - d.x) / d.camera.zoom, y: d.camera.y - (e.clientY - d.y) / d.camera.zoom };
@@ -115,6 +134,7 @@ export function Stage({ editor }: { editor: Editor }) {
   const up = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const d = drag.current, m = moving.current, b = m && editor.block(m.id);
     drag.current = moving.current = null;
+    if (d?.kind === 'press') editor.release();
     if (m && b && (b.x !== m.x || b.y !== m.y)) editor.edit(m.id, { x: m.x, y: m.y }, '');
     if (d?.kind === 'wire') {
       const to = inPortAt(editor.state.project, world(e));
@@ -132,17 +152,17 @@ export function Stage({ editor }: { editor: Editor }) {
     <section id="stage" ref={section} aria-label="Diagram">
       <canvas
         ref={canvas} tabIndex={0}
-        aria-label="Circuit diagram. Use Search to add, select or connect blocks from the keyboard."
+        aria-label={s.project.schematic ? 'Circuit diagram. The inspector lists its switches and inputs.' : 'Circuit diagram. Use Search to add, select or connect blocks from the keyboard.'}
         onPointerDown={down} onPointerMove={move} onPointerUp={up}
-        onPointerCancel={() => { drag.current = moving.current = null; }}
+        onPointerCancel={() => { drag.current = moving.current = null; editor.release(); }}
         onDoubleClick={(e) => { if (!s.open) editor.enter(blockAt(editor.state.project, world(e))?.id); }}
         onKeyDown={key}
       />
       {s.open && <button id="back" onClick={editor.leave}>Back to diagram</button>}
       <div id="messages">
-        {s.problem && <p role="alert" className="warn">This diagram cannot run. {explain(s.problem)}</p>}
+        {s.problem && <p role="alert" className="warn">This {s.project.schematic ? 'circuit' : 'diagram'} cannot run. {s.project.schematic ? s.problem : explain(s.problem)}</p>}
         {s.notice && <p role="alert" className="warn">{s.notice} <button onClick={() => editor.set({ notice: null })}>Close</button></p>}
-        {!s.project.blocks.length && <p>Choose a block on the left to begin.</p>}
+        {isEmpty(s.project) && <p>Choose a block on the left to begin.</p>}
       </div>
       <div id="bar" ref={bar}>
         <button className="main" onClick={() => editor.set({ playing: !s.playing })}>{s.playing ? 'Pause' : 'Run'}</button>
@@ -161,6 +181,8 @@ export function Stage({ editor }: { editor: Editor }) {
     </section>
   );
 }
+
+const canOperate = (p: Part) => p.type === 'input' || p.type === 'switch';
 
 /** The engine speaks about circuits; the person drew blocks. */
 const explain = (problem: string) => (problem.includes('no unique solution') ? 'A loop with no integrator in it has no single answer. Add an integrator or change a gain.' : problem);

@@ -13,7 +13,15 @@ constexpr double kSwitchOff = 1e9;       // ohms
 constexpr double kPinRate = 1e9;         // 1/s; holds capacitor voltages while the circuit settles
 constexpr double kClampKnee = 0.05;      // volts past the clamp at which the clamp balances full slew
 constexpr double kVoltTol = 1e-8, kAmpTol = 1e-11, kRelTol = 1e-8;
-constexpr int kMaxIterations = 40;
+constexpr double kThermal = 0.025864186;  // volts, kT/q at 27 degrees C as in SPICE
+constexpr double kLogicOhms = 50.0;       // output resistance of a gate or timer
+constexpr double kGateKnee = 0.02;        // half-width of a gate's threshold, as a fraction of its high level
+constexpr double kDividerOhms = 5e3;      // each of the three resistors in a 555
+constexpr double kDischargeOhms = 10.0;
+constexpr double kTimerReset = 0.7;       // volts
+constexpr double kEventStep = 1.0 / 256;  // fraction of a step to which a timer's switching is located
+constexpr double kJunctionAmps = 1e3;     // no iteration looks at a junction carrying more than this
+constexpr int kMaxIterations = 80;
 constexpr int kMaxHalvings = 14;
 const double kGamma = 2.0 - std::sqrt(2.0);  // makes both TR-BDF2 stages share one matrix
 }  // namespace
@@ -25,6 +33,7 @@ bool Circuit::fail(const std::string& message) { error_ = message; return false;
 Element Circuit::add(Part part) {
     bool ok = validNode(part.a) && validNode(part.b) && validNode(part.c);
     for (const auto& in : part.inputs) ok = ok && validNode(in.node) && std::isfinite(in.gain);
+    for (Node n : part.pins) ok = ok && validNode(n);
     if (!ok) { fail("An element refers to a node that does not exist."); return -1; }
     ready_ = false;
     parts_.push_back(std::move(part));
@@ -67,6 +76,42 @@ Element Circuit::addIntegral(Node out, const std::vector<WeightedInput>& inputs,
     return add(std::move(p));
 }
 
+Element Circuit::addInductor(Node a, Node b, double henries, double initialAmps) {
+    if (!(henries > 0.0) || !std::isfinite(henries)) { fail("An inductor must be greater than zero henries."); return -1; }
+    Part p{Kind::Inductor}; p.a = a; p.b = b; p.value = henries; p.initial = initialAmps;
+    return add(std::move(p));
+}
+Element Circuit::addDiode(Node anode, Node cathode, const DiodeModel& m) {
+    if (!(m.saturation > 0.0 && m.emission > 0.0 && m.ohms >= 0.0)) { fail("A diode model value is out of range."); return -1; }
+    if (!validNode(anode) || !validNode(cathode)) { fail("An element refers to a node that does not exist."); return -1; }
+    Part p{Kind::Diode}; p.a = anode; p.b = cathode; p.diode = m;
+    p.c = m.ohms > 0.0 ? addNode() : anode;  // the junction side of the series resistor
+    return add(std::move(p));
+}
+Element Circuit::addTransistor(Node collector, Node base, Node emitter, const TransistorModel& m) {
+    if (!(m.saturation > 0.0 && m.beta > 0.0 && m.reverseBeta > 0.0)) { fail("A transistor model value is out of range."); return -1; }
+    Part p{Kind::Transistor}; p.a = collector; p.b = base; p.c = emitter; p.bjt = m;
+    return add(std::move(p));
+}
+Element Circuit::addMotor(Node a, Node b, const MotorModel& m, double initialAmps, double initialSpeed) {
+    if (!(m.henries > 0.0 && m.ohms > 0.0 && m.inertia > 0.0 && m.friction >= 0.0) || !std::isfinite(m.torque) || !std::isfinite(m.emf)) {
+        fail("A motor model value is out of range.");
+        return -1;
+    }
+    Part p{Kind::Motor}; p.a = a; p.b = b; p.motor = m; p.initial = initialAmps; p.initial2 = initialSpeed;
+    return add(std::move(p));
+}
+Element Circuit::addGate(GateKind kind, bool invert, Node out, const std::vector<Node>& inputs, double high) {
+    if (inputs.empty() || !(high > 0.0)) { fail("A gate needs an input and a high level above zero."); return -1; }
+    Part p{Kind::Gate}; p.a = out; p.gate = kind; p.invert = invert; p.pins = inputs; p.value = high;
+    return add(std::move(p));
+}
+Element Circuit::addTimer(const std::vector<Node>& pins, bool initiallyOn) {
+    if (pins.size() != 8) { fail("A timer has eight pins."); return -1; }
+    Part p{Kind::Timer}; p.pins = pins; p.initial = initiallyOn ? 1.0 : 0.0;
+    return add(std::move(p));
+}
+
 bool Circuit::setStep(double seconds) {
     if (!(seconds > 0.0) || !std::isfinite(seconds)) return fail("The time step must be greater than zero.");
     step_ = seconds;
@@ -83,12 +128,12 @@ bool Circuit::set(Element e, Param param, double value) {
     if (input >= 0) {
         if (input >= static_cast<int>(p.inputs.size())) return fail("That block has no such input.");
         p.inputs[static_cast<size_t>(input)].gain = value;
-    } else if (param == Param::Value && (p.kind == Kind::Resistor || p.kind == Kind::Capacitor)) {
-        if (!(value > 0.0)) return fail("A resistor or capacitor value must be greater than zero.");
+    } else if (param == Param::Value && (p.kind == Kind::Resistor || p.kind == Kind::Capacitor || p.kind == Kind::Inductor)) {
+        if (!(value > 0.0)) return fail("A resistor, capacitor or inductor value must be greater than zero.");
         p.value = value;
     } else if (param == Param::Closed && p.kind == Kind::Switch) {
         p.value = value != 0.0 ? kSwitchOn : kSwitchOff;
-    } else if (param == Param::InitialVolts && (p.kind == Kind::Capacitor || p.kind == Kind::Integral)) {
+    } else if (param == Param::InitialVolts && (p.kind == Kind::Capacitor || p.kind == Kind::Integral || p.kind == Kind::Inductor || p.kind == Kind::Motor)) {
         p.initial = value;
         return true;
     } else if (param == Param::Offset && p.kind == Kind::OpAmp) {
@@ -147,15 +192,58 @@ void Circuit::linear(int row, int col, double v) {
     jacobian(row, col, v);
 }
 
+// Current and slope of a junction. A large jump in voltage is shortened, because the exponential would overflow; the
+// result is then a straight line from the shortened point, and `limited_` keeps the iteration going.
+Circuit::Junction Circuit::junction(double volts, double& last, double saturation, double scale) {
+    const double critical = scale * std::log(scale / (std::sqrt(2.0) * saturation));
+    double v = volts;
+    if (v > critical && std::fabs(v - last) > 2.0 * scale) {
+        if (last > 0.0) {
+            const double grow = 1.0 + (v - last) / scale;
+            v = grow > 0.0 ? last + scale * std::log(grow) : critical;
+        } else {
+            v = scale * std::log(v / scale);
+        }
+        limited_ = true;
+    }
+    // Coming back from too high a voltage takes one iteration per `scale`, so do not go there.
+    const double highest = scale * std::log(kJunctionAmps / saturation);
+    if (v > highest) { v = highest; limited_ = true; }
+    last = v;
+    const double e = std::exp(v / scale), g = saturation * e / scale + kGmin;
+    return {saturation * (e - 1.0) + kGmin * v + g * (volts - v), g};
+}
+
+bool Circuit::timerWants(const Part& p) const {
+    const auto pin = [&](size_t k) { return at(p.pins[k - 1] - 1); };
+    const double ground = pin(1), upper = pin(5) - ground;
+    if (pin(4) - ground < kTimerReset) return false;
+    if (pin(2) - ground < 0.5 * upper) return true;
+    if (pin(6) - ground > upper) return false;
+    return p.on;
+}
+bool Circuit::timersChange() const {
+    for (const Part& p : parts_)
+        if (p.kind == Kind::Timer && timerWants(p) != p.on) return true;
+    return false;
+}
+void Circuit::switchTimers() {
+    for (Part& p : parts_)
+        if (p.kind == Kind::Timer) p.on = timerWants(p);
+    luValid_ = false;
+    restart_ = true;
+}
+
 // Builds the Jacobian and the residual f(x). Every call must stamp the same entries in the same order.
 void Circuit::assemble(Mode mode) {
     std::fill(values_.begin(), values_.end(), 0.0);
     std::fill(f_.begin(), f_.end(), 0.0);
     cursor_ = 0;
+    limited_ = false;
     const bool settle = mode == Mode::Settle;
 
     for (int n = 0; n < nodes_ - 1; ++n) linear(n, n, kGmin);
-    for (const Part& p : parts_) {
+    for (Part& p : parts_) {
         const int a = p.a - 1, b = p.b - 1, c = p.c - 1;
         const size_t s = static_cast<size_t>(std::max(p.state, 0));
         switch (p.kind) {
@@ -207,6 +295,86 @@ void Circuit::assemble(Mode mode) {
                 residual(p.internal, (r * volts + (settle ? 0.0 : history_[s]) - slope) * scale);
                 break;
             }
+            case Kind::Inductor: {
+                // While the circuit settles, the current is held at its initial value.
+                const double v = settle ? 0.0 : 1.0;
+                linear(a, p.branch, 1.0); linear(b, p.branch, -1.0);
+                linear(p.branch, a, v); linear(p.branch, b, -v);
+                linear(p.branch, p.branch, settle ? 1.0 : -p.value * rate_);
+                residual(p.branch, settle ? -y_[s] : -p.value * history_[s]);
+                break;
+            }
+            case Kind::Motor: {
+                const MotorModel& m = p.motor;
+                const double v = settle ? 0.0 : 1.0;
+                linear(a, p.branch, 1.0); linear(b, p.branch, -1.0);
+                linear(p.branch, a, v); linear(p.branch, b, -v);
+                linear(p.branch, p.branch, settle ? 1.0 : -m.ohms - m.henries * rate_);
+                linear(p.branch, p.internal, -m.emf * v);
+                residual(p.branch, settle ? -y_[s] : -m.henries * history_[s]);
+                linear(p.internal, p.internal, settle ? 1.0 : m.inertia * rate_ + m.friction);
+                linear(p.internal, p.branch, -m.torque * v);
+                residual(p.internal, settle ? -y_[s + 1] : m.inertia * history_[s + 1]);
+                break;
+            }
+            case Kind::Diode: {
+                if (p.c != p.a) {
+                    const double g = 1.0 / p.diode.ohms;
+                    linear(a, a, g); linear(c, c, g); linear(a, c, -g); linear(c, a, -g);
+                }
+                const Junction j = junction(at(c) - at(b), p.v1, p.diode.saturation, p.diode.emission * kThermal);
+                jacobian(c, c, j.siemens); jacobian(b, b, j.siemens); jacobian(c, b, -j.siemens); jacobian(b, c, -j.siemens);
+                residual(c, j.amps); residual(b, -j.amps);
+                break;
+            }
+            case Kind::Transistor: {
+                // a is the collector, b the base and c the emitter. A PNP is the same with every voltage and current reversed.
+                const TransistorModel& m = p.bjt;
+                const double sign = m.pnp ? -1.0 : 1.0;
+                const Junction f = junction(sign * (at(b) - at(c)), p.v1, m.saturation, kThermal);
+                const Junction r = junction(sign * (at(b) - at(a)), p.v2, m.saturation, kThermal);
+                const double ic = f.amps - r.amps * (1.0 + 1.0 / m.reverseBeta), ib = f.amps / m.beta + r.amps / m.reverseBeta;
+                const double icf = f.siemens, icr = -r.siemens * (1.0 + 1.0 / m.reverseBeta);
+                const double ibf = f.siemens / m.beta, ibr = r.siemens / m.reverseBeta;
+                residual(a, sign * ic); residual(b, sign * ib); residual(c, -sign * (ic + ib));
+                jacobian(a, b, icf + icr); jacobian(a, c, -icf); jacobian(a, a, -icr);
+                jacobian(b, b, ibf + ibr); jacobian(b, c, -ibf); jacobian(b, a, -ibr);
+                jacobian(c, b, -(icf + icr + ibf + ibr)); jacobian(c, c, icf + ibf); jacobian(c, a, icr + ibr);
+                break;
+            }
+            case Kind::Gate: {
+                // Each input becomes a level from 0 to 1, and the gate is the product form of its truth table.
+                const size_t n = p.pins.size();
+                const auto level = [&](size_t i) { return 0.5 * (1.0 + std::tanh((at(p.pins[i] - 1) / p.value - 0.5) / kGateKnee)); };
+                const auto factor = [&](size_t i) { const double x = level(i); return p.gate == GateKind::And ? x : p.gate == GateKind::Or ? 1.0 - x : 1.0 - 2.0 * x; };
+                double product = 1.0;
+                for (size_t i = 0; i < n; ++i) product *= factor(i);
+                const double value = p.gate == GateKind::And ? product : p.gate == GateKind::Or ? 1.0 - product : 0.5 * (1.0 - product);
+                const double sign = p.invert ? -1.0 : 1.0;
+                linear(a, p.branch, 1.0);
+                linear(p.branch, a, 1.0); linear(p.branch, p.branch, -kLogicOhms);
+                residual(p.branch, -p.value * (p.invert ? 1.0 - value : value));
+                for (size_t i = 0; i < n; ++i) {
+                    double others = 1.0;
+                    for (size_t k = 0; k < n; ++k) if (k != i) others *= factor(k);
+                    const double x = level(i);  // d(value)/dx is `others` for every kind of gate
+                    jacobian(p.branch, p.pins[i] - 1, -sign * others * 2.0 * x * (1.0 - x) / kGateKnee);
+                }
+                break;
+            }
+            case Kind::Timer: {
+                const auto join = [&](size_t i, size_t j, double ohms) {
+                    const int from = p.pins[i - 1] - 1, to = p.pins[j - 1] - 1;
+                    const double g = 1.0 / ohms;
+                    linear(from, from, g); linear(to, to, g); linear(from, to, -g); linear(to, from, -g);
+                };
+                join(8, 5, kDividerOhms);
+                join(5, 1, 2.0 * kDividerOhms);
+                join(3, 8, p.on ? kLogicOhms : kSwitchOff);
+                join(3, 1, p.on ? kSwitchOff : kLogicOhms);
+                join(7, 1, p.on ? kSwitchOff : kDischargeOhms);
+                break;
+            }
         }
     }
 }
@@ -214,11 +382,20 @@ void Circuit::assemble(Mode mode) {
 bool Circuit::prepare() {
     size_ = nodes_ - 1;
     int states = 0;
-    nonlinear_ = false;
+    nonlinear_ = junctions_ = false;
     for (Part& p : parts_) {
-        if (p.kind == Kind::Voltage || p.kind == Kind::Sum || p.kind == Kind::Integral || p.kind == Kind::OpAmp) p.branch = size_++;
-        if (p.kind == Kind::OpAmp) { p.internal = size_++; nonlinear_ = true; }
-        if (p.kind == Kind::Capacitor || p.kind == Kind::Integral || p.kind == Kind::OpAmp) p.state = states++;
+        switch (p.kind) {
+            case Kind::Voltage: case Kind::Sum: case Kind::Integral: case Kind::OpAmp: case Kind::Inductor: case Kind::Motor: case Kind::Gate:
+                p.branch = size_++;
+                break;
+            default: break;
+        }
+        if (p.kind == Kind::OpAmp || p.kind == Kind::Motor) p.internal = size_++;
+        if (p.kind == Kind::OpAmp || p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Gate) nonlinear_ = true;
+        if (p.kind == Kind::Capacitor || p.kind == Kind::Integral || p.kind == Kind::OpAmp || p.kind == Kind::Inductor || p.kind == Kind::Motor) p.state = states++;
+        if (p.kind == Kind::Motor) ++states;
+        if (p.kind == Kind::Diode || p.kind == Kind::Transistor) junctions_ = true;
+        p.v1 = p.v2 = 0.0;
     }
     if (size_ == 0) return fail("The circuit is empty.");
     const size_t n = static_cast<size_t>(size_), m = static_cast<size_t>(states);
@@ -263,7 +440,7 @@ bool Circuit::solve(Mode mode) {
             ++factorisations_;
         }
         lu_.solve(f_);
-        const double damping = iteration > 12 ? 0.5 : 1.0;
+        const double damping = iteration > 40 || (iteration > 12 && !junctions_) ? 0.5 : 1.0;
         double worst = 0.0;
         for (size_t i = 0; i < x_.size(); ++i) {
             const double dx = damping * f_[i];
@@ -272,7 +449,8 @@ bool Circuit::solve(Mode mode) {
             worst = std::max(worst, std::fabs(dx) / tol);
             if (!std::isfinite(x_[i])) return fail("The solution did not stay finite.");
         }
-        if (!nonlinear_ || worst < 1.0) return true;
+        if (!nonlinear_ || (worst < 1.0 && !limited_)) return true;
+        if (limited_) luValid_ = false;
         if (iteration > 0 && worst > 0.1 * previous) luValid_ = false;
         previous = worst;
     }
@@ -284,9 +462,14 @@ void Circuit::finishStage() {
     for (Part& p : parts_) {
         if (p.state < 0) continue;
         const size_t s = static_cast<size_t>(p.state);
-        const double y = p.kind == Kind::Capacitor ? at(p.a - 1) - at(p.b - 1) : p.kind == Kind::Integral ? at(p.a - 1) : at(p.internal);
-        yStage_[s] = y;
-        dyStage_[s] = rate_ * y + history_[s];
+        const auto store = [&](size_t i, double y) { yStage_[i] = y; dyStage_[i] = rate_ * y + history_[i]; };
+        switch (p.kind) {
+            case Kind::Capacitor: store(s, at(p.a - 1) - at(p.b - 1)); break;
+            case Kind::Integral: store(s, at(p.a - 1)); break;
+            case Kind::Inductor: store(s, at(p.branch)); break;
+            case Kind::Motor: store(s, at(p.branch)); store(s + 1, at(p.internal)); break;
+            default: store(s, at(p.internal));
+        }
     }
 }
 
@@ -294,6 +477,7 @@ void Circuit::finishStage() {
 bool Circuit::advance(double t0, double h, int depth) {
     const std::vector<double> x0 = x_;
     const size_t m = y_.size();
+    const bool restarted = restart_;
     bool ok;
     edgeProbe_ = t0 + 0.5 * h;
     if (restart_) {
@@ -317,16 +501,25 @@ bool Circuit::advance(double t0, double h, int depth) {
             if (ok) finishStage();
         }
     }
+    if (ok && timersChange() && h > kEventStep * step_) {
+        // A timer switches somewhere in this step. Halve towards the moment it does.
+        x_ = x0;
+        restart_ = restarted;
+        return advance(t0, 0.5 * h, depth) && advance(t0 + 0.5 * h, 0.5 * h, depth);
+    }
     if (ok) {
         y_ = yStage_;
         dy_ = dyStage_;
         restart_ = false;
+        if (timersChange()) switchTimers();
         return true;
     }
     x_ = x0;
     if (depth >= kMaxHalvings) return false;
     restart_ = true;
-    return advance(t0, 0.5 * h, depth + 1) && advance(t0 + 0.5 * h, 0.5 * h, depth + 1);
+    const std::string reason = error_;
+    if (advance(t0, 0.5 * h, depth + 1) && advance(t0 + 0.5 * h, 0.5 * h, depth + 1)) return true;
+    return fail(reason);  // tiny steps fail in ways that say nothing about the cause
 }
 
 bool Circuit::reset(double time) {
@@ -335,8 +528,11 @@ bool Circuit::reset(double time) {
     time_ = origin_ = time;
     count_ = 0;
     factorisations_ = iterations_ = 0;
-    for (const Part& p : parts_)
+    for (Part& p : parts_) {
         if (p.state >= 0) y_[static_cast<size_t>(p.state)] = p.initial;
+        if (p.kind == Kind::Motor) y_[static_cast<size_t>(p.state) + 1] = p.initial2;
+        if (p.kind == Kind::Timer) p.on = p.initial != 0.0;
+    }
     sourceTime_ = time;
     edgeProbe_ = time + 1e-6 * step_;
     if (!solve(Mode::Settle)) {
@@ -346,6 +542,11 @@ bool Circuit::reset(double time) {
         rate_ = 1e15;
         for (size_t i = 0; i < y_.size(); ++i) history_[i] = -rate_ * y_[i];
         if (!solve(Mode::Step)) { ready_ = false; return fail(reason); }
+    }
+    // Timers that drive each other may need a few passes to agree. One that never settles is left to the run.
+    for (int pass = 0; pass < 8 && timersChange(); ++pass) {
+        switchTimers();
+        if (!solve(Mode::Settle)) { ready_ = false; return false; }
     }
     for (Part& p : parts_)
         if (p.kind == Kind::OpAmp) y_[static_cast<size_t>(p.state)] = at(p.internal);
@@ -381,14 +582,55 @@ double Circuit::current(Element e) const {
         case Kind::Resistor:
         case Kind::Switch: return (at(p.a - 1) - at(p.b - 1)) / p.value;
         case Kind::Capacitor: return p.value * dy_[static_cast<size_t>(p.state)];
+        case Kind::Diode: {
+            if (p.c != p.a) return (at(p.a - 1) - at(p.c - 1)) / p.diode.ohms;
+            const double v = at(p.a - 1) - at(p.b - 1);
+            return p.diode.saturation * (std::exp(v / (p.diode.emission * kThermal)) - 1.0) + kGmin * v;
+        }
+        case Kind::Transistor: return terminal(e, 0);
+        case Kind::Timer: return terminal(e, 2);
         default: return at(p.branch);
     }
 }
 
-double Circuit::state(Element e) const {
+double Circuit::terminal(Element e, int k) const {
+    if (!ready_ || k < 0 || e < 0 || e >= static_cast<Element>(parts_.size())) return 0.0;
+    const Part& p = parts_[static_cast<size_t>(e)];
+    switch (p.kind) {
+        case Kind::Transistor: {
+            const TransistorModel& m = p.bjt;
+            const double sign = m.pnp ? -1.0 : 1.0;
+            const auto amps = [&](Node n) { return m.saturation * (std::exp(sign * (at(p.b - 1) - at(n - 1)) / kThermal) - 1.0); };
+            const double f = amps(p.c), r = amps(p.a);
+            const double ic = f - r * (1.0 + 1.0 / m.reverseBeta), ib = f / m.beta + r / m.reverseBeta;
+            return sign * (k == 0 ? ic : k == 1 ? ib : k == 2 ? -(ic + ib) : 0.0);
+        }
+        case Kind::Timer: {
+            const auto through = [&](size_t i, size_t j, double ohms) { return (at(p.pins[i - 1] - 1) - at(p.pins[j - 1] - 1)) / ohms; };
+            const double top = through(8, 5, kDividerOhms), low = through(5, 1, 2.0 * kDividerOhms);
+            const double source = through(8, 3, p.on ? kLogicOhms : kSwitchOff), sink = through(3, 1, p.on ? kSwitchOff : kLogicOhms);
+            const double discharge = through(7, 1, p.on ? kSwitchOff : kDischargeOhms);
+            switch (k + 1) {
+                case 1: return -(low + sink + discharge);
+                case 3: return sink - source;
+                case 5: return low - top;
+                case 7: return discharge;
+                case 8: return top + source;
+                default: return 0.0;
+            }
+        }
+        case Kind::OpAmp: return k == 2 ? current(e) : 0.0;
+        case Kind::Sum: case Kind::Integral: case Kind::Gate: return k == 0 ? current(e) : 0.0;
+        default: return k == 0 ? current(e) : k == 1 ? -current(e) : 0.0;
+    }
+}
+
+double Circuit::state(Element e, int k) const {
     if (!ready_ || e < 0 || e >= static_cast<Element>(parts_.size())) return 0.0;
-    const int s = parts_[static_cast<size_t>(e)].state;
-    return s < 0 ? 0.0 : y_[static_cast<size_t>(s)];
+    const Part& p = parts_[static_cast<size_t>(e)];
+    if (p.kind == Kind::Timer) return p.on ? 1.0 : 0.0;
+    if (p.state < 0 || k < 0 || k > (p.kind == Kind::Motor ? 1 : 0)) return 0.0;
+    return y_[static_cast<size_t>(p.state + k)];
 }
 
 }  // namespace acs

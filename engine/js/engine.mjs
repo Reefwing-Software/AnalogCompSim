@@ -7,6 +7,10 @@ export const GENERIC_OPAMP = Object.freeze({
   gain: 1e5, bandwidth: 1e6, slew: 5e5, maxOut: 10.5, minOut: -10.5, offset: 0, outputOhms: 50,
 });
 
+const GATES = { and: 0, or: 1, xor: 2 };
+export const DIODE = Object.freeze({ saturation: 2.52e-9, emission: 1.752, ohms: 0.568 });
+export const TRANSISTOR = Object.freeze({ pnp: false, beta: 100, reverseBeta: 1, saturation: 1e-14 });
+
 // The two functions the WebAssembly module expects from its host.
 const IMPORTS = {
   env: { emscripten_notify_memory_growth() {} },
@@ -96,6 +100,34 @@ export class Simulation {
           m.gain, m.bandwidth, m.slew, m.maxOut, m.minOut, m.offset, m.outputOhms);
         break;
       }
+      case 'inductor': index = w.acs_inductor(c, ...pair(), e.henries, e.initial ?? 0); break;
+      case 'diode': {
+        const m = { ...DIODE, ...e.model };
+        index = w.acs_diode(c, ...pair(), m.saturation, m.emission, m.ohms);
+        break;
+      }
+      case 'transistor': {
+        const m = { ...TRANSISTOR, ...e.model };
+        index = w.acs_transistor(c, this.#node(e.collector), this.#node(e.base), this.#node(e.emitter), m.pnp ? 1 : 0, m.beta, m.reverseBeta, m.saturation);
+        break;
+      }
+      case 'motor':
+        index = w.acs_motor(c, ...pair(), e.henries, e.ohms, e.torque, e.emf, e.inertia, e.friction, e.initial ?? 0, e.initialSpeed ?? 0);
+        break;
+      case 'gate': {
+        if (!(e.kind in GATES)) throw new Error(`${e.id}: unknown gate ${e.kind}.`);
+        const nodes = e.inputs.map((n) => this.#node(n)), out = this.#node(e.out), ids = this.#scratch(4 * nodes.length + 8);
+        this.#ints(ids, nodes.length).set(nodes);
+        index = w.acs_gate(c, GATES[e.kind], e.invert ? 1 : 0, out, ids, nodes.length, e.high ?? 5);
+        break;
+      }
+      case 'timer': {
+        const nodes = e.pins.map((n) => this.#node(n)), ids = this.#scratch(40);
+        if (nodes.length !== 8) throw new Error(`${e.id}: a timer has eight pins.`);
+        this.#ints(ids, 8).set(nodes);
+        index = w.acs_timer(c, ids, e.initial ? 1 : 0);
+        break;
+      }
       case 'sum':
       case 'integral': {
         const nodes = e.inputs.map((i) => this.#node(i.node)), out = this.#node(e.out);
@@ -140,7 +172,9 @@ export class Simulation {
   get unknowns() { return this.#wasm.acs_unknowns(this.#ptr); }
   voltage(node) { return this.#wasm.acs_voltage_at(this.#ptr, this.#existing(node)); }
   current(id) { return this.#wasm.acs_current(this.#ptr, this.#element(id)); }
-  state(id) { return this.#wasm.acs_state(this.#ptr, this.#element(id)); }
+  /** Current into an element at one of its terminals, counted in the order its connections are listed. */
+  terminal(id, k) { return this.#wasm.acs_terminal(this.#ptr, this.#element(id), k); }
+  state(id, k = 0) { return this.#wasm.acs_state(this.#ptr, this.#element(id), k); }
 
   dispose() {
     if (!this.#ptr) return;

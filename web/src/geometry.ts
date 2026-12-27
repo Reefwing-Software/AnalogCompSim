@@ -56,8 +56,8 @@ export function diagramBox(p: Project): Box {
   return box;
 }
 /** Camera that shows a box inside a view, leaving the given margins. */
-export function frame(box: Box, width: number, height: number, [top, right, bottom, left] = [24, 24, 24, 24]): Camera {
-  const zoom = Math.max(0.1, Math.min((width - left - right) / (box[2] - box[0]), (height - top - bottom) / (box[3] - box[1]), 1.9));
+export function frame(box: Box, width: number, height: number, [top, right, bottom, left] = [24, 24, 24, 24], closest = 1.9): Camera {
+  const zoom = Math.max(0.1, Math.min((width - left - right) / (box[2] - box[0]), (height - top - bottom) / (box[3] - box[1]), closest));
   return { x: (box[0] + box[2]) / 2 - (left - right) / 2 / zoom, y: (box[1] + box[3]) / 2 - (top - bottom) / 2 / zoom, zoom };
 }
 

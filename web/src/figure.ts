@@ -2,9 +2,11 @@
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import type { Engine } from '../../engine/js/engine.mjs';
 import { Flow, type Pen, drawDiagram, drawParts } from './draw';
+import { advanceSchematic, drawSchematic } from './drawSchematic';
 import { diagramBox, frame, partsBox } from './geometry';
 import type { Project } from './project';
-import { Runner } from './runner';
+import { type Runner, SchematicRunner, makeRun } from './runner';
+import { schematicBox } from './schematic';
 import { type ScopeOptions, drawScope } from './scope';
 import { LIGHT, PRINT, type Theme } from './theme';
 
@@ -17,18 +19,19 @@ export type Preset = keyof typeof PRESETS;
 export type FigureOptions = Pick<ScopeOptions, 'compare' | 'xy' | 'window'> & { open: string | null };
 export type Figure = { name: string; blob: Blob; width: number; height: number };
 
-function draw(g: Pen, width: number, height: number, scale: number, run: Runner, flow: Flow, t: Theme, o: FigureOptions, print: boolean) {
+function draw(g: Pen, width: number, height: number, scale: number, run: Runner | SchematicRunner, flow: Flow, t: Theme, o: FigureOptions, print: boolean) {
   const p = run.project, w = width / scale, h = height / scale, split = h * 0.6;
   const block = p.blocks.find((b) => b.id === o.open);
   g.setTransform(scale, 0, 0, scale, 0, 0);
   g.fillStyle = t.bg;
   g.fillRect(0, 0, w, h);
-  const camera = frame(block ? partsBox(block.type) : diagramBox(p), w, split, [16, 20, 8, 20]);
+  const camera = frame(p.schematic ? schematicBox(p.schematic) : block ? partsBox(block.type) : diagramBox(p), w, split, [16, 20, 8, 20], p.schematic ? 3 : 1.9);
   g.save();
   g.translate(w / 2, split / 2);
   g.scale(camera.zoom, camera.zoom);
   g.translate(-camera.x, -camera.y);
-  if (block) drawParts(g, block, run, t, flow, print);
+  if (run instanceof SchematicRunner) drawSchematic(g, p.schematic!, run, t, { flow, print });
+  else if (block) drawParts(g, block, run, t, flow, print);
   else drawDiagram(g, p, run, t, { level: o.compare === 'ideal' ? 'ideal' : 'component', flow, print });
   g.restore();
   drawScope(g, 8, split, w - 16, h - split - 6, p, run, t, { ...o, print });
@@ -58,7 +61,7 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
   const canvas = document.createElement('canvas');
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   const base = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'figure';
-  const run = new Runner(engine, project), flow = new Flow(), level = options.compare === 'ideal' ? 'ideal' : 'component';
+  const run = makeRun(engine, project), flow = new Flow(), level = options.compare === 'ideal' ? 'ideal' : 'component';
   try {
     if (run.error) throw new Error(run.error);
     if (preset === 'gif') {
@@ -66,7 +69,7 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
       const pixels = () => g.getImageData(0, 0, canvas.width, canvas.height).data;
       const frames = 80, gif = GIFEncoder();
       // One palette for every frame, taken from a finished frame so that all the colours are in it.
-      const sample = new Runner(engine, project);
+      const sample = makeRun(engine, project);
       sample.advance(options.window / 4);
       draw(g, canvas.width, canvas.height, 1, sample, flow, LIGHT, options, false);
       sample.dispose();
@@ -75,7 +78,8 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
         draw(g, canvas.width, canvas.height, 1, run, flow, LIGHT, options, false);
         gif.writeFrame(applyPalette(pixels(), palette), canvas.width, canvas.height, { palette: i ? undefined : palette, delay: i === frames - 1 ? 1200 : 60 });
         run.advance(options.window / (frames - 1) + 1e-9);
-        flow.advance(run, level, options.open, 0.06);
+        if (run instanceof SchematicRunner) advanceSchematic(flow, run, 0.06);
+        else flow.advance(run, level, options.open, 0.06);
         if (i % 5 === 0) { progress(`Drawing frame ${i + 1} of ${frames}.`); await new Promise((done) => setTimeout(done)); }
       }
       gif.finish();

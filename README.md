@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. Loose components inside a design and desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, and other Falstad files open if they use the same kinds of part. Editing the wiring of those circuits, exporting them to EasyEDA, and desktop packages are still to come.
 
 ## Try it
 
@@ -17,6 +17,23 @@ npm run dev
 `npm test` runs the engine and editor tests. `npm run build` followed by `npm run test:e2e` runs the browser tests.
 
 `node tools/update-parts.mjs` refreshes the part numbers and stock in `web/src/stock.json`. EasyEDA limits how fast it can be asked, so this takes a few minutes. Exported schematics name footprints from the JLCEDA/EasyEDA Official Library (https://lceda.cn/ and https://easyeda.com).
+
+## Reflex circuits
+
+Choose a reflex circuit from the **New** menu, or open a text file saved by the [Falstad simulator](https://www.falstad.com/circuit/).
+
+| Circuit | What it does |
+| --- | --- |
+| Reflex monostable | A button starts an 11 ms pulse from a 555 timer |
+| Reflex classification | DIP switches give a nerve its class and side |
+| Reflex bus | Turns an enabled nerve into one of five requests |
+| Motor arbitration | Combines the requests into directions |
+| PWM generator | A 555 timer sets the speed of a motor |
+| H-bridge driver | Gives the left motors their enable and direction |
+
+Click an input or a switch to change it while the circuit runs. **Truth table** simulates a logic circuit with every combination of its inputs and saves the result as CSV. The tests compare every row with the behaviour described in the Primal Layers article.
+
+The files can hold resistors, capacitors, diodes, bipolar transistors, potentiometers, switches, logic inputs, AND, OR, NAND, NOR, XOR and NOT gates, 555 timers, DC motors, labels, and constant, sine or square supplies. Any other part is named in an error message.
 
 ## Planned features
 

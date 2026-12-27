@@ -54,21 +54,20 @@ const PART_NAMES: Record<Block['type'], string[]> = {
   integrator: ['R1', 'C1', 'R2', 'R3'], summer: ['R1', 'R2', 'Rf'], inverter: ['R1', 'Rf'], coefficient: ['Rtop', 'Rbottom'], source: [],
 };
 
-function dots(g: Pen, points: readonly XY[], travel: number, colour: string) {
-  const gap = 24;
+export function dots(g: Pen, points: readonly XY[], travel: number, colour: string, gap = 24, radius = 3.2) {
   let next = ((travel % gap) + gap) % gap;
   g.fillStyle = colour;
   for (let i = 1; i < points.length; ++i) {
     const [a, b] = points[i - 1], [x, y] = points[i], length = Math.hypot(x - a, y - b);
     for (; next < length; next += gap) {
       g.beginPath();
-      g.arc(a + ((x - a) * next) / length, b + ((y - b) * next) / length, 3.2, 0, 7);
+      g.arc(a + ((x - a) * next) / length, b + ((y - b) * next) / length, radius, 0, 7);
       g.fill();
     }
     next -= length;
   }
 }
-const disc = (g: Pen, x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+export const disc = (g: Pen, x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 const xy = (path: Point[]): XY[] => path.map((p) => [p.x, p.y]);
 
 export type Selection = { block: string } | { wire: Wire } | null;

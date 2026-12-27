@@ -25,6 +25,27 @@ EMSCRIPTEN_KEEPALIVE int acs_opamp(Circuit* c, int plus, int minus, int out, dou
     m.maxOut = maxOut; m.minOut = minOut; m.offset = offset; m.outputOhms = outputOhms;
     return c->addOpAmp(plus, minus, out, m);
 }
+EMSCRIPTEN_KEEPALIVE int acs_inductor(Circuit* c, int a, int b, double henries, double amps0) { return c->addInductor(a, b, henries, amps0); }
+EMSCRIPTEN_KEEPALIVE int acs_diode(Circuit* c, int anode, int cathode, double saturation, double emission, double ohms) {
+    DiodeModel m;
+    m.saturation = saturation; m.emission = emission; m.ohms = ohms;
+    return c->addDiode(anode, cathode, m);
+}
+EMSCRIPTEN_KEEPALIVE int acs_transistor(Circuit* c, int collector, int base, int emitter, int pnp, double beta, double reverseBeta, double saturation) {
+    TransistorModel m;
+    m.pnp = pnp != 0; m.beta = beta; m.reverseBeta = reverseBeta; m.saturation = saturation;
+    return c->addTransistor(collector, base, emitter, m);
+}
+EMSCRIPTEN_KEEPALIVE int acs_motor(Circuit* c, int a, int b, double henries, double ohms, double torque, double emf,
+                                   double inertia, double friction, double amps0, double speed0) {
+    MotorModel m;
+    m.henries = henries; m.ohms = ohms; m.torque = torque; m.emf = emf; m.inertia = inertia; m.friction = friction;
+    return c->addMotor(a, b, m, amps0, speed0);
+}
+EMSCRIPTEN_KEEPALIVE int acs_gate(Circuit* c, int kind, int invert, int out, const int* inputs, int count, double high) {
+    return c->addGate(kind == 1 ? GateKind::Or : kind == 2 ? GateKind::Xor : GateKind::And, invert != 0, out, std::vector<Node>(inputs, inputs + count), high);
+}
+EMSCRIPTEN_KEEPALIVE int acs_timer(Circuit* c, const int* pins, int on) { return c->addTimer(std::vector<Node>(pins, pins + 8), on != 0); }
 EMSCRIPTEN_KEEPALIVE int acs_block(Circuit* c, int integral, int out, const int* nodes, const double* gains, int count, double volts0) {
     std::vector<WeightedInput> inputs;
     for (int i = 0; i < count; ++i) inputs.push_back({nodes[i], gains[i]});
@@ -47,7 +68,8 @@ EMSCRIPTEN_KEEPALIVE int acs_run(Circuit* c, int samples, int stride, const int*
 EMSCRIPTEN_KEEPALIVE double acs_time(Circuit* c) { return c->time(); }
 EMSCRIPTEN_KEEPALIVE double acs_voltage_at(Circuit* c, int node) { return c->voltage(node); }
 EMSCRIPTEN_KEEPALIVE double acs_current(Circuit* c, int element) { return c->current(element); }
-EMSCRIPTEN_KEEPALIVE double acs_state(Circuit* c, int element) { return c->state(element); }
+EMSCRIPTEN_KEEPALIVE double acs_terminal(Circuit* c, int element, int k) { return c->terminal(element, k); }
+EMSCRIPTEN_KEEPALIVE double acs_state(Circuit* c, int element, int k) { return c->state(element, k); }
 EMSCRIPTEN_KEEPALIVE int acs_unknowns(Circuit* c) { return c->unknowns(); }
 EMSCRIPTEN_KEEPALIVE const char* acs_error(Circuit* c) { return c->error().c_str(); }
 }
