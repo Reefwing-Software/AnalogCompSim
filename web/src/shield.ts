@@ -1,7 +1,8 @@
 // Joins the six reflex circuits into one reflex shield with four nerves, as described in "Hardwired Instincts: Designing
-// PrimalBot's Reflex Shield". Each circuit is a sheet of the drawing, and labels join the sheets.
+// PrimalBot's Reflex Shield". Each circuit is a sheet of the drawing, and labels join the sheets. A second shield does the
+// same with fewer chips.
 import { parseFalstad } from './falstad';
-import type { Part } from './schematic';
+import { DECODER, type Part } from './schematic';
 
 type At = [x: number, y: number];
 export type Sheets = Record<'monostable' | 'classification' | 'bus' | 'arbitration' | 'bridge' | 'pwm', string>;
@@ -10,9 +11,12 @@ const COLUMNS = { classification: 688, bus: 1352, requests: 2120, arbitration: 2
 export const NERVES = [1, 2, 3, 4];
 /** Settings of D3 to D1 for each nerve, open is 1: avoid on the left, avoid on the right, approach on the left, and freeze. */
 const SETTINGS: Record<number, string> = { 1: '100', 2: '101', 3: '010', 4: '110' };
+/** The reflex lasts 1.1 RC, about half a second. The capacitor is small enough for pin 7 of the timer to empty it safely. */
+export const TIMING = { ohms: 1e6, farads: 470e-9 };
 const REQUESTS = ['FREEZE_REQ', 'AVOID_L_REQ', 'AVOID_R_REQ', 'APP_L_REQ', 'APP_R_REQ'];
 
-export function reflexShield(text: Sheets): Part[] {
+/** What both shields are drawn with. */
+function drawing(text: Sheets) {
   const parts: Part[] = [], counts = new Map<string, number>();
   const add = (p: Part, [dx, dy]: At = [0, 0]) => {
     const prefix = p.id.replace(/\d+$/, ''), n = (counts.get(prefix) ?? 0) + 1;
@@ -36,19 +40,40 @@ export function reflexShield(text: Sheets): Part[] {
 
   const title = (text: string, from: At) => add({ id: 'T', type: 'text', text, size: 32, from, to: [from[0] + 32, from[1]] });
 
-  for (const n of NERVES) {
-    const y = (n - 1) * ROW, own = (name: string) => `${name}_${n}`;
+  const own = (n: number) => (name: string) => `${name}_${n}`;
+  /** The one-shot of a nerve, with other timing parts. Its own give 11 ms, which is one or two PWM pulses. */
+  const trigger = (n: number, y: number) => {
     title(`Nerve ${n}: trigger`, [80, y + 16]);
+    sheet(text.monostable, [0, y], own(n), (p) => {
+      if (p.type === 'output') return { id: 'N', type: 'label', name: 'ENABLE', from: p.from, to: p.to };
+      if (p.type === 'switch') return { ...p, name: own(n)('SENSOR'), offBoard: true };
+      const timing = p.from[0] === 352 && p.to[0] === 352; // the resistor and capacitor at pins 6 and 7
+      return timing && p.type === 'resistor' ? { ...p, ohms: TIMING.ohms } : timing && p.type === 'capacitor' ? { ...p, farads: TIMING.farads } : p;
+    });
+  };
+  /** The timer of the PWM generator. The transistor and motor that it drives in its own circuit give way to the H-bridges. */
+  const pwm = ([x, y]: At) => {
+    title('PWM generator', [x + 32, y + 16]);
+    sheet(text.pwm, [x, y], (name) => name, (p) => (p.type !== 'label' && Math.max(p.from[0], p.to[0]) >= 464 ? null : p));
+    wire([x + 416, y + 208], [x + 480, y + 208]);
+  };
+  return { parts, add, wire, label, sheet, title, own, trigger, pwm };
+}
+
+/** The six circuits as they are, once for each nerve and each side. */
+export function reflexShield(text: Sheets): Part[] {
+  const { parts, add, wire, label, sheet, title, own, trigger, pwm } = drawing(text);
+  for (const n of NERVES) {
+    const y = (n - 1) * ROW;
+    trigger(n, y);
     title(`Nerve ${n}: class and side`, [COLUMNS.classification + 32, y - 8]);
     title(`Nerve ${n}: requests`, [COLUMNS.bus + 48, y - 8]);
-    sheet(text.monostable, [0, y], own, (p) => (p.type === 'output' ? { id: 'N', type: 'label', name: 'ENABLE', from: p.from, to: p.to }
-      : p.type === 'switch' ? { ...p, name: own('SENSOR'), offBoard: true } : p));
-    sheet(text.classification, [COLUMNS.classification, y], own, (p) => {
+    sheet(text.classification, [COLUMNS.classification, y], own(n), (p) => {
       if (p.type !== 'switch') return p;
       const setting = SETTINGS[n]['D3 D2 D1'.split(' ').indexOf(p.name)];
-      return { ...p, name: own(p.name), closed: setting === undefined ? p.closed : setting === '0' };
+      return { ...p, name: own(n)(p.name), closed: setting === undefined ? p.closed : setting === '0' };
     });
-    sheet(text.bus, [COLUMNS.bus, y], own);
+    sheet(text.bus, [COLUMNS.bus, y], own(n));
   }
 
   title('Requests of all nerves', [COLUMNS.requests - 96, -8]);
@@ -66,15 +91,104 @@ export function reflexShield(text: Sheets): Part[] {
   });
 
   title('Motor arbitration', [COLUMNS.arbitration + 8, -8]);
-  title('PWM generator', [COLUMNS.arbitration + 32, 592]);
   title('Left motors', [COLUMNS.bridge + 32, -8]);
   title('Right motors', [COLUMNS.bridge + 32, ROW - 8]);
   const same = (name: string) => name;
   sheet(text.arbitration, [COLUMNS.arbitration, 88], same);
-  // The timer makes the PWM signal. The transistor and motor that it drives in its own circuit give way to the H-bridges.
-  sheet(text.pwm, [COLUMNS.arbitration, 576], same, (p) => (p.type !== 'label' && Math.max(p.from[0], p.to[0]) >= 464 ? null : p));
-  wire([COLUMNS.arbitration + 416, 784], [COLUMNS.arbitration + 480, 784]);
+  pwm([COLUMNS.arbitration, 576]);
   sheet(text.bridge, [COLUMNS.bridge, 40], (name) => (name === 'ENABLE' ? 'EN_L' : name));
   sheet(text.bridge, [COLUMNS.bridge, 40 + ROW], (name) => (name === 'ENABLE' ? 'EN_R' : name.replace('DIR_L', 'DIR_R')));
   return parts;
+}
+
+/**
+ * The same behaviour from eight logic chips. A decoder turns the DIP switch of a nerve into its request, and the
+ * decoders' outputs are active low, so a NAND gathers each request. The steering follows from two terms:
+ *
+ *   nTURN_R = NOT(AVOID_L OR APP_R)    DIR_L = NOT(AVOID_R OR nTURN_R)
+ *   nTURN_L = NOT(AVOID_R OR APP_L)    DIR_R = NOT(AVOID_L OR nTURN_L)
+ *   EN = PWM AND nFREEZE AND NOT(nTURN_R AND nTURN_L)
+ */
+export function compactShield(text: Sheets): Part[] {
+  const { parts, add, wire, label, title, own, trigger, pwm } = drawing(text), row = 416, high = 5;
+  const gate = (kind: 'and' | 'or', inputs: number, [x, y]: At) => add({ id: 'G', type: 'gate', kind, invert: true, inputs, pitch: 16, high, from: [x, y], to: [x + 96, y] });
+  const resistor = (ohms: number, from: At, to: At) => add({ id: 'R', type: 'resistor', ohms, from, to });
+  const supply = (at: At, to: At) => add({ id: 'V', type: 'rail', shape: 'constant', volts: high, amplitude: 0, hertz: 1, duty: 0.5, from: at, to });
+
+  for (const n of NERVES) {
+    const y = (n - 1) * row, x = 688, name = own(n), chip: At = [x + 336, y + 112];
+    trigger(n, y);
+    title(`Nerve ${n}: class and side`, [x + 32, y - 8]);
+    supply([x, y + 32], [x - 32, y + 32]);
+    wire([x, y + 32], [x + 32, y + 32]);
+    // D3, D2 and D1 are the address of the decoder. D0 is on the DIP switch and has no use yet.
+    ['D3', 'D2', 'D1', 'D0'].forEach((key, i) => {
+      const at = x + 32 + 56 * i, tap = y + 176 - 32 * i, setting = SETTINGS[n][i] ?? '0';
+      resistor(10e3, [at, y + 32], [at, y + 96]);
+      if (i < 3) {
+        wire([at, y + 96], [at, tap], [at, y + 192]);
+        wire([at, tap], [chip[0], tap]);
+        wire([at, y + 32], [at + 56, y + 32]);
+        wire([at, y + 256], [at + 56, y + 256]);
+      } else wire([at, y + 96], [at, y + 192]);
+      add({ id: 'S', type: 'switch', name: name(key), closed: setting === '0', momentary: false, from: [at, y + 192], to: [at, y + 256] });
+    });
+    add({ id: 'GND', type: 'ground', from: [x + 32, y + 256], to: [x + 32, y + 280] });
+    add({ id: 'U', type: 'decoder', high, from: chip, to: [chip[0] + DECODER.width, chip[1] + DECODER.height] });
+    label(name('ENABLE'), [chip[0], chip[1] + DECODER.height], -1);
+    const out = (k: number, dx = 0): At => [chip[0] + DECODER.width + dx, chip[1] + 16 * k];
+    ['nAPP_L', 'nAPP_R', 'nAVOID_L', 'nAVOID_R'].forEach((request, i) => label(name(request), out(2 + i), 1));
+    // Freeze ignores the side, so it has two outputs. Diodes let any of the eight pull nFREEZE low.
+    const [a, b] = [out(6), out(7)], down = b[1] + 24;
+    wire(a, [a[0] + 48, a[1]]);
+    wire(b, [b[0] + 24, b[1]], [b[0] + 24, down], [b[0] + 48, down]);
+    for (const level of [a[1], down]) add({ id: 'D', type: 'diode', from: [a[0] + 96, level], to: [a[0] + 48, level] });
+    wire([a[0] + 96, a[1]], [a[0] + 96, down]);
+    label('nFREEZE', [a[0] + 96, a[1]], 1);
+  }
+
+  const x = 1488;
+  title('Requests of all nerves', [x - 96, -8]);
+  ['AVOID_L', 'AVOID_R', 'APP_L', 'APP_R'].forEach((request, k) => {
+    const y = 72 + 112 * k;
+    [-32, -16, 16, 32].forEach((dy, i) => label(`n${request}_${i + 1}`, [x, y + dy], -1));
+    gate('and', 4, [x, y]);
+    label(`${request}_REQ`, [x + 96, y], 1);
+  });
+  supply([x, 528], [x, 496]);
+  resistor(10e3, [x, 528], [x, 592]);
+  label('nFREEZE', [x, 592], 1);
+
+  const z = 1904;
+  title('Steering', [z - 96, -8]);
+  for (const [y, away, towards, turn, veto, side] of [[56, 'AVOID_L_REQ', 'APP_R_REQ', 'nTURN_R', 'AVOID_R_REQ', 'DIR_L'], [216, 'AVOID_R_REQ', 'APP_L_REQ', 'nTURN_L', 'AVOID_L_REQ', 'DIR_R']] as const) {
+    label(away, [z, y - 16], -1);
+    label(towards, [z, y + 16], -1);
+    gate('or', 2, [z, y]);
+    wire([z + 96, y], [z + 128, y], [z + 208, y]);
+    add({ id: 'N', type: 'label', name: turn, from: [z + 128, y], to: [z + 128, y - 32] });
+    label(veto, [z + 208, y + 32], -1);
+    gate('or', 2, [z + 208, y + 16]);
+    label(side, [z + 304, y + 16], 1);
+  }
+  title('Enable', [z - 96, 336]);
+  label('nTURN_R', [z, 384], -1);
+  label('nTURN_L', [z, 416], -1);
+  wire([z, 400], [z, 416]);
+  gate('and', 3, [z, 400]);
+  wire([z + 96, 400], [z + 208, 400]);
+  label('PWM', [z + 208, 384], -1);
+  label('nFREEZE', [z + 208, 416], -1);
+  gate('and', 3, [z + 208, 400]);
+  // The third gate of the chip is an inverter, and both sides share the enable.
+  wire([z + 304, 400], [z + 336, 400]);
+  wire([z + 336, 384], [z + 336, 400], [z + 336, 416]);
+  gate('and', 3, [z + 336, 400]);
+  wire([z + 432, 400], [z + 432, 424]);
+  label('EN_L', [z + 432, 400], 1);
+  label('EN_R', [z + 432, 424], 1);
+  pwm([z - 64, 488]);
+  // The connector takes its signals in the order of the parts, and this is the order of the first shield.
+  const order = ['EN_L', 'DIR_L', 'EN_R', 'DIR_R'], place = (p: Part) => (p.type === 'label' ? order.indexOf(p.name) : -1);
+  return parts.toSorted((a, b) => place(a) - place(b));
 }

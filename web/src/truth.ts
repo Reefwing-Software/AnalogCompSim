@@ -12,7 +12,7 @@ const drivers = ({ parts }: Schematic) => parts.filter((p): p is Driver => p.typ
 
 /** Why a circuit has no truth table, or null if it has one. */
 export function noTable(s: Schematic): string | null {
-  if (!s.parts.some((p) => p.type === 'gate')) return 'It has no logic gates.';
+  if (!s.parts.some((p) => p.type === 'gate' || p.type === 'decoder')) return 'It has no logic gates.';
   const other = s.parts.find((p) => ['capacitor', 'timer', 'motor'].includes(p.type) || (p.type === 'switch' && p.momentary) || (p.type === 'rail' && p.shape === 'sine'));
   if (other) return `Its outputs depend on time, because of ${other.id}.`;
   const count = drivers(s).length;
@@ -25,7 +25,7 @@ export function truthTable(engine: Engine, s: Schematic): TruthTable {
   const nets = netsOf(s), list = drivers(s), { circuit } = schematicCircuit(s, nets);
   // A square wave becomes a steady level, which the table sets like any other input.
   for (const e of circuit.elements) if (e.type === 'voltage' && e.wave.kind === 'square') e.wave = { kind: 'dc', offset: 0 };
-  const high = s.parts.find((p) => p.type === 'gate')!.high;
+  const high = s.parts.find((p) => p.type === 'gate' || p.type === 'decoder')!.high;
   // Every label that is not simply the name of an input. Two labels on one net are two columns.
   const names = list.map((p) => titleOf(p, nets)), outputs = new Map<string, string>();
   for (const p of s.parts) if ((p.type === 'label' || p.type === 'output') && !names.includes(titleOf(p, nets))) outputs.set(titleOf(p, nets), nets.at(p.from)!);

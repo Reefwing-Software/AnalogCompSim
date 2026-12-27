@@ -7,14 +7,17 @@ import monostableText from './reflex/reflex_monostable.txt?raw';
 import pwmText from './reflex/pwm_generator.txt?raw';
 import { openFalstad } from './falstad';
 import { type Project, emptyProject } from './project';
-import { netsOf } from './schematic';
-import { reflexShield } from './shield';
+import { type Part, netsOf } from './schematic';
+import { compactShield, reflexShield } from './shield';
 
 /** Each probe is a label, or a point of the drawing where a net has no label. */
 function reflex(name: string, text: string, probes: (string | [number, number])[]): Project {
   const project = openFalstad(text, name), nets = netsOf(project.schematic!);
   return { ...project, probes: probes.map((p) => (typeof p === 'string' ? p : nets.at(p)!)) };
 }
+
+const SHEETS = { monostable: monostableText, classification: classificationText, bus: busText, arbitration: arbitrationText, bridge: bridgeText, pwm: pwmText };
+const shield = (name: string, parts: Part[]): Project => ({ ...emptyProject(), name, probes: ['AVOID_L_REQ', 'EN_L', 'DIR_L', 'DIR_R'], schematic: { parts } });
 
 /** In the order a signal passes through them. */
 export const REFLEXES: Record<string, Project> = {
@@ -24,8 +27,8 @@ export const REFLEXES: Record<string, Project> = {
   'Motor arbitration': reflex('Motor arbitration', arbitrationText, ['DIR_L_avoid', 'DIR_R_avoid', 'AVOID_ANY', 'MOVE_ANY']),
   'PWM generator': reflex('PWM generator', pwmText, [[160, 256], [384, 208], [528, 192]]),
   'H-bridge driver': reflex('H-bridge driver', bridgeText, ['PWM', 'ENABLE', 'DIR_L']),
-  'Reflex shield': {
-    ...emptyProject(), name: 'Reflex shield', probes: ['AVOID_L_REQ', 'EN_L', 'DIR_L', 'DIR_R'],
-    schematic: { parts: reflexShield({ monostable: monostableText, classification: classificationText, bus: busText, arbitration: arbitrationText, bridge: bridgeText, pwm: pwmText }) },
-  },
+  'Reflex shield': shield('Reflex shield', reflexShield(SHEETS)),
+  'Compact reflex shield': shield('Compact reflex shield', compactShield(SHEETS)),
 };
+/** Circuits that take seconds to show what they do. */
+export const SLOW = new Set([REFLEXES['Reflex shield'], REFLEXES['Compact reflex shield']]);

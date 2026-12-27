@@ -173,6 +173,7 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
       return { ...placed, type: q.type, kind: one('kind', 'and', 'or', 'xor'), invert: flag('invert'), inputs: Number.isInteger(inputs) ? inputs : bad(`${id} has no valid inputs`), pitch: one('pitch', 8, 16), high: above('high') };
     }
     case 'timer': return { ...placed, type: q.type, pitch: one('pitch', 16, 32), resetPin: flag('resetPin'), groundPin: flag('groundPin') };
+    case 'decoder': return { ...placed, type: q.type, high: above('high') };
     case 'motor': return { ...placed, type: q.type, henries: above('henries'), ohms: above('ohms'), torque: number('torque'), emf: number('emf'), inertia: above('inertia'), friction: number('friction', 0) };
     default: return bad(`${id} is an unknown type of part`);
   }

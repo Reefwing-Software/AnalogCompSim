@@ -1,9 +1,9 @@
 // Writes a circuit drawn part by part as an EasyEDA schematic that keeps the layout of the drawing. What the drawing does
 // not show, such as the supply, connectors and spare gates, goes below it and is joined by net names.
 import { GND, type Placed } from './board';
-import type { CircuitBoard, LogicUnit, Unit } from './circuitBoard';
+import { type CircuitBoard, DECODER_PINS, type LogicUnit, type Unit } from './circuitBoard';
 import { LEFT, type Sheet, type Side, type XY, documentOf, heading } from './easyeda';
-import { type Part, type PartOf, ends, lengthOf, offset } from './schematic';
+import { DECODER, type Part, type PartOf, ends, lengthOf, offset } from './schematic';
 
 type At = [number, number];
 /** The grid of the drawing is 8 units, and that of EasyEDA is 5. */
@@ -99,7 +99,7 @@ const round = ([x, y]: XY): At => [Number(x.toFixed(2)), Number(y.toFixed(2))];
 /** The outline of a gate whose inputs are at `inputs` and output at `to`, along the line that starts at `from`. */
 function gateSymbol(d: Drawing, unit: LogicUnit, from: At, to: At, inputs: At[], nets: string[]): string[] {
   const { logic, pins } = unit, line = { from, to }, length = lengthOf(line), place = (p: XY) => round(offset(line, p[0], p[1])), s = d.s;
-  const single = logic === 'not', and = logic === 'and' || logic === 'nand', bubble = single || logic === 'nand' || logic === 'nor';
+  const single = logic === 'not', nand = logic.startsWith('nand'), and = logic === 'and' || nand, bubble = single || nand || logic === 'nor';
   const acrossOf = (p: At) => ((p[0] - from[0]) * (to[1] - from[1]) - (p[1] - from[1]) * (to[0] - from[0])) / length;
   const h = single ? 12 : Math.max(15, 1.5 * Math.max(...inputs.map((p) => Math.abs(acrossOf(p))))), body = Math.min(length - 30, single ? 20 : 1.9 * h), start = Math.round((length - body - (bubble ? 6 : 0)) / 2 / GRID) * GRID, end = start + body;
   const back = and || single ? 0 : 0.35 * h, draw = (points: XY[]) => s.line(...points.map(place));
@@ -182,6 +182,7 @@ function drawPart(d: Drawing, p: Exclude<Part, { type: 'wire' }>, chip: Placed |
       };
     }
     case 'timer': return timerSymbol(d, p, at, net);
+    case 'decoder': return decoderSymbol(d, chip as Placed, at);
     default: throw new Error(`${p.id} has no symbol.`);
   }
 }
@@ -201,6 +202,19 @@ function timerSymbol(d: Drawing, p: PartOf<'timer'>, at: At[], net: (i: number) 
     if (hidden) d.name(start, net(i));
   });
   return { symbol, text: [x + wide / 2 - 18, y + wide / 2 - 6] };
+}
+
+function decoderSymbol(d: Drawing, chip: Placed, at: At[]): { symbol: string[]; text: At } {
+  const [x, y] = at[0], wide = DECODER.width * SCALE, [l, t, r, b] = [x + 20, y - 15, x + wide - 20, y + DECODER.height * SCALE + 15];
+  const symbol = [d.s.line([l, t], [r, t], [r, b], [l, b], [l, t])];
+  at.forEach((end, i) => symbol.push(d.lead(DECODER_PINS[i], end, [i < 4 ? l : r, end[1]], chip.pins[DECODER_PINS[i]], { shown: true, name: ['A0', 'A1', 'A2', 'E3'][i] ?? `Y${i - 4}` })));
+  // The drawing leaves out the supply and the two enables that are active low.
+  for (const [pin, name, px, below] of [['16', 'VCC', x + wide / 2, false], ['4', 'E1', x + wide / 2 - 20, true], ['5', 'E2', x + wide / 2, true], ['8', 'GND', x + wide / 2 + 20, true]] as const) {
+    const start: At = [px, below ? b + PIN : t - PIN];
+    symbol.push(d.lead(pin, start, [px, below ? b : t], chip.pins[pin], { shown: true, name }));
+    d.name(start, chip.pins[pin]);
+  }
+  return { symbol, text: [x + wide / 2 - 20, y + 30] };
 }
 
 export function circuitToEasyEda(board: CircuitBoard): string {
@@ -237,8 +251,8 @@ export function circuitToEasyEda(board: CircuitBoard): string {
     if (p.type === 'gate') {
       const unit = chip as LogicUnit, f = fit(p.from), t = fit(p.to);
       add(unit.chip, at[0], null, gateSymbol(d, unit, f, t, at.slice(0, -1), at.map((_, i) => net(i))));
-      const level = f[1] === t[1], reach = Math.max(...at.map((q) => (level ? q[1] - f[1] : q[0] - f[0])));
-      s.text(...(level ? [(f[0] + t[0]) / 2 - 12, f[1] + reach + 20] as const : [f[0] + reach + 14, (f[1] + t[1]) / 2 + 3] as const), `${unit.chip.ref}${letter(unit)}`, 7);
+      const level = f[1] === t[1], reach = Math.max(10, 1.5 * Math.max(...at.map((q) => (level ? q[1] - f[1] : q[0] - f[0]))));
+      s.text(...(level ? [(f[0] + t[0]) / 2 - 12, f[1] + reach + 10] as const : [f[0] + reach + 8, (f[1] + t[1]) / 2 + 3] as const), `${unit.chip.ref}${letter(unit)}`, 7);
       continue;
     }
     const { symbol, text } = drawPart(d, p, chip, at, p.type === 'timer' ? (i) => (chip as Placed).pins[i + 1] : net);

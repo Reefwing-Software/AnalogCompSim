@@ -29,15 +29,19 @@ export const TIMING: Record<number, Part> = {
 
 // ---- parts of circuits that are drawn part by part
 
-export type Logic = 'not' | 'and' | 'or' | 'xor' | 'nand' | 'nor';
+export type Logic = 'not' | 'and' | 'or' | 'xor' | 'nand' | 'nor' | 'nand3' | 'nand4';
 export const LOGIC_CHIPS: Record<Logic, Part> = {
   not: chosen({ lcsc: 'C6811', mpn: 'SN74HC04DR', maker: 'Texas Instruments', value: '74HC04', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
   and: chosen({ lcsc: 'C337768', mpn: 'SN74HC08DR', maker: 'Texas Instruments', value: '74HC08', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
   or: chosen({ lcsc: 'C6838', mpn: 'SN74HC32DR', maker: 'Texas Instruments', value: '74HC32', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
   xor: chosen({ lcsc: 'C6763', mpn: 'SN74HC86DR', maker: 'Texas Instruments', value: '74HC86', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
   nand: chosen({ lcsc: 'C10090', mpn: 'SN74HC00DR', maker: 'Texas Instruments', value: '74HC00', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+  nand3: chosen({ lcsc: 'C6816', mpn: 'SN74HC10DR', maker: 'Texas Instruments', value: '74HC10', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+  nand4: chosen({ lcsc: 'C546715', mpn: '74HC20D,653', maker: 'Nexperia', value: '74HC20', footprint: 'SOP-14_L8.6-W3.9-P1.27-LS6.0-BL', footprintId: 'e69ddeebe4e34357ab0ade32765aa5fb' }),
   nor: chosen({ lcsc: 'C350559', mpn: 'SN74HC02DR', maker: 'Texas Instruments', value: '74HC02', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
 };
+/** Pins 4 and 5 are enables that are active low, and pin 6 is the one that is active high. */
+export const DECODER_CHIP = chosen({ lcsc: 'C5602', mpn: '74HC138D,653', maker: 'Nexperia', value: '74HC138', footprint: 'SOIC-16_L9.9-W3.9-P1.27-LS6.0-BL', footprintId: '5cafa9ae5a9e4b2ab529c9f08b47eb94' });
 /** A CMOS 555, whose output reaches both supplies as the simulated one does. */
 export const TIMER = chosen({ lcsc: 'C6986', mpn: 'TLC555CDR', maker: 'Texas Instruments', value: 'TLC555', footprint: 'SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL', footprintId: '71450838f2174409b429143f6acc9d2a' });
 export const NPN = chosen({ lcsc: 'C100026', mpn: 'BCX56-16,115', maker: 'Nexperia', value: 'BCX56-16', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.1-TL-CW', footprintId: 'e9cb747ddd664ed3ae9cd7095f6eba21' });

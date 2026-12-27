@@ -29,12 +29,11 @@ describe('Falstad files', () => {
     expect(run.error).toBeNull();
     expect(run.time).toBeCloseTo(5e-3, 4);
   });
-  test('every end of a part in the six circuits meets another part', () => {
-    // Only the control pin of the one-shot's timer and unused test points could be loose, and there are none.
+  test('every end of a part in the reflex circuits meets another part, except the two spare outputs of a decoder', () => {
     for (const [name, p] of Object.entries(REFLEXES)) {
       const count = new Map<string, number>();
       for (const q of p.schematic!.parts) for (const e of ends(q)) count.set(`${e}`, (count.get(`${e}`) ?? 0) + 1);
-      for (const q of p.schematic!.parts) for (const e of ends(q)) expect(count.get(`${e}`), `${name}: ${q.id} at ${e}`).toBeGreaterThan(1);
+      for (const q of p.schematic!.parts) ends(q).forEach((e, i) => { if (q.type !== 'decoder' || (i !== 4 && i !== 5)) expect(count.get(`${e}`), `${name}: ${q.id} at ${e}`).toBeGreaterThan(1); });
     }
   });
   test('says which parts it does not have', () => {

@@ -351,8 +351,10 @@ test('changes the timing parts of the one-shot', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).not.toContainText('150 mA');
 });
 
-test('works a sensor of the reflex shield and exports it as one board', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Reflex shield');
+for (const shield of ['Reflex shield', 'Compact reflex shield']) test(`works a sensor of the ${shield.toLowerCase()} and exports it as one board`, async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption(shield);
+  // A reflex lasts half a second, so the view starts faster and longer than for the other circuits.
+  await expect(page.getByLabel('Time shown')).toHaveValue('1');
   const canvas = page.getByLabel(/^Circuit diagram/), sensor = inspector(page).getByRole('button', { name: 'SENSOR_2' });
   // The sensors are the first controls, above the sixteen DIP switches.
   await expect(inspector(page).locator('.switches button').first()).toContainText('SENSOR_1');
@@ -367,7 +369,11 @@ test('works a sensor of the reflex shield and exports it as one board', async ({
   await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('SENSOR_1, SENSOR_2, SENSOR_3 and SENSOR_4 connect to the headers J1, J2, J3 and J4.');
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Save schematic' }).click();
-  expect((await download).suggestedFilename()).toBe('reflex-shield-easyeda.json');
+  expect((await download).suggestedFilename()).toBe(`${shield.toLowerCase().replaceAll(' ', '-')}-easyeda.json`);
+
+  await page.keyboard.press('Escape');
+  await page.getByLabel('New project or example').selectOption('Reflex monostable');
+  await expect(page.getByLabel('Time shown')).toHaveValue('0.04');
 });
 
 test('puts words on a drawing and moves a switch off the board', async ({ page }) => {

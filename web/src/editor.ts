@@ -7,12 +7,13 @@ import { looksLikeFalstad, openFalstad } from './falstad';
 import { saveFile } from './figure';
 import { diagramBox } from './geometry';
 import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
+import { SLOW } from './reflexes';
 import { Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Part, carryNets, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
-export const WINDOWS = [0.02, 0.04, 0.1, 0.2];
+export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1];
 /** Seconds of circuit time per second of viewing. */
 export const SPEEDS = [0.5e-3, 2e-3, 5e-3, 20e-3, 100e-3];
 const HISTORY = 100, KEY = 'analogcompsim.project';
@@ -218,8 +219,11 @@ export class Editor {
     this.hold(false);
     this.#pressed = null;
     // Reflex pulses last milliseconds, so circuits run faster than block diagrams.
-    const speed = !project.schematic === !this.state.project.schematic ? this.state.speed : project.schematic ? 20e-3 : 2e-3;
-    this.change(project, { selection: null, open: null, wiring: false, notice: null, speed, fit: this.state.fit + 1 });
+    const usual = project.schematic ? 20e-3 : 2e-3, long = this.state.window === 1;
+    const speed = !long && !project.schematic === !this.state.project.schematic ? this.state.speed : usual;
+    // The reflex of a shield lasts half a second, and one second is too long a view for the others.
+    const view = SLOW.has(project) ? { speed: 100e-3, window: 1 } : { speed, window: long ? 0.04 : this.state.window };
+    this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, fit: this.state.fit + 1 });
     this.restart();
   }
   clear() { this.load(emptyProject()); }

@@ -31,6 +31,7 @@ const PART_ICONS: Record<Choice, React.ReactNode> = {
   button: <><path d="M2 18h9M27 18h9M9 11h20M19 11V4" /><circle cx="12" cy="18" r="1.6" /><circle cx="26" cy="18" r="1.6" /></>,
   input: <><rect x="5" y="6" width="16" height="16" rx="3" /><path d="M21 14h14M11 11l2-1v8" /></>,
   gate: <path d="M2 9h9M2 19h9M11 4h8a10 10 0 010 20h-8zM29 14h7" />,
+  decoder: <path d="M11 3h16v22H11zM5 7h6M5 12h6M5 17h6M5 22h6M27 6h6M27 11h6M27 17h6M27 22h6" />,
   timer: <path d="M10 3h18v22H10zM4 8h6M4 14h6M4 20h6M28 8h6M28 14h6M28 20h6" />,
   motor: <><circle cx="19" cy="14" r="10" /><path d="M14 18v-8l5 6 5-6v8M2 14h7M29 14h7" /></>,
   supply: <path d="M19 26V8M12 8h14M15 3h8M19 0v6" />,

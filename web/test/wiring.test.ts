@@ -40,8 +40,8 @@ describe('moving parts', () => {
         expect(joints(next), `${name}: ${p.id} ${what}`).toEqual(whole);
         expect(new Set(next.map((q) => q.id)).size).toBe(next.length);
       };
-      // The shield is made of the other circuits, so a sample of its parts is enough.
-      for (const p of parts.filter((_, i) => name !== 'Reflex shield' || i % 40 === 0)) {
+      // The shields are made of the other circuits, so a sample of their parts is enough.
+      for (const p of parts.filter((q, i) => !name.endsWith('shield') || i % 40 === 0 || q.type === 'decoder')) {
         for (const [dx, dy] of [[8, 0], [0, -8], [24, 8], [-24, 16], [40, 40], [-64, 0], [0, 64]]) check(p, movePart(parts, p.id, dx, dy), `by ${dx},${dy}`);
         if (canTurn(p)) check(p, reshape(parts, p.id, turned(p)), 'turned');
       }

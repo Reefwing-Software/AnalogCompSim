@@ -7,7 +7,7 @@ import { circuitToEasyEda } from '../src/easyedaCircuit';
 import { openFalstad } from '../src/falstad';
 import { type Project, emptyProject } from '../src/project';
 import { REFLEXES } from '../src/reflexes';
-import { netsOf, railWave, schematicCircuit, titleOf } from '../src/schematic';
+import { type Part, ends, netsOf, railWave, schematicCircuit, titleOf } from '../src/schematic';
 import stocked from '../src/stock.json';
 import { addPart, drawWire, movePart, removePart, reshape, swapped, turned } from '../src/wiring';
 import { readNetlist } from './netlist';
@@ -64,13 +64,29 @@ w 384 -32 384 0 0
 w 384 -32 260 -32 0
 w 260 -32 260 0 0
 `, 'Analog');
+/** A decoder with an output that nothing uses, a net on two outputs of its own, and gates with three and four inputs that share chips. */
+const decoder: Project = (() => {
+  const parts: Part[] = [{ id: 'U1', type: 'decoder', high: 5, from: [0, 0], to: [96, 112] }];
+  const chip = ends(parts[0]), join = (from: [number, number], to: [number, number]) => parts.push({ id: `W${parts.length}`, type: 'wire', from, to });
+  const name = (text: string, [x, y]: [number, number], dx: number) => parts.push({ id: `N${parts.length}`, type: 'label', name: text, from: [x, y], to: [x + dx, y] });
+  ['A0', 'A1', 'A2', 'E'].forEach((text, i) => parts.push({ id: text, type: 'input', name: text, on: false, high: 5, low: 0, from: chip[i], to: [chip[i][0] - 32, chip[i][1]] } as Part));
+  for (const k of [0, 1, 2, 3, 5, 6, 7]) name(`Y${k}`, chip[4 + k], 32);
+  [3, 4, 4, 3, 3].forEach((inputs, k) => {
+    const gate: Part = { id: `G${k}`, type: 'gate', kind: 'and', invert: true, inputs, pitch: 16, high: 5, from: [240, 100 * k], to: [336, 100 * k] };
+    parts.push(gate);
+    ends(gate).slice(0, inputs).forEach((at, i) => name(`Y${[0, 1, 2, 3, 5, 6, 7][(i * 2 + k) % 7]}`, at, -32));
+    name(`Z${k}`, gate.to, 32);
+  });
+  join([336, 0], [336, 24]);
+  return { ...emptyProject(), name: 'Decoder', schematic: { parts } };
+})();
 const PWM = REFLEXES['PWM generator'];
 /** The PWM generator with a MOSFET of either channel in place of its transistor, as the editor makes it. */
 const withMosfet = (pChannel: boolean): Project => {
   const { parts } = PWM.schematic!, q = parts.find((p) => p.type === 'transistor')!;
   return { ...PWM, schematic: { parts: reshape(parts, q.id, swapped({ ...q, pnp: pChannel, mirror: pChannel })) } };
 };
-const all: [string, Project][] = [...Object.entries(REFLEXES), ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['analog parts', analog]];
+const all: [string, Project][] = [...Object.entries(REFLEXES), ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['a decoder', decoder], ['analog parts', analog]];
 const s = (p: Project) => p.schematic!;
 
 /** The nets of a board as sets of pins, whatever they are called. */
@@ -86,6 +102,8 @@ const CHIPS: Record<string, { kind: 'and' | 'or' | 'xor'; invert: boolean; pins:
   '74HC04': { kind: 'and', invert: true, pins: [1, 2, 3, 4, 5, 6, 9, 8, 11, 10, 13, 12], each: 2 },
   '74HC08': { kind: 'and', invert: false, pins: quad.and, each: 3 }, '74HC32': { kind: 'or', invert: false, pins: quad.and, each: 3 },
   '74HC86': { kind: 'xor', invert: false, pins: quad.and, each: 3 }, '74HC00': { kind: 'and', invert: true, pins: quad.and, each: 3 },
+  '74HC10': { kind: 'and', invert: true, pins: [1, 2, 13, 12, 3, 4, 5, 6, 9, 10, 11, 8], each: 4 },
+  '74HC20': { kind: 'and', invert: true, pins: [1, 2, 4, 5, 6, 9, 10, 12, 13, 8], each: 5 },
   '74HC02': { kind: 'or', invert: true, pins: quad.nor, each: 3 },
 };
 const SIZES: Record<string, number> = { p: 1e-12, n: 1e-9, u: 1e-6, k: 1e3, M: 1e6 };
@@ -112,6 +130,11 @@ function rebuild(project: Project, board: CircuitBoard) {
         const mine = chip.pins.slice(k, k + chip.each).map(n);
         elements.push({ id: `${ref}.${k}`, type: 'gate', kind: chip.kind, invert: chip.invert, inputs: mine.slice(0, -1), out: mine.at(-1)!, high: 5 });
       }
+    } else if (value === '74HC138') {
+      expect([16, 8, 4, 5].map((k) => pins[k])).toEqual(['+5V', 'GND', 'GND', 'GND']);
+      // An output is low when the three select pins spell its number and pin 6 is high.
+      for (const [k, bit] of [[1, 1], [2, 2], [3, 4]]) elements.push({ id: `${ref}.n${bit}`, type: 'gate', kind: 'and', invert: true, inputs: [n(k)], out: `${ref} n${bit}`, high: 5 });
+      [15, 14, 13, 12, 11, 10, 9, 7].forEach((pin, y) => elements.push({ id: `${ref}.${pin}`, type: 'gate', kind: 'and', invert: true, inputs: [n(6), ...[[1, 1], [2, 2], [3, 4]].map(([k, bit]) => (y & bit ? n(k) : `${ref} n${bit}`))], out: n(pin), high: 5 }));
     } else if (value === 'TLC555') elements.push({ id: ref, type: 'timer', pins: [1, 2, 3, 4, 5, 6, 7, 8].map(n) });
     else if (ref.startsWith('RV')) {
       const a = settings.get(ref)!, ohms = valueOf(value);
@@ -146,7 +169,7 @@ describe('EasyEDA schematic of a drawn circuit', () => {
     if (name in REFLEXES) expect(alone.sort()).toEqual(board.parts.flatMap((q) => Object.entries(q.pins).filter(([, n]) => n.startsWith(OPEN)).map(([pin]) => `${q.ref}.${pin}`)).sort());
   });
 
-  test.each(all.filter(([, p]) => s(p).parts.some((q) => q.type === 'gate') && !s(p).parts.some((q) => q.type === 'timer')))('%s: the file has the same truth table as the drawing', (_, project) => {
+  test.each(all.filter(([, p]) => s(p).parts.some((q) => q.type === 'gate' || q.type === 'decoder') && !s(p).parts.some((q) => q.type === 'timer')))('%s: the file has the same truth table as the drawing', (_, project) => {
     const board = makeCircuitBoard(project), { elements, switches } = rebuild(project, board), nets = netsOf(s(project));
     const drivers = s(project).parts.filter((q) => q.type === 'input' || q.type === 'switch' || (q.type === 'rail' && q.shape !== 'constant'));
     const drawn = schematicCircuit(s(project)).circuit;
@@ -192,11 +215,14 @@ describe('EasyEDA schematic of a drawn circuit', () => {
   });
 });
 
-describe('the reflex shield as one board', () => {
-  const project = REFLEXES['Reflex shield'], board = makeCircuitBoard(project);
+describe.each([
+  ['Reflex shield', { '74HC04': 3, '74HC08': 13, '74HC32': 5 }],
+  ['Compact reflex shield', { '74HC138': 4, '74HC20': 2, '74HC10': 1, '74HC02': 1 }],
+])('%s as one board', (title, chips) => {
+  const project = REFLEXES[title], board = makeCircuitBoard(project);
   test('the file behaves as the drawing does while sensors come and go', () => {
     const { elements, switches } = rebuild(project, board), drawn = schematicCircuit(s(project)).circuit, nets = netsOf(s(project));
-    const names = ['ENABLE_1', 'ENABLE_4', 'FREEZE_REQ', 'AVOID_L_REQ', 'AVOID_R_REQ', 'APP_L_REQ', 'APP_R_REQ', 'PWM', 'EN_L', 'DIR_L', 'EN_R', 'DIR_R'];
+    const names = ['ENABLE_1', 'ENABLE_4', title === 'Reflex shield' ? 'FREEZE_REQ' : 'nFREEZE', 'AVOID_L_REQ', 'AVOID_R_REQ', 'APP_L_REQ', 'APP_R_REQ', 'PWM', 'EN_L', 'DIR_L', 'EN_R', 'DIR_R'];
     const label = (name: string) => s(project).parts.find((q) => q.type === 'label' && q.name === name)!.from;
     const file = engine.simulate({ elements, step: drawn.step }), original = engine.simulate(drawn), seen = new Set<string>();
     const all = [...switches].map(([pin, q]) => ({ pin, id: q.id, name: q.name, closed: q.closed }));
@@ -219,9 +245,10 @@ describe('the reflex shield as one board', () => {
   test('sensors, motors and power have connectors, and what joins the sheets has none', () => {
     expect(board.headers.map((h) => [h.title, h.signals.map((x) => x.name)])).toEqual([['Outputs', ['EN_L', 'DIR_L', 'EN_R', 'DIR_R']]]);
     expect(board.notes.join('\n')).toMatch(/SENSOR_1, SENSOR_2, SENSOR_3 and SENSOR_4 connect to the headers J1, J2, J3 and J4\./);
-    expect(board.notes.filter((n) => /pin 7/.test(n))).toEqual([expect.stringMatching(/^C\d+, C\d+, C\d+ and C\d+ \(10 µF\) empty straight through/)]);
+    // The timing capacitors are small enough for pin 7 of the timers.
+    expect(board.notes.filter((n) => /pin 7/.test(n))).toEqual([]);
     const values = new Map(partsList(board).map((l) => [l.part.value, l.refs.length]));
-    expect(['TLC555', 'DIP switch x4', '74HC04', '74HC08', '74HC32', 'Push button', 'Screw terminal'].map((v) => values.get(v) ?? 0)).toEqual([5, 4, 3, 13, 5, 0, 0]);
+    expect(Object.fromEntries([...values].filter(([v]) => /^74HC|TLC|switch|button|terminal/.test(v)))).toEqual({ TLC555: 5, 'DIP switch x4': 4, ...chips });
   });
   test('each nerve has a DIP switch of its own', () => {
     for (let n = 1; n <= 4; ++n) {
@@ -236,7 +263,7 @@ describe('circuits that were edited', () => {
     let seed = 7, count = 0;
     const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
     const step = () => (random(9) - 4) * 8;
-    for (const [name, { schematic }] of Object.entries(REFLEXES)) for (let round = 0; round < (name === 'Reflex shield' ? 2 : 12); ++round) {
+    for (const [name, { schematic }] of Object.entries(REFLEXES)) for (let round = 0; round < (name.endsWith('shield') ? 2 : 12); ++round) {
       let { parts } = schematic!;
       for (let k = 0; k < 8; ++k) {
         const p = parts[random(parts.length)], q = parts[random(parts.length)], what = random(6);
