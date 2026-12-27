@@ -6,8 +6,8 @@
 import { type Project, emptyProject } from './project';
 import { MOSFETS, type Part, netsOf } from './schematic';
 
-type At = [x: number, y: number];
-const SUPPLY = 5;
+export type At = [x: number, y: number];
+export const SUPPLY = 5;
 
 /** Values of a neuron. `input` is the resistor that its stimulus drives, and `leak` the one from its membrane to ground, if it has one. */
 export type Neuron = { farads: number; input: number; leak: number | null; reset: number };
@@ -21,11 +21,13 @@ export const FATIGUE = { fill: 330e3, farads: 4.7e-6, drain: 1.5e3 };
 /** How long a spike holds the other neuron down: a capacitor that a spike fills, and the resistor that empties it into a MOSFET's gate. */
 export const HOLD = { fill: 1e3, farads: 100e-9, empty: 220e3, pull: 1e3 };
 
-function drawing() {
+/** The parts of a new circuit, and ways to add to them. */
+export function drawing() {
   const parts: Part[] = [], counts = new Map<string, number>();
   const id = (prefix: string) => { const n = (counts.get(prefix) ?? 0) + 1; counts.set(prefix, n); return `${prefix}${n}`; };
   const wire = (...points: At[]) => points.slice(1).forEach((to, i) => parts.push({ id: id('W'), type: 'wire', from: points[i], to }));
-  const label = (name: string, from: At, side: 1 | -1) => parts.push({ id: id('N'), type: 'label', name, from, to: [from[0] + 32 * side, from[1]] });
+  /** A label to the right (1), to the left (-1) or above (0). */
+  const label = (name: string, from: At, side: 1 | 0 | -1) => parts.push({ id: id('N'), type: 'label', name, from, to: [from[0] + 32 * side, from[1] - (side ? 0 : 32)] });
   const resistor = (ohms: number, from: At, to: At) => parts.push({ id: id('R'), type: 'resistor', ohms, from, to });
   const capacitor = (farads: number, from: At, to: At) => parts.push({ id: id('C'), type: 'capacitor', farads, from, to });
   const diode = (from: At, to: At) => parts.push({ id: id('D'), type: 'diode', from, to });
@@ -87,7 +89,7 @@ function drawing() {
     label('HALF', at(432, 48), -1);
     return { low: at(368, 16), spike: at(528, 32), membrane: at(208, top) };
   };
-  return { parts, wire, label, resistor, capacitor, diode, ground, supply, title, stimulus, half, neuron, id };
+  return { parts, wire, label, resistor, capacitor, diode, ground, supply, title, opamp, stimulus, half, neuron, id };
 }
 
 function single(): Part[] {
@@ -164,7 +166,7 @@ function rhythm(): Part[] {
   return parts;
 }
 
-const circuit = (name: string, parts: Part[], probes: (string | At)[], step?: number): Project => {
+export const circuit = (name: string, parts: Part[], probes: (string | At)[], step?: number): Project => {
   const nets = netsOf({ parts });
   return { ...emptyProject(), name, probes: probes.map((p) => (typeof p === 'string' ? p : nets.at(p)!)), schematic: { parts, ...(step && { step }) } };
 };

@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
 
 ## Try it
 
@@ -115,8 +115,10 @@ These are in the **New** menu too. They are drawn with the same parts as the ref
 | Spiking neuron | A leaky integrate-and-fire neuron, with a potentiometer as its stimulus |
 | Winner-take-all | Three neurons. Only the one with the strongest stimulus fires |
 | Rhythm generator | Two neurons that fire in turn, as a half-centre oscillator does |
+| Steering crossbar | Turns light and wall sensors into the speeds of two wheels |
+| Letter reader | Tells which of three letters a grid of nine pixels looks like |
 
-`web/src/neurons.ts` holds the values and draws the circuits. Each neuron takes one MCP6002, which has two op amps:
+`web/src/neurons.ts` holds the values and draws the circuits. The crossbars are [below](#crossbars). Each neuron takes one MCP6002, which has two op amps:
 
 1. A capacitor is the membrane. The stimulus charges it through $R_{in}$, and it leaks through $R_{leak}$.
 2. The first op amp compares the membrane with a threshold. At $V_{hi} = 1.98$ V its output goes low, which starts a spike. A resistor and a diode then empty the capacitor, and at $V_{lo} = 1.00$ V the spike ends. A spike lasts about 1.2 ms.
@@ -133,6 +135,19 @@ Below about 3.4 V of stimulus, $V_\infty$ stays under $V_{hi}$ and the neuron is
 **Rhythm generator:** a spike turns on a MOSFET that holds the other neuron near 0 V for some tens of milliseconds. Each spike also takes charge from the capacitor that feeds its own neuron, so the neuron tires and its spikes come further apart. When a gap outlasts the hold, the other neuron takes over. One full cycle takes about 0.7 s, and the balance potentiometer favours one side.
 
 The tests compare the gaps with the equation to 1% and the spikes with ngspice. They also run the rhythm with parts that are off by their tolerances, and compare the spikes of each exported board with those of its drawing. Nothing has been measured on a real board yet. The membranes have a high impedance, so use a 10 MΩ probe on them.
+
+### Crossbars
+
+A crossbar multiplies a vector by a matrix in one step. Each input drives a column. Where a column meets a row, a resistor turns the input's voltage into a current, and the row adds the currents. A resistor cannot have a negative weight, so each output has two rows, one for positive weights and one for negative ones. One op amp for each row takes the difference. Voltages count from half of the supply, $V_0 = 2.5$ V, so an input below it is negative:
+
+$$V_i = V_0 + \sum_j w_{ij}\,(V_j - V_0), \qquad w_{ij} = \pm\frac{R_f}{R_{ij}}$$
+
+`web/src/crossbar.ts` holds the weights as tables and draws the circuit from them. To change a weight in the editor, click its resistor and set another value: half the resistance is twice the weight.
+
+- **Steering crossbar:** a left and a right sensor for light and for walls, and a constant that drives ahead. A wheel stops at 2.5 V. The weights turn the robot towards light and away from walls. Those for walls are 0.2 and those for light 0.15, so a wall wins when both are as strong.
+- **Letter reader:** click the pixels to draw a T, an L or an X. Every pixel that agrees with a letter raises that letter's output by 0.25 V, and every other one lowers it by as much, so a perfect match gives 4.75 V. The highest output is the best match.
+
+The tests compare every output with the equation to 5 mV, and with the exported board. They also check that each letter is still read with any one pixel wrong and resistors that are off by 1%. The outputs are not measured on a real board yet. The weights are fixed resistors, not memristors, so they cannot learn.
 
 ## Drawing and editing
 

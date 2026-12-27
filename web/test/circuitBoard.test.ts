@@ -5,6 +5,7 @@ import { partsCsv, partsList } from '../src/board';
 import { type CircuitBoard, OPEN, boardProblem, makeCircuitBoard } from '../src/circuitBoard';
 import { circuitToEasyEda } from '../src/easyedaCircuit';
 import { openFalstad } from '../src/falstad';
+import { CROSSBARS } from '../src/crossbar';
 import { NEURAL } from '../src/neurons';
 import { type Project, emptyProject } from '../src/project';
 import { REFLEXES } from '../src/reflexes';
@@ -104,7 +105,7 @@ const followers: Project = (() => {
   });
   return { ...emptyProject(), name: 'Followers', schematic: { parts } };
 })();
-const all: [string, Project][] = [...Object.entries(REFLEXES), ...Object.entries(NEURAL), ['followers', followers], ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['a decoder', decoder], ['analog parts', analog]];
+const all: [string, Project][] = [...Object.entries(REFLEXES), ...Object.entries(NEURAL), ...Object.entries(CROSSBARS), ['followers', followers], ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['a decoder', decoder], ['analog parts', analog]];
 const s = (p: Project) => p.schematic!;
 
 /** The nets of a board as sets of pins, whatever they are called. */
@@ -338,6 +339,12 @@ describe('circuits with op amps', () => {
     expect(drawn.flat().length).toBeGreaterThan(3);
     expect(file.map((x) => x.length)).toEqual(drawn.map((x) => x.length));
     file.forEach((x, k) => x.forEach((t, i) => expect(Math.abs(t - drawn[k][i])).toBeLessThan(1e-3)));
+  });
+  test.each(Object.entries(CROSSBARS))('%s: the board gives the outputs of the drawing', (_, project) => {
+    const { elements } = rebuild(project, makeCircuitBoard(project)), sims = [elements, schematicCircuit(s(project)).circuit.elements].map((list) => engine.simulate({ elements: list, step: 5e-6 }));
+    for (const sim of sims) sim.run({ samples: 1, stride: 400, probes: [] });
+    for (const n of project.probes) expect(Math.abs(sims[0].voltage(n) - sims[1].voltage(n)), n).toBeLessThan(0.01);
+    expect(new Set(project.probes.map((n) => sims[0].voltage(n).toFixed(1))).size).toBeGreaterThan(1);
   });
   test('an op amp follows its input each way round, and one that nothing uses stays low', () => {
     const board = makeCircuitBoard(followers), { elements } = rebuild(followers, board), file = engine.simulate({ elements, step: 5e-6 }), drawn = engine.simulate(schematicCircuit(s(followers)).circuit);
