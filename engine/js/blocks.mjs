@@ -47,6 +47,7 @@ function component(b, { opamp, nearestOhms = nearestE96 }) {
     const farads = b.farads ?? 100e-9;
     parts.push({ id: inner('C1'), type: 'capacitor', nodes: [b.out, sum], farads, initial: b.initial ?? 0 });
     perGain = 1 / farads; // R = 1 / (k C)
+    if (b.reset) return [...parts, ...withReset(b, b.reset, inner, sum, round, perGain)];
   } else {
     const ohms = b.ohms ?? 10e3;
     parts.push({ id: inner('Rf'), type: 'resistor', nodes: [b.out, sum], ohms });
@@ -59,9 +60,27 @@ function component(b, { opamp, nearestOhms = nearestE96 }) {
   return parts;
 }
 
+// An integrator with a reset switch. While it runs, S1 connects the input resistor. During a reset S1 opens and S2
+// connects R3 across the capacitor, so the output settles at -(R3 / R2) times the supply that R2 comes from.
+const OPEN = 1e9;
+function withReset(b, reset, inner, sum, round, perGain) {
+  if (b.inputs.length !== 1) throw new Error(`${b.id}: an integrator with a reset switch has one input.`);
+  const [input] = b.inputs;
+  if (!(input.gain > 0)) throw new Error(`${b.id}: a component block needs input gains above zero.`);
+  const resistor = (name, from, to, ohms) => ({ id: inner(name), type: 'resistor', nodes: [from, to], ohms });
+  return [
+    resistor('R1', input.node, inner('in'), round(perGain / input.gain - reset.onOhms)),
+    resistor('S1', inner('in'), sum, reset.held ? OPEN : reset.onOhms),
+    resistor('S2', inner('start'), sum, reset.held ? reset.onOhms : OPEN),
+    resistor('R3', b.out, inner('start'), reset.ohms),
+    ...(reset.start ? [resistor('R2', reset.start.node, inner('start'), reset.start.ohms)] : []),
+  ];
+}
+
 function ideal(b) {
   if (b.type === 'coefficient') return [{ id: b.id, type: 'sum', out: b.out, inputs: [{ node: b.input, gain: b.gain }] }];
   const inputs = b.inputs.map((i) => ({ node: i.node, gain: -i.gain }));
+  if (b.reset?.held) return [{ id: b.id, type: 'voltage', nodes: [b.out, 'gnd'], wave: { kind: 'dc', offset: b.initial ?? 0 } }];
   return [b.type === 'integrator'
     ? { id: b.id, type: 'integral', out: b.out, inputs, initial: b.initial ?? 0 }
     : { id: b.id, type: 'sum', out: b.out, inputs }];

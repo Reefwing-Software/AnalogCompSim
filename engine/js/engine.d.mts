@@ -14,8 +14,10 @@ export type PrimitiveElement =
   | { id: string; type: 'opamp'; plus: string; minus: string; out: string; model?: Partial<OpAmpModel> }
   | { id: string; type: 'sum'; out: string; inputs: WeightedInput[] }
   | { id: string; type: 'integral'; out: string; inputs: WeightedInput[]; initial?: number };
+/** The reset circuit of an integrator. `start` is a resistor from a supply, and is left out for a start at 0 V. */
+export type Reset = { held: boolean; onOhms: number; ohms: number; start?: { node: string; ohms: number } };
 export type BlockElement =
-  | { id: string; type: 'integrator'; out: string; inputs: WeightedInput[]; initial?: number; farads?: number; exactParts?: boolean; level?: Level }
+  | { id: string; type: 'integrator'; out: string; inputs: WeightedInput[]; initial?: number; farads?: number; reset?: Reset; exactParts?: boolean; level?: Level }
   | { id: string; type: 'summer'; out: string; inputs: WeightedInput[]; ohms?: number; exactParts?: boolean; level?: Level }
   | { id: string; type: 'coefficient'; out: string; input: string; gain: number; ohms?: number; level?: Level };
 export type Level = 'ideal' | 'component';

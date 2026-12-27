@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { usePaint } from './canvas';
 import { drawDiagram, drawParts, line } from './draw';
 import { type Editor, SPEEDS, useEditor } from './editor';
-import { type Camera, PARTS_BOX, type Point, blockAt, diagramBox, frame, inPort, inPortAt, outPort, outPortAt, route, wireAt } from './geometry';
+import { type Camera, type Point, blockAt, diagramBox, frame, inPort, inPortAt, outPort, outPortAt, partsBox, route, wireAt } from './geometry';
 import type { Block, Project } from './project';
 import { pageTheme } from './theme';
 
@@ -24,7 +24,8 @@ export function Stage({ editor }: { editor: Editor }) {
   const fit = useCallback(() => {
     const { width, height } = canvas.current!.getBoundingClientRect();
     const { open, project } = editor.state;
-    if (width) camera.current = frame(open ? PARTS_BOX : diagramBox(project), width, height, [open ? 64 : 24, 24, bar.current!.offsetHeight + 28, 24]);
+    const block = editor.block(open);
+    if (width) camera.current = frame(block ? partsBox(block.type) : diagramBox(project), width, height, [block ? 64 : 24, 24, bar.current!.offsetHeight + 28, 24]);
   }, [editor]);
   useEffect(fit, [fit, s.fit]);
   useEffect(() => {
@@ -146,6 +147,9 @@ export function Stage({ editor }: { editor: Editor }) {
       <div id="bar" ref={bar}>
         <button className="main" onClick={() => editor.set({ playing: !s.playing })}>{s.playing ? 'Pause' : 'Run'}</button>
         <button onClick={editor.restart}>Restart</button>
+        {(s.held || s.project.blocks.some((b) => b.type === 'integrator')) && (
+          <button aria-pressed={s.held} title="Hold every integrator at its start value" onClick={() => editor.hold(!s.held)}>Reset</button>
+        )}
         <select aria-label="Simulation speed" value={s.speed} onChange={(e) => editor.set({ speed: Number(e.target.value) })}>
           {SPEEDS.map((v) => <option key={v} value={v}>{v * 1000} ms/s</option>)}
         </select>

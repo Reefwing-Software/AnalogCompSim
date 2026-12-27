@@ -2,7 +2,7 @@
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import type { Engine } from '../../engine/js/engine.mjs';
 import { Flow, type Pen, drawDiagram, drawParts } from './draw';
-import { PARTS_BOX, diagramBox, frame } from './geometry';
+import { diagramBox, frame, partsBox } from './geometry';
 import type { Project } from './project';
 import { Runner } from './runner';
 import { type ScopeOptions, drawScope } from './scope';
@@ -23,7 +23,7 @@ function draw(g: Pen, width: number, height: number, scale: number, run: Runner,
   g.setTransform(scale, 0, 0, scale, 0, 0);
   g.fillStyle = t.bg;
   g.fillRect(0, 0, w, h);
-  const camera = frame(block ? PARTS_BOX : diagramBox(p), w, split, [16, 20, 8, 20]);
+  const camera = frame(block ? partsBox(block.type) : diagramBox(p), w, split, [16, 20, 8, 20]);
   g.save();
   g.translate(w / 2, split / 2);
   g.scale(camera.zoom, camera.zoom);

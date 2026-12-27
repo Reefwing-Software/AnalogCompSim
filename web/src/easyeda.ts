@@ -1,6 +1,6 @@
 // Writes a board as an EasyEDA Standard schematic, which EasyEDA Pro can also import.
 // The symbols are our own. Each part names a footprint in EasyEDA's library, so "Convert to PCB" finds it.
-import { type Board, GND, MINUS, PLUS, type Package, type Placed, type Section } from './board';
+import { type Board, type Control, GND, MINUS, PLUS, type Package, type Placed, SWITCH_PINS, type Section } from './board';
 
 type XY = readonly [x: number, y: number];
 type Side = 'left' | 'right' | 'top' | 'bottom';
@@ -84,6 +84,26 @@ class Sheet {
       this.pin('3', x, y, 'top'), this.pin('2', x + 30, y + 30, 'right'), this.pin('1', x, y + 60, 'bottom'),
     ]);
   }
+  /** Drawn as part of the DG403, open or closed as it is during a run. */
+  contact(x: number, y: number, [left, right]: readonly [string, string], closed: boolean) {
+    return [
+      this.line([x + 10, y], [x + 28, closed ? y : y - 8]), this.line([x + 28, y - 3], [x + 28, y], [x + 30, y]),
+      this.pin(left, x, y, 'left', { shown: true }), this.pin(right, x + 40, y, 'right', { shown: true }),
+    ];
+  }
+  button(p: Placed, x: number, y: number) {
+    this.part(p, x, y, [x + 8, y - 22], [
+      this.line([x + 10, y], [x + 10, y + 20]), this.line([x + 50, y], [x + 50, y + 20]), this.line([x + 10, y + 10], [x + 20, y + 10]), this.line([x + 40, y + 10], [x + 50, y + 10]),
+      this.line([x + 18, y + 4], [x + 42, y + 4]), this.line([x + 30, y + 4], [x + 30, y - 4]),
+      this.pin('1', x, y, 'left', { shown: true }), this.pin('2', x, y + 20, 'left', { shown: true }), this.pin('3', x + 60, y, 'right', { shown: true }), this.pin('4', x + 60, y + 20, 'right', { shown: true }),
+    ]);
+  }
+  regulator(p: Placed, x: number, y: number) {
+    this.part(p, x, y, [x + 12, y - 25], [
+      this.line([x + 10, y - 10], [x + 70, y - 10], [x + 70, y + 20], [x + 10, y + 20], [x + 10, y - 10]),
+      this.pin('3', x, y, 'left', { shown: true, name: 'IN' }), this.pin('1', x + 80, y, 'right', { shown: true, name: 'OUT' }), this.pin('2', x + 40, y + 30, 'bottom'),
+    ]);
+  }
   header(p: Placed, x: number, y: number) {
     const three = '3' in p.pins, bottom = y + (three ? 30 : 10);
     this.part(p, x, y, [x + 12, y - 25], [
@@ -105,12 +125,45 @@ function symbolId(p: Placed): string {
   return id;
 }
 
-const CELL = 420, ROW = 210;
+const CELL = 480, ROW = 210;
+/** Extra room for the reset circuit above an integrator, and how far its op amp moves right to fit the input switch. */
+const LIFT = 100, SHIFT = 60, TALL = 400;
 
 /** Wires and parts around one op amp. The op amp itself is drawn by `packageRow`. */
-function drawSection(s: Sheet, x: number, y: number, section: Section, amp: Placed, k: number) {
-  const { inputs, feedback, block } = section;
-  s.text(x, y + 8, `${section.title} (${amp.ref}, op amp ${'AB'[k]})`);
+function drawSection(s: Sheet, x: number, top: number, section: Section, { amp, switches }: Package, k: number) {
+  const { inputs, feedback, block, reset } = section, y = top + (switches ? LIFT : 0);
+  s.text(x, top + 8, `${section.title} (${amp.ref}, op amp ${'AB'[k]})`);
+  if (reset) {
+    s.net(x, y + 90, inputs[0].pins[1]);
+    s.wire([x, y + 90], [x + 80, y + 90]);
+    s.resistor(inputs[0], x + 80, y + 90);
+    s.wire([x + 120, y + 90], [x + 130, y + 90]);
+    x += SHIFT;
+    const w = (...points: XY[]) => s.wire(...points.map(([a, b]): XY => [x + a, y + b]));
+    w([110, 90], [180, 90]);
+    w([150, 90], [150, 40], [200, 40]);
+    w([150, 40], [150, -30], [160, -30]);
+    w([200, -30], [220, -30]);
+    s.join(x + 150, y + 90); s.join(x + 150, y + 40);
+    s.capacitor(feedback!, x + 200, y + 40);
+    s.resistor(reset.across, x + 220, y - 30);
+    w([260, -30], [270, -30], [270, 40]);
+    w([240, 40], [270, 40], [270, 100]);
+    s.join(x + 270, y + 40);
+    if (reset.start) {
+      s.net(x + 80, y - 75, reset.start.pins[1]);
+      w([80, -75], [120, -75]);
+      s.resistor(reset.start, x + 120, y - 75);
+      w([160, -75], [210, -75], [210, -30]);
+      s.join(x + 210, y - 30);
+    }
+    w([180, 110], [170, 110], [170, 130]);
+    s.net(x + 170, y + 130, GND);
+    w([260, 100], [300, 100]);
+    s.join(x + 270, y + 100);
+    s.net(x + 300, y + 100, amp.pins[k ? 7 : 1]);
+    return;
+  }
   const w = (...points: XY[]) => s.wire(...points.map(([a, b]): XY => [x + a, y + b]));
   if (feedback) {
     inputs.forEach((r, i) => {
@@ -144,10 +197,10 @@ function drawSection(s: Sheet, x: number, y: number, section: Section, amp: Plac
   } else w([260, 100], [270, 100]);
 }
 
-/** Two capacitors, one from each supply to ground. */
-function supplyCapacitors(s: Sheet, x: number, y: number, [plus, minus]: [Placed, Placed]) {
-  s.net(x, y, PLUS); s.wire([x, y], [x + 40, y]); s.capacitor(plus, x + 40, y);
-  s.net(x, y + 50, MINUS); s.wire([x, y + 50], [x + 40, y + 50]); s.capacitor(minus, x + 40, y + 50);
+/** Two capacitors to ground, each from the net on its first pin. */
+function supplyCapacitors(s: Sheet, x: number, y: number, [plus, minus]: readonly [Placed, Placed]) {
+  s.net(x, y, plus.pins[1]); s.wire([x, y], [x + 40, y]); s.capacitor(plus, x + 40, y);
+  s.net(x, y + 50, minus.pins[1]); s.wire([x, y + 50], [x + 40, y + 50]); s.capacitor(minus, x + 40, y + 50);
   s.wire([x + 80, y], [x + 110, y], [x + 110, y + 50]);
   s.wire([x + 80, y + 50], [x + 110, y + 50]);
   s.wire([x + 110, y + 50], [x + 110, y + 70]);
@@ -157,8 +210,9 @@ function supplyCapacitors(s: Sheet, x: number, y: number, [plus, minus]: [Placed
 
 /** One TL072: both op amps, its supply pins and its decoupling. */
 function packageRow(s: Sheet, x: number, y: number, p: Package) {
-  p.sections.forEach((section, k) => drawSection(s, x + CELL * k, y, section, p.amp, k));
-  const triangle = (ox: number, [minus, plus, out]: [string, string, string]) => {
+  p.sections.forEach((section, k) => drawSection(s, x + CELL * k, y, section, p, k));
+  const lift = p.switches ? LIFT : 0, shift = p.sections.map((section) => (section.reset ? SHIFT : 0));
+  const triangle = (ox: number, y: number, [minus, plus, out]: [string, string, string]) => {
     const left = ox + 190, top = y + 75;
     return [
       s.line([left, top], [left, top + 50], [left + 60, top + 25], [left, top]),
@@ -167,8 +221,8 @@ function packageRow(s: Sheet, x: number, y: number, p: Package) {
     ];
   };
   const px = x + 2 * CELL;
-  s.part(p.amp, x + 180, y + 90, [x + 205, y + 130], [
-    ...triangle(x, ['2', '3', '1']), ...triangle(x + CELL, ['6', '5', '7']),
+  s.part(p.amp, x + shift[0] + 180, y + lift + 90, [x + shift[0] + 205, y + lift + 130], [
+    ...triangle(x + shift[0], y + lift, ['2', '3', '1']), ...triangle(x + CELL + shift[1], y + lift, ['6', '5', '7']),
     s.line([px + 50, y + 50], [px + 90, y + 50], [px + 90, y + 120], [px + 50, y + 120], [px + 50, y + 50]),
     s.pin('8', px + 40, y + 60, 'left', { shown: true, name: 'V+' }), s.pin('4', px + 40, y + 110, 'left', { shown: true, name: 'V-' }),
   ]);
@@ -176,6 +230,62 @@ function packageRow(s: Sheet, x: number, y: number, p: Package) {
   s.net(px, y + 60, PLUS); s.wire([px, y + 60], [px + 40, y + 60]);
   s.net(px, y + 110, MINUS); s.wire([px, y + 110], [px + 40, y + 110]);
   supplyCapacitors(s, px + 130, y + 60, p.decoupling);
+  if (p.switches) drawSwitches(s, x, y, p, p.switches);
+}
+
+/** The DG403: a pair of switches beside each integrator, and its supply and control pins under those of the op amp. */
+function drawSwitches(s: Sheet, x: number, top: number, p: Package, { chip, decoupling }: NonNullable<Package['switches']>) {
+  const y = top + LIFT, px = x + 2 * CELL, py = top + 185, used = p.sections.map((section) => !!section.reset);
+  const left = ['11', '12', '14', '15', '10'], right = ['13', '2', '7', ...(used[1] ? [] : [...SWITCH_PINS[1].input, ...SWITCH_PINS[1].reset])];
+  const names: Record<string, string> = { 11: 'V+', 12: 'VL', 14: 'V-', 15: 'IN1', 10: 'IN2', 13: 'GND', 2: 'NC', 7: 'NC', 9: 'S2', 8: 'D2', 5: 'S4', 6: 'D4' };
+  const bottom = py + 20 * Math.max(left.length, right.length) - 10;
+  s.text(px, py - 22, `${chip.ref} supply and control`);
+  const contacts = SWITCH_PINS.flatMap((pair, k) => {
+    const ox = x + CELL * k + SHIFT;
+    return used[k] ? [...s.contact(ox + 70, y + 90, pair.input, true), ...s.contact(ox + 160, y - 30, [pair.reset[1], pair.reset[0]], false)] : [];
+  });
+  s.part(chip, px + 40, py, [px + 52, bottom + 12], [
+    ...contacts, s.line([px + 50, py - 10], [px + 110, py - 10], [px + 110, bottom], [px + 50, bottom], [px + 50, py - 10]),
+    ...left.map((n, i) => s.pin(n, px + 40, py + 20 * i, 'left', { shown: true, name: names[n] })),
+    ...right.map((n, i) => s.pin(n, px + 120, py + 20 * i, 'right', { shown: true, name: names[n] })),
+  ]);
+  left.forEach((n, i) => { s.net(px, py + 20 * i, chip.pins[n]); s.wire([px, py + 20 * i], [px + 40, py + 20 * i]); });
+  right.forEach((_, i) => {
+    const row = py + 20 * i;
+    s.wire([px + 120, row], [px + 135, row], [px + 135, row + 20]);
+    if (i) s.join(px + 135, row);
+  });
+  s.net(px + 135, py + 20 * right.length, GND);
+  supplyCapacitors(s, px + 180, py, [decoupling[0], decoupling[1]]);
+  s.net(px + 180, py + 110, decoupling[2].pins[1]);
+  s.wire([px + 180, py + 110], [px + 220, py + 110]);
+  s.capacitor(decoupling[2], px + 220, py + 110);
+  s.wire([px + 260, py + 110], [px + 290, py + 110], [px + 290, py + 130]);
+  s.net(px + 290, py + 130, GND);
+}
+
+/** The 5 V regulator, then the pull-up, button and connector of the reset line. */
+function drawControl(s: Sheet, x: number, y: number, c: Control) {
+  s.text(x, y + 8, `5 V for the switches`);
+  s.net(x, y + 60, c.regulator.pins[3]); s.wire([x, y + 60], [x + 40, y + 60]);
+  s.regulator(c.regulator, x + 40, y + 60);
+  s.wire([x + 120, y + 60], [x + 150, y + 60]); s.net(x + 150, y + 60, c.regulator.pins[1]);
+  s.net(x + 80, y + 90, GND);
+  supplyCapacitors(s, x + 200, y + 60, c.decoupling);
+  const bx = x + 380;
+  s.text(bx, y + 8, 'Reset button: hold, then release to run');
+  s.net(bx, y + 40, c.pullUp.pins[1]); s.wire([bx, y + 40], [bx + 40, y + 40]);
+  s.resistor(c.pullUp, bx + 40, y + 40);
+  s.wire([bx + 80, y + 40], [bx + 120, y + 40]);
+  s.wire([bx + 120, y + 40], [bx + 160, y + 40]); s.net(bx + 160, y + 40, c.pullUp.pins[2]);
+  s.wire([bx + 120, y + 40], [bx + 120, y + 90]);
+  s.join(bx + 120, y + 40);
+  s.button(c.button, bx + 120, y + 90);
+  s.wire([bx + 120, y + 90], [bx + 120, y + 110]); s.join(bx + 120, y + 90);
+  s.wire([bx + 180, y + 90], [bx + 180, y + 110]);
+  s.wire([bx + 180, y + 110], [bx + 180, y + 130]); s.join(bx + 180, y + 110);
+  s.net(bx + 180, y + 130, GND);
+  connectorRow(s, bx + 260, y, c.header, 'Reset input: pull low to reset');
 }
 
 function connectorRow(s: Sheet, x: number, y: number, header: Placed, title: string) {
@@ -194,10 +304,11 @@ export function toEasyEda(board: Board): string {
   s.text(left, 48, 'Made with AnalogCompSim. Check the schematic before you order a board.');
   s.text(left, 62, 'Footprints: JLCEDA/EasyEDA Official Library, https://lceda.cn/ and https://easyeda.com');
   let y = 90;
-  for (const p of board.packages) { packageRow(s, left, y, p); y += ROW; }
+  for (const p of board.packages) { packageRow(s, left, y, p); y += p.switches ? TALL : ROW; }
   connectorRow(s, left, y, board.supply.header, 'Power input, ±12 V');
   supplyCapacitors(s, left + 220, y + 60, board.supply.bulk);
-  y += 160;
+  if (board.control) drawControl(s, left + 400, y, board.control);
+  y += 180;
   board.connectors.forEach((c, i) => connectorRow(s, left + 260 * (i % 4), y + 130 * Math.floor(i / 4), c.header, c.title));
 
   const [width, height] = s.size;

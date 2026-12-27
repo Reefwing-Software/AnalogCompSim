@@ -19,6 +19,8 @@ export type State = {
   /** The block whose components are shown, or null for the diagram. */
   open: string | null;
   playing: boolean;
+  /** Whether every integrator is held at its start value. */
+  held: boolean;
   compare: Compare;
   xy: boolean;
   window: number;
@@ -46,7 +48,7 @@ export class Editor {
     this.engine = engine;
     this.run = new Runner(engine, project);
     this.state = {
-      project, selection: null, open: null, playing, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
+      project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
       undo: [], redo: [], problem: this.run.error, notice: null, fit: 0,
     };
     this.run.advance(0.015); // so there is something to see before the first frame
@@ -135,6 +137,7 @@ export class Editor {
 
   // ---- whole projects
   load(project: Project) {
+    this.hold(false);
     this.change(project, { selection: null, open: null, notice: null, fit: this.state.fit + 1 });
     this.restart();
   }
@@ -149,6 +152,7 @@ export class Editor {
 
   // ---- running and viewing
   restart = () => { this.run.restart(); this.set({ problem: this.run.error }); };
+  hold(held: boolean) { this.run.hold(held); this.set({ held, problem: this.run.error }); }
   enter(id: string | undefined) {
     const b = this.block(id ?? null);
     if (b && b.type !== 'source') this.set({ open: b.id, selection: { block: b.id }, fit: this.state.fit + 1 });

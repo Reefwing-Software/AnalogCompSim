@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
-import { engineering, integratorOhms, partTotals, partsOf, summerOhms } from './circuit';
+import { engineering, integratorGain, integratorOhms, partTotals, partsOf, startVolts, summerOhms } from './circuit';
 import { hasBoard } from './board';
+import { volts } from './draw';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, type Block, CAPACITORS, LIMITS, type SourceShape } from './project';
 
@@ -71,7 +72,8 @@ function Settings({ block: b, editor }: { block: Block; editor: Editor }) {
           <NumberField label="Gain (per second)" value={b.gain} limits={LIMITS.gain} step={50} onChange={(gain) => edit({ gain })} />
           <NumberField label="Start value (V)" value={b.initial} limits={LIMITS.initial} step={0.5} onChange={(initial) => { edit({ initial }); editor.restart(); }} />
           <Choice label="Capacitor" value={b.farads} options={CAPACITORS.map((c) => [c, engineering(c, 'F')])} onChange={(farads) => edit({ farads })} />
-          <p>Nearest resistor in stock: {engineering(ohms, 'Ω')} ({rounding(b.gain, 1 / (ohms * b.farads), ' per second')}).</p>
+          <p>The reset circuit starts the output at {volts(startVolts(b))}.</p>
+          <p>Nearest resistor in stock: {engineering(ohms, 'Ω')} ({rounding(b.gain, integratorGain(b), ' per second')}).</p>
         </>
       );
     }
@@ -126,7 +128,6 @@ export function Inspector({ editor, onBoard }: { editor: Editor; onBoard: () => 
           {!s.open && <button onClick={() => editor.remove()}>Delete block</button>}
         </div>
         {parts.length > 0 && <><h3>Parts</h3><Table rows={parts} /></>}
-        {b.type === 'integrator' && <small>On a board, the start value needs a reset switch. It is not in this circuit yet, so an exported board starts near zero.</small>}
       </>
     );
   } else if (selection && 'wire' in selection) {

@@ -11,6 +11,9 @@ const chosen = (p: Chosen): Part => ({ ...p, stock: (stocked.stock as Record<str
 export const CHECKED = stocked.checked;
 
 export const OP_AMP = chosen({ lcsc: 'C67473', mpn: 'TL072CDR', maker: 'Texas Instruments', value: 'TL072CDR', footprint: 'SOIC-8_L4.9-W3.9-P1.27-LS6.1-BL', footprintId: '1012bfc264ed4c3c95b7659697ddf346' });
+export const SWITCHES = chosen({ lcsc: 'C145284', mpn: 'DG403DY-T1-E3', maker: 'Vishay', value: 'DG403DY', footprint: 'SOIC-16_L9.9-W3.9-P1.27-LS6.0-BL', footprintId: '5cafa9ae5a9e4b2ab529c9f08b47eb94' });
+export const REGULATOR = chosen({ lcsc: 'C42738', mpn: 'L78L05ABUTR', maker: 'STMicroelectronics', value: 'L78L05', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.2-TL', footprintId: '78bceec4000c401c8ca0a540a24beebd' });
+export const BUTTON = chosen({ lcsc: 'C318884', mpn: 'TS-1187A-B-A-B', maker: 'XKB Connection', value: 'Push button', footprint: 'SW-SMD_4P-L5.1-W5.1-P3.70-LS6.5-TL_H1.5', footprintId: '5b5b16d7faee41f894243f3dab7ab98e' });
 export const TRIMMER = chosen({ lcsc: 'C34846', mpn: '3296W-1-103LF', maker: 'Bourns', value: '10kΩ', footprint: 'RES-ADJ-TH_3296W', footprintId: '5e404972447a403ca43a83aeb15e254e' });
 export const DECOUPLING = chosen({ lcsc: 'C77055', mpn: 'GRM188R71H104KA93D', maker: 'muRata', value: '100nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' });
 export const BULK = chosen({ lcsc: 'C15850', mpn: 'CL21A106KAYNNNE', maker: 'Samsung', value: '10uF', footprint: 'C0805', footprintId: '2ee8eb13a0124a108e622ce40c0c25a8' });
@@ -43,6 +46,11 @@ export function resistor(ohms: number): Part {
  */
 export const TL072: OpAmpModel = { gain: 2e5, bandwidth: 5.25e6, slew: 20e6, maxOut: 10.5, minOut: -10.5, offset: 0, outputOhms: 125 };
 export const TYPICAL_OFFSET = 3e-3;
+/** The TL072 board runs from plus and minus this. */
+export const SUPPLY = 12;
+/** DG403 on-resistance: typical value from the Vishay data sheet (61562). */
+export const SWITCH_OHMS = 30;
+export const RESET_OHMS = 10e3;
 /** The data sheet gives output swing for loads down to this. */
 export const MINIMUM_LOAD = 2e3;
 export const TRACK = 10e3, FEEDBACK = 10e3;

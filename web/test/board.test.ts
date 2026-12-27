@@ -2,9 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { type PrimitiveElement, loadEngine } from '../../engine/js/engine.mjs';
 import { type Board, makeBoard, netNames, partsCsv, partsList } from '../src/board';
-import { nodeOf, toCircuit } from '../src/circuit';
+import { nodeOf, startVolts, toCircuit } from '../src/circuit';
 import { toEasyEda } from '../src/easyeda';
-import { MINIMUM_LOAD, OP_AMP, TL072, nearestOhms, resistor } from '../src/parts';
+import { MINIMUM_LOAD, OP_AMP, SWITCHES, TL072, nearestOhms, resistor } from '../src/parts';
 import { BLOCK_TYPES, EXAMPLES, LIMITS, type Project, newBlock } from '../src/project';
 import stocked from '../src/stock.json';
 import { readNetlist } from './netlist';
@@ -17,7 +17,7 @@ const change = (p: Project, id: string, values: object): Project => ({ ...p, blo
 const mixed: Project = {
   name: 'Mixed ~^^`#@$ "test"', partSet: 0, probes: ['summer', 'coefficient'],
   blocks: [...BLOCK_TYPES.map((t, i) => newBlock(t, t, t === 'inverter' ? 'GND' : t === 'summer' ? 'U1 A' : t === 'coefficient' ? 'µ~`' : 'Same name', 100 * i, 0)),
-    { ...newBlock('integrator', 'slow', 'Same name', 0, 0), farads: 1e-6, gain: 10 } as Project['blocks'][number],
+    { ...newBlock('integrator', 'slow', 'Same name', 0, 0), farads: 1e-6, gain: 10, initial: -7 } as Project['blocks'][number],
     { ...newBlock('integrator', 'fast', 'Fast', 0, 0), farads: 10e-9, gain: 9000 } as Project['blocks'][number]],
   wires: [
     { from: 'source', to: 'summer', port: 0 }, { from: 'summer', to: 'coefficient', port: 0 }, { from: 'coefficient', to: 'integrator', port: 0 },
@@ -48,17 +48,19 @@ describe('EasyEDA schematic', () => {
     for (const net of ['GND', '+12V', '-12V']) expect(read.nets.has(net)).toBe(true);
   });
 
-  test.each(all)('%s: the circuit read back from the file behaves as simulated', (_, project) => {
+  test.each(all.flatMap(([name, project]) => [[name, 'running', project] as const, [name, 'in reset', project] as const]))('%s, %s: the circuit read back from the file behaves as simulated', (_, mode, project) => {
+    const held = mode === 'in reset';
     const board = makeBoard(project), { parts } = readNetlist(toEasyEda(board)), names = netNames(project);
     const node = (net: string) => (net === 'GND' ? 'gnd' : net);
     const ohmsOf = (lcsc: string) => stocked.resistors.find((r) => r[1] === lcsc)![0] as number;
     const farads: Record<string, number> = { '10nF': 10e-9, '100nF': 100e-9, '1uF': 1e-6, '10uF': 10e-6 };
-    const starts = new Map(board.packages.flatMap((p) => p.sections).flatMap((s) => (s.block?.type === 'integrator' ? [[s.feedback!.ref, s.block.initial] as const] : [])));
+    // A run begins from the start values; a reset begins from 0 V and has to reach them.
+    const starts = new Map(board.packages.flatMap((p) => p.sections).flatMap((s) => (s.block?.type === 'integrator' ? [[s.feedback!.ref, held ? 0 : startVolts(s.block)] as const] : [])));
     const settings = new Map(board.packages.flatMap((p) => p.sections).flatMap((s) => (s.block?.type === 'coefficient' ? [[s.inputs[0].ref, s.block.value] as const] : [])));
     const elements: PrimitiveElement[] = [
       { id: 'plus', type: 'voltage', nodes: ['+12V', 'gnd'], wave: { kind: 'dc', offset: 12 } },
       { id: 'minus', type: 'voltage', nodes: ['-12V', 'gnd'], wave: { kind: 'dc', offset: -12 } },
-      ...toCircuit(project, 'component').elements.filter((e) => e.type === 'voltage').map((e) => ({ ...e, nodes: [names.get(e.id)!, 'gnd'] as [string, string] })),
+      ...toCircuit(project, 'component').elements.filter((e) => e.type === 'voltage' && names.has(e.id)).map((e) => ({ ...e, nodes: [names.get(e.id)!, 'gnd'] as [string, string] })),
     ];
     for (const [ref, { fields, pins }] of parts) {
       const pair = [node(pins[1]), node(pins[2])] as [string, string];
@@ -66,18 +68,26 @@ describe('EasyEDA schematic', () => {
         const a = settings.get(ref)!;
         elements.push({ id: `${ref}a`, type: 'resistor', nodes: [node(pins[3]), node(pins[2])], ohms: Math.max(10e3 * (1 - a), 1e-3) }, { id: `${ref}b`, type: 'resistor', nodes: pair, ohms: Math.max(10e3 * a, 1e-3) });
       } else if (ref.startsWith('R')) elements.push({ id: ref, type: 'resistor', nodes: pair, ohms: ohmsOf(fields['Supplier Part']) });
-      else if (ref.startsWith('C') && !pins[1].endsWith('12V')) elements.push({ id: ref, type: 'capacitor', nodes: [pair[1], pair[0]], farads: farads[fields.Value], initial: starts.get(ref) });
-      else if (ref.startsWith('U')) {
+      else if (ref.startsWith('C') && !/^[+-]\d+V$/.test(pins[1])) elements.push({ id: ref, type: 'capacitor', nodes: [pair[1], pair[0]], farads: farads[fields.Value], initial: starts.get(ref) });
+      else if (fields['Supplier Part'] === SWITCHES.lcsc) {
+        expect(pins).toMatchObject({ 11: '+12V', 12: '+5V', 14: '-12V', 13: 'GND', 15: 'RUN', 10: 'RUN' });
+        // Data sheet: with a high input SW1 and SW2 are on, with a low input SW3 and SW4.
+        for (const [k, a, b, onWhenHigh] of [[1, 16, 1, true], [2, 9, 8, true], [3, 4, 3, false], [4, 5, 6, false]] as const)
+          if (node(pins[a]) !== node(pins[b])) elements.push({ id: `${ref}${k}`, type: 'resistor', nodes: [node(pins[a]), node(pins[b])], ohms: onWhenHigh !== held ? 30 : 1e9 });
+      } else if (ref.startsWith('U') && pins[8]) {
         expect(fields['Supplier Part']).toBe(OP_AMP.lcsc);
         expect([pins[8], pins[4]]).toEqual(['+12V', '-12V']);
         elements.push({ id: `${ref}A`, type: 'opamp', minus: node(pins[2]), plus: node(pins[3]), out: node(pins[1]), model: TL072 }, { id: `${ref}B`, type: 'opamp', minus: node(pins[6]), plus: node(pins[5]), out: node(pins[7]), model: TL072 });
       }
     }
-    const working = project.blocks.filter((b) => b.type !== 'source'), run = { samples: 400, stride: 10 };
+    const working = project.blocks.filter((b) => b.type !== 'source'), run = { samples: held ? 2000 : 400, stride: 10 };
     const drawn = engine.simulate({ elements, step: 5e-6 }).run({ ...run, probes: working.map((b) => names.get(b.id)!) });
-    const simulated = engine.simulate(toCircuit(project, 'component')).run({ ...run, probes: working.map((b) => nodeOf(b.id)) });
-    expect(Math.max(...simulated.map(Math.abs))).toBeGreaterThan(1);
-    expect(Math.max(...drawn.map((v, i) => Math.abs(v - simulated[i])))).toBeLessThan(1e-4);
+    const simulated = engine.simulate(toCircuit(project, 'component', held)).run({ ...run, probes: working.map((b) => nodeOf(b.id)) });
+    const difference = (rows: number) => Math.max(...drawn.slice(-rows * (working.length + 1)).map((v, i, last) => Math.abs(v - simulated[simulated.length - last.length + i])));
+    if (!held) expect(Math.max(...simulated.map(Math.abs))).toBeGreaterThan(1);
+    // The slowest reset, 10 kΩ and 1 µF, has 10 time constants in which to settle.
+    expect(difference(held ? 1 : 400)).toBeLessThan(held ? 2e-3 : 1e-4);
+    if (held) working.forEach((b, i) => { if (b.type === 'integrator') expect(Math.abs(drawn[drawn.length - working.length + i] - b.initial), b.name).toBeLessThan(0.05 * Math.abs(b.initial) + 2e-3); });
   });
 });
 
@@ -96,21 +106,21 @@ describe('parts', () => {
   test('the parts list has one row for each part', () => {
     const rows = partsCsv(makeBoard(oscillator)).trim().split('\r\n');
     expect(rows[0]).toContain('"Comment","Designator","Footprint","JLCPCB Part #"');
-    expect(rows).toContain('"TL072CDR","U1,U2,U3","SOIC-8_L4.9-W3.9-P1.27-LS6.1-BL","C67473","3","Texas Instruments TL072CDR"');
+    expect(rows).toContain('"TL072CDR","U1,U3,U4","SOIC-8_L4.9-W3.9-P1.27-LS6.1-BL","C67473","3","Texas Instruments TL072CDR"');
   });
 });
 
 describe('notes', () => {
   const notes = (p: Project) => makeBoard(p).notes.join('\n');
-  test('say what the board cannot do yet', () => {
-    expect(notes(oscillator)).toMatch(/no reset circuit, so Position will start near 0 V.*no input signal/);
-    expect(notes(leaky)).toBe('');
+  test('say what the person should know', () => {
+    expect(notes(oscillator)).toMatch(/Hold the reset button.*\n.*as accurate as those supplies/);
+    expect(notes(leaky)).not.toMatch(/supplies/);
     expect(notes(mixed)).toMatch(/Nothing is connected to U1 A input B/);
     expect(notes({ ...leaky, probes: [] })).toMatch(/No output has a connector/);
   });
   test('warn about a load that is too heavy', () => {
     const heavy = change(leaky, 'x', { farads: 1e-6, gain: LIMITS.gain[1] });
-    expect(notes(heavy)).toMatch(/Summer drives 49.* Ω\. The TL072 is specified down to 2 kΩ/);
+    expect(notes(heavy)).toMatch(/Summer drives (19|20)[.\d]* Ω\. The TL072 is specified down to 2 kΩ/);
     expect(MINIMUM_LOAD).toBe(2000);
   });
 });
