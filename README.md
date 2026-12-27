@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** planning. There is no working release yet. The features below describe the intended design.
+> **Status:** early prototype. The [live engine](engine/README.md) runs integrator, summer and coefficient blocks. There is no editor or release yet, and the features below describe the intended design.
 
 ## Planned features
 

@@ -1,0 +1,22 @@
+cmake_minimum_required(VERSION 3.16)
+project(acs_engine CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+add_library(acs_engine STATIC src/sparse_lu.cpp src/circuit.cpp)
+target_include_directories(acs_engine PUBLIC include)
+if(MSVC)
+  target_compile_options(acs_engine PRIVATE /W4)
+else()
+  target_compile_options(acs_engine PRIVATE -Wall -Wextra -Wpedantic -Wshadow)
+endif()
+
+enable_testing()
+add_executable(engine_test test/engine_test.cpp)
+target_link_libraries(engine_test PRIVATE acs_engine)
+add_test(NAME engine_test COMMAND engine_test)

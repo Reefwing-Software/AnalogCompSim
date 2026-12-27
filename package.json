@@ -1,0 +1,17 @@
+{
+  "name": "analogcompsim",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Open-source analog computer simulator",
+  "scripts": {
+    "build:engine": "sh engine/build-wasm.sh",
+    "test": "node --test engine/test/*.test.mjs",
+    "bench": "node engine/test/bench.mjs",
+    "build:demo": "node demo/build.mjs"
+  },
+  "devDependencies": {
+    "eecircuit-engine": "1.9.0"
+  }
+}
