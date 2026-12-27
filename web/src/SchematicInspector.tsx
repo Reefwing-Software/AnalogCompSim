@@ -77,6 +77,13 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
       );
     }
     case 'decoder': return <><NumberField label="Supply (V)" value={p.high} limits={[1, 15]} step={0.5} onChange={(high) => edit({ high })} /><p>While E is high, the output whose number is A2 A1 A0 in binary is low. All the others are high.</p></>;
+    case 'driver': return (
+      <>
+        <NumberField label="Current limit (A)" value={p.limit} limits={[0.5, 3.5]} step={0.1} onChange={(limit) => edit({ limit })} />
+        <NumberField label="Logic level (V)" value={p.high} limits={[3, 5.5]} step={0.5} onChange={(high) => edit({ high })} />
+        <p>A DRV8876. While EN is high it drives the motor, forward if DIR is high. While EN is low it brakes. At the limit it chops the current, and the simulation shows the average.</p>
+      </>
+    );
     case 'timer': return (
       <>
         <Choice label="Reset pin" value={p.resetPin ? 1 : 0} options={[[1, 'Shown'], [0, 'To supply']]} onChange={(v) => edit({ resetPin: v === 1 })} />

@@ -32,6 +32,7 @@ Choose a reflex circuit from the **New** menu, or open a text file saved by the 
 | H-bridge driver | Gives the left motors their enable and direction |
 | Reflex shield | All of them as one board, with four nerves and both motor groups |
 | Compact reflex shield | The same behaviour from 8 logic chips in place of 21 |
+| Reflex shield with motor drivers | The compact shield with a driver for each of its four motors |
 
 ### Reflex shield
 
@@ -55,10 +56,19 @@ The first shield takes 21 logic chips and five timers. The **compact reflex shie
 
 Eight diodes and a resistor combine the freeze requests. Both sides share the enable signal, as they always agree in the first shield. A direction output can differ from the first shield while the motors are off, where it has no effect.
 
-Before you build either:
+The **reflex shield with motor drivers** adds a DRV8876 for each motor, controlled by the enable and direction signals. It takes a motor supply of 4.5 V to 28 V on its own terminal. While the enable signal is low, the motors brake.
+
+- The SN754410 of the article is rated for 1 A for each output, and the article gives a stall current of 2.8 A for each motor. The DRV8876 is rated for 3.5 A peak.
+- Each driver holds its motor to 1.5 A, which it can carry all the time at room temperature if its pad is soldered to a ground plane. Select a driver in the drawing to change its limit. The export sets it with one resistor.
+- The simulated motor has the data sheet values of the [DFRobot FIT0450](https://wiki.dfrobot.com/fit0450/) at 6 V, because its stall current is also 2.8 A. Change the motor and the supply to those of your robot.
+- The simulation shows the average of a current that is limited, not the chopping. It has no thermal shutdown.
+- The board has no fuse and no protection against a reversed battery.
+
+Before you build any of them:
 
 - The length of a reflex follows the values of its resistor and capacitor, so a capacitor that is 10% off changes it by 10%. A second touch during a reflex does not extend it.
-- The outputs are logic levels for a separate motor driver. The simulation does not cover the driver, gate delays or the state at power-up.
+- The outputs of the first two shields are logic levels for a separate motor driver.
+- The simulation does not cover gate delays or the state at power-up.
 
 ### Drawing and editing
 
@@ -81,7 +91,7 @@ The files can hold resistors, capacitors, diodes, bipolar transistors, N-channel
 
 MOSFETs start with the typical values of the AO3400A and AO3401A, which are also the parts the EasyEDA export uses. The model has no gate charge, so it does not show switching losses.
 
-**Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. A label that is on the drawing more than once joins its parts and gets no connector. A switch can be set to be a connector on the board, for a sensor on a cable. The circuit needs a single supply from 3 V to 6 V. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
+**Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. A label that is on the drawing more than once joins its parts and gets no connector. A switch can be set to be a connector on the board, for a sensor on a cable. The circuit needs a single supply from 3 V to 6 V, apart from the supply of motor drivers. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
 
 ## Planned features
 

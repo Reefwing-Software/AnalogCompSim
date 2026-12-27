@@ -121,15 +121,21 @@ function rebuild(project: Project, board: CircuitBoard) {
   }
   const switches = new Map(s(project).parts.flatMap((q) => { const u = board.drawn.get(q.id); return q.type === 'switch' && u ? [['chip' in u ? `${u.chip.ref}.${u.pins[0]}` : u.ref, q] as const] : []; }));
   const settings = new Map(s(project).parts.flatMap((q) => { const u = board.drawn.get(q.id); return q.type === 'pot' && u && !('chip' in u) ? [[u.ref, q.position] as const] : []; }));
-  const motor = s(project).parts.find((q) => q.type === 'motor');
+  const motor = s(project).parts.find((q) => q.type === 'motor'), driven = [...parts.values()].some((q) => q.fields.Value === 'DRV8876');
   for (const [ref, { fields, pins }] of parts) {
     const value = fields.Value, n = (pin: number) => node(pins[pin]), chip = CHIPS[value];
+    if (driven && (value === 'Screw terminal' || (ref.startsWith('C') && [pins[1], pins[2]].some((p) => /^\+6V$|CPH|CPL/.test(p))))) continue; // the motors have a test of their own
     if (chip) {
       expect([pins[14], pins[7]]).toEqual(['+5V', 'GND']);
       for (let k = 0; k < chip.pins.length; k += chip.each) {
         const mine = chip.pins.slice(k, k + chip.each).map(n);
         elements.push({ id: `${ref}.${k}`, type: 'gate', kind: chip.kind, invert: chip.invert, inputs: mine.slice(0, -1), out: mine.at(-1)!, high: 5 });
       }
+    } else if (value === 'DRV8876') {
+      // Awake, with enable and direction as inputs, and chopping at the limit. The last pin is the pad under the chip.
+      expect([3, 7, 9, 11, 15, 16, 17].map((k) => pins[k])).toEqual(['+5V', 'GND', 'GND', '+6V', 'GND', 'GND', 'GND']);
+      elements.push({ id: `${ref}.n`, type: 'gate', kind: 'and', invert: true, inputs: [n(2)], out: `${ref} n`, high: 5 });
+      elements.push({ id: `${ref}.1`, type: 'gate', kind: 'and', invert: false, inputs: [n(1), n(2)], out: n(8), high: 5 }, { id: `${ref}.2`, type: 'gate', kind: 'and', invert: false, inputs: [n(1), `${ref} n`], out: n(10), high: 5 });
     } else if (value === '74HC138') {
       expect([16, 8, 4, 5].map((k) => pins[k])).toEqual(['+5V', 'GND', 'GND', 'GND']);
       // An output is low when the three select pins spell its number and pin 6 is high.
@@ -218,6 +224,7 @@ describe('EasyEDA schematic of a drawn circuit', () => {
 describe.each([
   ['Reflex shield', { '74HC04': 3, '74HC08': 13, '74HC32': 5 }],
   ['Compact reflex shield', { '74HC138': 4, '74HC20': 2, '74HC10': 1, '74HC02': 1 }],
+  ['Reflex shield with motor drivers', { '74HC138': 4, '74HC20': 2, '74HC10': 1, '74HC02': 1, DRV8876: 4, 'Screw terminal': 5 }],
 ])('%s as one board', (title, chips) => {
   const project = REFLEXES[title], board = makeCircuitBoard(project);
   test('the file behaves as the drawing does while sensors come and go', () => {
@@ -243,12 +250,12 @@ describe.each([
     expect([...seen].sort()).toEqual(names.flatMap((n) => [`${n} false`, `${n} true`]).sort());
   }, 30_000);
   test('sensors, motors and power have connectors, and what joins the sheets has none', () => {
-    expect(board.headers.map((h) => [h.title, h.signals.map((x) => x.name)])).toEqual([['Outputs', ['EN_L', 'DIR_L', 'EN_R', 'DIR_R']]]);
+    expect(board.headers.map((h) => [h.title, h.signals.map((x) => x.name)])).toEqual([title.endsWith('drivers') ? ['Status', ['nFAULT']] : ['Outputs', ['EN_L', 'DIR_L', 'EN_R', 'DIR_R']]]);
     expect(board.notes.join('\n')).toMatch(/SENSOR_1, SENSOR_2, SENSOR_3 and SENSOR_4 connect to the headers J1, J2, J3 and J4\./);
     // The timing capacitors are small enough for pin 7 of the timers.
     expect(board.notes.filter((n) => /pin 7/.test(n))).toEqual([]);
     const values = new Map(partsList(board).map((l) => [l.part.value, l.refs.length]));
-    expect(Object.fromEntries([...values].filter(([v]) => /^74HC|TLC|switch|button|terminal/.test(v)))).toEqual({ TLC555: 5, 'DIP switch x4': 4, ...chips });
+    expect(Object.fromEntries([...values].filter(([v]) => /^74HC|TLC|DRV|switch|button|terminal/.test(v)))).toEqual({ TLC555: 5, 'DIP switch x4': 4, ...chips });
   });
   test('each nerve has a DIP switch of its own', () => {
     for (let n = 1; n <= 4; ++n) {
@@ -258,12 +265,50 @@ describe.each([
   });
 });
 
+describe('motor drivers on a board', () => {
+  const project = REFLEXES['Reflex shield with motor drivers'], board = makeCircuitBoard(project), { parts } = readNetlist(circuitToEasyEda(board));
+  const list = [...parts.values()], on = (net: string, value: RegExp) => list.filter((q) => value.test(q.fields.Value) && Object.values(q.pins).includes(net));
+  test('each driver has one motor, its own sides and the parts that the data sheet asks for', () => {
+    const drivers = list.filter((q) => q.fields.Value === 'DRV8876');
+    expect(drivers.map((q) => [q.pins[1], q.pins[2]])).toEqual([['EN_L', 'DIR_L'], ['EN_L', 'DIR_L'], ['EN_L', 'DIR_R'], ['EN_L', 'DIR_R']]); // EN_R is the same net as EN_L
+    for (const { pins } of drivers) {
+      const [terminal, ...others] = on(pins[8], /Screw/);
+      expect(others).toEqual([]);
+      expect([terminal.pins[1], terminal.pins[2]]).toEqual([pins[8], pins[10]]);
+      expect(on(pins[12], /^100nF$/).map((q) => Object.values(q.pins).sort())).toEqual([[pins[11], pins[12]].sort()]);
+      expect(on(pins[13], /^22nF$/).map((q) => Object.values(q.pins).sort())).toEqual([[pins[13], pins[14]].sort()]);
+      // 2.5 V at VREF and 1 mA for each ampere.
+      const [set] = on(pins[6], /Ω$/);
+      expect(Object.values(set.pins)).toContain('GND');
+      expect(2.5 / valueOf(set.fields.Value) / 1e-3).toBeCloseTo(1.5, 1);
+    }
+    expect(on('VREF', /Ω$/).map((q) => q.fields.Value)).toEqual(['10kΩ', '10kΩ']);
+    expect(on('+6V', /^100nF$/)).toHaveLength(8);
+  });
+  test('the motor supply has its own terminal and reservoir, with the right polarity', () => {
+    expect(on('+6V', /Screw/).map((q) => q.pins)).toEqual([{ 1: '+6V', 2: 'GND' }]);
+    expect(on('+6V', /^100uF$/).map((q) => q.pins)).toEqual([{ 1: '+6V', 2: 'GND' }]);
+    expect(board.notes.join('\n')).toMatch(/hold their motors to 1\.5 A\. A stalled motor would draw 2\.1 A/);
+  });
+  test('refuses a motor supply that the driver cannot take, and one that also feeds logic', () => {
+    const volts = (v: number): Project => ({ ...project, schematic: { parts: s(project).parts.map((p): Part => (p.type === 'rail' && p.volts === 6 ? { ...p, volts: v } : p)) } });
+    expect(boardProblem(volts(12))).toBeNull();
+    expect(boardProblem(volts(3))).toMatch(/4\.5 V to 28 V/);
+    const rail = s(project).parts.find((p) => p.type === 'rail' && p.volts === 6)!;
+    const loaded: Project = { ...project, schematic: { parts: [...s(project).parts, { id: 'R99', type: 'resistor', ohms: 1e3, from: rail.from, to: [rail.from[0], rail.from[1] + 64] }] } };
+    expect(boardProblem(loaded)).toMatch(/one supply/);
+    // At the voltage of the logic it is still a supply of its own.
+    const same = makeCircuitBoard(volts(5));
+    expect(same.motorSupplies.map(({ header }) => header.pins[1])).toEqual(['VMOTOR']);
+  });
+});
+
 describe('circuits that were edited', () => {
   test('any of them exports, and connects the pins it should', () => {
     let seed = 7, count = 0;
     const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
     const step = () => (random(9) - 4) * 8;
-    for (const [name, { schematic }] of Object.entries(REFLEXES)) for (let round = 0; round < (name.endsWith('shield') ? 2 : 12); ++round) {
+    for (const [name, { schematic }] of Object.entries(REFLEXES)) for (let round = 0; round < (name.includes('shield') ? 2 : 12); ++round) {
       let { parts } = schematic!;
       for (let k = 0; k < 8; ++k) {
         const p = parts[random(parts.length)], q = parts[random(parts.length)], what = random(6);

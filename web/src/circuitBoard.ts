@@ -3,11 +3,11 @@
 import { GND, type Placed, hasBoard, numbered } from './board';
 import { engineering } from './circuit';
 import {
-  BUTTON, CAPACITORS, DECODER_CHIP, DECOUPLING, DIODE, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, MOSFET_AMPS, NMOS, NPN, PMOS, PNP, POWER_DIODE, TERMINAL, TIMER, TIMING,
+  BUTTON, CAPACITORS, DECODER_CHIP, DECOUPLING, DIODE, DRIVER_CHIP, DIP_SWITCH, HEADERS, HEADER_2, LOGIC_CHIPS, type Logic, MOSFET_AMPS, NMOS, NPN, PMOS, PNP, POWER_DIODE, RESERVOIR, TERMINAL, TIMER, TIMING,
   TRIMMERS, BULK, nearestIn, nearestOhms, resistor,
 } from './parts';
 import type { Project } from './project';
-import { MOSFETS, type Part, type PartOf, type Schematic, endUsed, ends, netsOf, titleOf } from './schematic';
+import { DRIVER_OHMS, MOSFETS, type Part, type PartOf, type Schematic, endUsed, ends, netsOf, titleOf } from './schematic';
 
 /** One gate of a logic chip or one switch of a DIP switch. A gate lists its input pins and then its output. */
 export type Unit = { chip: Placed; pins: string[] };
@@ -28,6 +28,8 @@ export type CircuitBoard = {
   extraGates: (LogicUnit & { of: string })[];
   chips: { chip: Placed; decoupling: Placed | null; grounded: string[]; open: string[] }[];
   supply: { header: Placed; bulk: Placed } | null;
+  /** A terminal and a reservoir for each supply that only feeds motors. */
+  motorSupplies: { header: Placed; bulk: Placed }[];
   /** Parts with two pins that the drawing does not show. */
   added: Placed[];
   headers: Header[];
@@ -50,16 +52,28 @@ const CHIP_PINS: Record<Logic, string[][]> = (() => {
 export const DECODER_PINS = ['1', '2', '3', '6', '15', '14', '13', '12', '11', '10', '9', '7'];
 const DIP_PINS = [['1', '8'], ['2', '7'], ['3', '6'], ['4', '5']];
 const VOLTS = [3, 6] as const;
+/** From the least that the DRV8876 runs on to 80% of what the reservoir is rated for. */
+const MOTOR_VOLTS = [4.5, 28] as const;
 const PULL_DOWN = 100e3;
 const MAX_SIGNALS = 9;
 
 /** Whether an end of a part only listens to its net, as the inputs of logic do. */
-const listens = (part: Part, end: number) => (part.type === 'gate' && end < part.inputs) || (part.type === 'decoder' && end < 4);
+const listens = (part: Part, end: number) => (part.type === 'gate' && end < part.inputs) || (part.type === 'decoder' && end < 4) || (part.type === 'driver' && end < 2);
 const constantRails = ({ parts }: Schematic) => parts.filter((p): p is PartOf<'rail'> => p.type === 'rail' && p.shape === 'constant' && p.volts !== 0);
-/** Every supply voltage that the parts of a circuit expect. */
+/** Nets with a constant supply that feeds nothing but motor drivers, and the voltage of each. */
+function motorSupplies(s: Schematic, nets = netsOf(s)): Map<string, number> {
+  const feeds = new Map<string, boolean>(), rails = constantRails(s);
+  for (const p of s.parts) if (p.type !== 'wire' && p.type !== 'label' && p.type !== 'capacitor') ends(p).forEach((e, i) => {
+    const n = nets.at(e);
+    if (n && endUsed(p, i) && !(p.type === 'rail' && p.shape === 'constant')) feeds.set(n, (feeds.get(n) ?? true) && p.type === 'driver' && i === 2);
+  });
+  return new Map(rails.flatMap((r) => { const n = nets.at(r.from)!; return n !== 'gnd' && feeds.get(n) ? [[n, Number(r.volts.toPrecision(6))] as const] : []; }));
+}
+/** Every supply voltage that the parts of a circuit expect, other than those of motors. */
 function supplies(s: Schematic): number[] {
-  const gates = s.parts.filter((p) => p.type === 'gate' || p.type === 'decoder').map((p) => p.high);
-  return [...new Set([...constantRails(s).map((p) => p.volts), ...gates].map((v) => Number(v.toPrecision(6))))];
+  const gates = s.parts.filter((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'driver').map((p) => p.high);
+  const nets = netsOf(s), motors = motorSupplies(s, nets);
+  return [...new Set([...constantRails(s).filter((p) => !motors.has(nets.at(p.from)!)).map((p) => p.volts), ...gates].map((v) => Number(v.toPrecision(6))))];
 }
 
 /** Why a project cannot become a board, or null if it can. */
@@ -69,8 +83,13 @@ export function boardProblem(p: Project): string | null {
   if (!s.parts.some((q) => !['wire', 'ground', 'label', 'text', 'output', 'input', 'rail'].includes(q.type))) return 'The circuit has no parts to put on a board.';
   const volts = supplies(s);
   if (volts.length > 1 || volts.some((v) => v < VOLTS[0] || v > VOLTS[1])) return `EasyEDA export needs one supply from ${VOLTS[0]} V to ${VOLTS[1]} V. This circuit uses ${volts.map((v) => `${v} V`).join(' and ')}.`;
+  if (s.parts.some((q) => q.type === 'driver')) {
+    if (volts[0] > 5.5) return 'A motor driver takes logic of 5.5 V at most.';
+    const bad = [...motorSupplies(s).values()].find((v) => v < MOTOR_VOLTS[0] || v > MOTOR_VOLTS[1]);
+    if (bad !== undefined) return `The supply of a motor driver has to be ${MOTOR_VOLTS[0]} V to ${MOTOR_VOLTS[1]} V. This circuit uses ${bad} V.`;
+  }
   if (!volts.length && s.parts.some((q) => q.type === 'timer')) return 'EasyEDA export needs a constant supply for the 555 timer.';
-  const slanted = s.parts.find((q) => !['wire', 'label', 'text', 'output', 'input', 'rail', 'ground', 'pot', 'timer', 'decoder'].includes(q.type) && q.from[0] !== q.to[0] && q.from[1] !== q.to[1]);
+  const slanted = s.parts.find((q) => !['wire', 'label', 'text', 'output', 'input', 'rail', 'ground', 'pot', 'timer', 'decoder', 'driver'].includes(q.type) && q.from[0] !== q.to[0] && q.from[1] !== q.to[1]);
   return slanted ? `EasyEDA export needs every part level or upright, and ${slanted.id} is drawn at an angle.` : null;
 }
 
@@ -86,7 +105,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
   for (const part of all) if (part.type !== 'wire' && part.type !== 'label') ends(part).forEach((e, end) => {
     if (endUsed(part, end)) { const n = nets.at(e)!; touching.set(n, [...(touching.get(n) ?? []), { part, end }]); }
   });
-  const used = new Set([GND, ...(supplyNet ? [supplyNet] : [])]), names = new Map<string, string>([['gnd', GND]]);
+  const used = new Set([GND, 'VREF', 'nFAULT', ...(supplyNet ? [supplyNet] : [])]), names = new Map<string, string>([['gnd', GND]]);
   const tidy = (text: string) => text.replace(/[^\p{L}\p{N}+/-]+/gu, '_').replace(/^_+|_+$/g, '') || 'NET';
   const name = (net: string, wanted: string) => {
     let full = wanted;
@@ -94,7 +113,14 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
     used.add(full);
     names.set(net, full);
   };
-  for (const r of constantRails(schematic)) { const n = nets.at(r.from)!; if (n !== 'gnd') names.set(n, supplyNet!); }
+  const motorRails = motorSupplies(schematic, nets), motorNets = new Set<string>();
+  for (const r of constantRails(schematic)) {
+    const n = nets.at(r.from)!, own = motorRails.get(n);
+    if (n === 'gnd') continue;
+    // A motor supply has its own terminal, even at the voltage of the logic.
+    names.set(n, own === undefined ? supplyNet! : own === volts ? 'VMOTOR' : `+${own}V`);
+    if (own !== undefined) { used.add(names.get(n)!); motorNets.add(names.get(n)!); }
+  }
   const labelled = new Map<string, string>();
   for (const q of all) if (q.type === 'label') { const n = nets.at(q.from)!; if (!labelled.has(n)) labelled.set(n, q.name); }
 
@@ -129,6 +155,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
     return { chip: group.chip, pins };
   };
   const gate = (logic: Logic, on: string[]): LogicUnit => ({ ...unit(logic, on), logic });
+  const drivers: { part: PartOf<'driver'>; placed: Placed }[] = [], terminals: string[] = [];
   const timers: Placed[] = [], decoders: Placed[] = [];
   /** Nets whose voltage sets when a timer switches. */
   const timing = new Set(all.flatMap((q) => (q.type === 'timer' ? [nets.at(ends(q)[5])!] : [])));
@@ -199,6 +226,16 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
         drawn.set(q.id, placed);
         break;
       }
+      case 'driver': {
+        // Pin 16 low takes enable and direction as they are here, and pin 7 low is chopping with automatic retry.
+        const placed = place('U', DRIVER_CHIP, {
+          1: n[0], 2: n[1], 3: supplyNet!, 4: 'nFAULT', 5: 'VREF', 7: GND, 8: n[3], 9: GND, 10: n[4], 11: n[2], 15: GND, 16: GND, 17: GND,
+        });
+        for (const [pin, what] of [['6', 'IPROPI'], ['12', 'VCP'], ['13', 'CPH'], ['14', 'CPL']]) placed.pins[pin] = `${placed.ref}_${what}`;
+        drivers.push({ part: q, placed });
+        drawn.set(q.id, placed);
+        break;
+      }
       case 'timer': {
         const pins = Object.fromEntries(at.map((e, i) => {
           if (i === 0 && !q.groundPin) return ['1', GND];
@@ -213,7 +250,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
       }
       case 'motor': {
         const placed = place('J', TERMINAL, { 1: n[0], 2: n[1] });
-        notes.push(`The motor connects to the screw terminal ${placed.ref}.`);
+        terminals.push(placed.ref);
         drawn.set(q.id, placed);
         break;
       }
@@ -260,6 +297,25 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
   });
   for (const timer of timers) added.push(place('C', DECOUPLING, { 1: timer.pins[8], 2: GND }));
   for (const decoder of decoders) added.push(place('C', DECOUPLING, { 1: decoder.pins[16], 2: GND }));
+  if (terminals.length) notes.push(terminals.length > 1 ? `The motors connect to the screw terminals ${listed(terminals)}.` : `The motor connects to the screw terminal ${terminals[0]}.`);
+  if (drivers.length) {
+    // Half of the logic supply sets the scale, and the resistor at pin 6 the limit: 1 mA flows from it for each ampere in the motor.
+    const half = volts / 2, setting = ({ limit }: PartOf<'driver'>) => half / (limit * 1e-3);
+    const held = new Map<string, string[]>();
+    for (const { part, placed: { ref, pins } } of drivers) {
+      added.push(place('R', resistor(setting(part)), { 1: pins[6], 2: GND }), place('C', DECOUPLING, { 1: pins[11], 2: GND }), place('C', DECOUPLING, { 1: pins[12], 2: pins[11] }), place('C', nearestIn(CAPACITORS, 22e-9)[1], { 1: pins[13], 2: pins[14] }));
+      const motor = all.find((m): m is PartOf<'motor'> => m.type === 'motor' && [m.from, m.to].every((e) => [pins[8], pins[10]].includes(net(e))));
+      const from = motorRails.get(nets.at(ends(part)[2])!) ?? volts, stall = motor ? from / (motor.ohms + 2 * DRIVER_OHMS) : 0;
+      if (stall > part.limit) held.set(`${part.limit} ${stall.toFixed(1)}`, [...(held.get(`${part.limit} ${stall.toFixed(1)}`) ?? []), ref]);
+    }
+    added.push(place('R', resistor(10e3), { 1: supplyNet!, 2: 'VREF' }), place('R', resistor(10e3), { 1: 'VREF', 2: GND }), place('R', resistor(10e3), { 1: supplyNet!, 2: 'nFAULT' }));
+    for (const [key, refs] of held) { const [limit, stall] = key.split(' '); notes.push(`${listed(refs)} (DRV8876) ${refs.length > 1 ? 'hold their motors' : 'holds its motor'} to ${limit} A. A stalled motor would draw ${stall} A, so it starts with ${Math.round((100 * Number(limit)) / Number(stall))}% of its full torque.`); }
+    const most = Math.max(...drivers.map(({ part }) => part.limit)), watts = most ** 2 * 2 * DRIVER_OHMS * 1.5;
+    notes.push(`At ${most} A a driver gives off about ${watts.toFixed(1)} W when hot, and warms by about ${Math.round(watts * 44.3)} °C on the data sheet's test board. Solder the pad under it to a ground plane with vias.`);
+    notes.push('The faults of the drivers share one output, nFAULT, which is low during a fault. Do not connect it to a controller that takes less than the logic supply.');
+  }
+  const motorSupply = [...motorNets].map((n) => ({ header: place('J', TERMINAL, { 1: n, 2: GND }), bulk: place('C', RESERVOIR, { 1: n, 2: GND }) }));
+  if (motorSupply.length) notes.push(`The motor supply connects to ${listed(motorSupply.map(({ header }) => `${header.ref} (${header.pins[1]})`))}, with pin 1 positive. The board has no fuse and no protection against a reversed battery.`);
   const supply = supplyNet ? { header: place('J', HEADER_2, { 1: supplyNet, 2: GND }), bulk: place('C', BULK, { 1: supplyNet, 2: GND }) } : null;
   // An input that is not connected would float, so each one that a gate reads is held low.
   for (const n of inputNets.keys()) if (touching.get(n)?.some((t) => listens(t.part, t.end))) added.push(place('R', resistor(PULL_DOWN), { 1: names.get(n)!, 2: GND }));
@@ -282,15 +338,16 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
     const signals = list.slice(i, i + MAX_SIGNALS), pins = Object.fromEntries([...signals.map((x) => x.net), GND].map((v, k) => [k + 1, v]));
     headers.push({ header: place('J', HEADERS[signals.length + 1], pins), title: i ? `${title}, continued` : title, signals });
   }
+  if (drivers.length) headers.push({ header: place('J', HEADERS[2], { 1: 'nFAULT', 2: GND }), title: 'Status', signals: [{ net: 'nFAULT', name: 'nFAULT' }] });
   const idle = [...inputNets].filter((x) => !passed(x)).map(([, title]) => title);
   if (idle.length) notes.push(`${idle.join(' and ')} ${idle.length > 1 ? 'are' : 'is'} not used by any part of this circuit, so the board leaves ${idle.length > 1 ? 'them' : 'it'} out.`);
   if (inputSignals.length) notes.push(`${headers[0].header.ref} takes the inputs. Drive them with 0 V and ${volts ?? 5} V logic. An input of a gate that is left unconnected reads 0.`);
-  if (!headers.some((h) => h.title.startsWith('Outputs'))) notes.push('No output has a connector, because the circuit has no labels or outputs to name one.');
+  if (!drivers.length && !headers.some((h) => h.title.startsWith('Outputs'))) notes.push('No output has a connector, because the circuit has no labels or outputs to name one.');
 
   // A pin with nothing else on its net is left open.
   const count = new Map<string, number>();
   for (const q of parts) for (const n of Object.values(q.pins)) count.set(n, (count.get(n) ?? 0) + 1);
   const alone = parts.flatMap((q) => Object.entries(q.pins).filter(([, n]) => !n.startsWith(OPEN) && n !== GND && n !== supplyNet && count.get(n) === 1).map(([pin]) => `${q.ref} pin ${pin}`));
   if (alone.length) notes.push(`Nothing is connected to ${alone.join(', ')}.`);
-  return { name: p.name, schematic, parts, notes, net, supplyNet, drawn, extraGates, chips, supply, added, headers };
+  return { name: p.name, schematic, parts, notes, net, supplyNet, drawn, extraGates, chips, supply, motorSupplies: motorSupply, added, headers };
 }

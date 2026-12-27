@@ -232,7 +232,7 @@ export class SchematicRunner implements Run {
     this.#owed -= samples;
     if (!samples) return;
     try {
-      const values = this.#sim.run({ samples, stride: STRIDE, probes });
+      const values = this.#sim.run({ samples, stride: Math.round(SAMPLE / this.#sim.circuit.step!), probes });
       for (let i = 0; i < samples; ++i) {
         const row = values.slice(i * width + 1, (i + 1) * width);
         this.rows.push({ t: values[i * width], ideal: row, component: row });

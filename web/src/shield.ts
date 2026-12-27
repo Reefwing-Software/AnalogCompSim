@@ -2,7 +2,7 @@
 // PrimalBot's Reflex Shield". Each circuit is a sheet of the drawing, and labels join the sheets. A second shield does the
 // same with fewer chips.
 import { parseFalstad } from './falstad';
-import { DECODER, type Part } from './schematic';
+import { DECODER, DRIVER, type Part, type PartOf } from './schematic';
 
 type At = [x: number, y: number];
 export type Sheets = Record<'monostable' | 'classification' | 'bus' | 'arbitration' | 'bridge' | 'pwm', string>;
@@ -13,6 +13,16 @@ export const NERVES = [1, 2, 3, 4];
 const SETTINGS: Record<number, string> = { 1: '100', 2: '101', 3: '010', 4: '110' };
 /** The reflex lasts 1.1 RC, about half a second. The capacitor is small enough for pin 7 of the timer to empty it safely. */
 export const TIMING = { ohms: 1e6, farads: 470e-9 };
+/**
+ * A geared motor whose stall current is the 2.8 A of the article, at the shaft of the gearbox: DFRobot FIT0450, 6 V,
+ * 160 rpm, 0.17 A without load and 0.8 kgf cm when stalled. The inductance is a guess, and the inertia is that of a
+ * quarter of a robot of 0.8 kg on wheels of 65 mm.
+ */
+export const MOTOR = { ohms: 2.14, henries: 1e-3, emf: 0.336, torque: 0.028, friction: 2.8e-4, inertia: 2.1e-4 };
+export const MOTOR_VOLTS = 6;
+/** The current that each driver allows, in amperes. The chip can carry this all the time, with its pad on a ground plane. */
+const MOTOR_AMPS = 1.5;
+export const WHEELS = ['Front left', 'Rear left', 'Front right', 'Rear right'];
 const REQUESTS = ['FREEZE_REQ', 'AVOID_L_REQ', 'AVOID_R_REQ', 'APP_L_REQ', 'APP_R_REQ'];
 
 /** What both shields are drawn with. */
@@ -108,8 +118,10 @@ export function reflexShield(text: Sheets): Part[] {
  *   nTURN_R = NOT(AVOID_L OR APP_R)    DIR_L = NOT(AVOID_R OR nTURN_R)
  *   nTURN_L = NOT(AVOID_R OR APP_L)    DIR_R = NOT(AVOID_L OR nTURN_L)
  *   EN = PWM AND nFREEZE AND NOT(nTURN_R AND nTURN_L)
+ *
+ * With `powered`, a driver for each motor is on the board too.
  */
-export function compactShield(text: Sheets): Part[] {
+export function compactShield(text: Sheets, powered = false): Part[] {
   const { parts, add, wire, label, title, own, trigger, pwm } = drawing(text), row = 416, high = 5;
   const gate = (kind: 'and' | 'or', inputs: number, [x, y]: At) => add({ id: 'G', type: 'gate', kind, invert: true, inputs, pitch: 16, high, from: [x, y], to: [x + 96, y] });
   const resistor = (ohms: number, from: At, to: At) => add({ id: 'R', type: 'resistor', ohms, from, to });
@@ -188,6 +200,23 @@ export function compactShield(text: Sheets): Part[] {
   label('EN_L', [z + 432, 400], 1);
   label('EN_R', [z + 432, 424], 1);
   pwm([z - 64, 488]);
+  if (powered) {
+    const at = z + 640;
+    title('Motor supply', [at - 96, 872]);
+    add({ id: 'V', type: 'rail', shape: 'constant', volts: MOTOR_VOLTS, amplitude: 0, hertz: 1, duty: 0.5, from: [at, 936], to: [at, 904] });
+    label('VM', [at, 936], 1);
+    WHEELS.forEach((wheel, k) => {
+      const y = 72 + 208 * k, out = at + DRIVER.width, side = k < 2 ? 'L' : 'R';
+      title(wheel, [at - 96, y - 80]);
+      label(`EN_${side}`, [at, y], -1);
+      label(`DIR_${side}`, [at, y + DRIVER.height], -1);
+      add({ id: 'N', type: 'label', name: 'VM', from: [at + DRIVER.width / 2, y - DRIVER.above], to: [at + DRIVER.width / 2, y - DRIVER.above - 16] });
+      add({ id: 'U', type: 'driver', limit: MOTOR_AMPS, high, from: [at, y], to: [out, y + DRIVER.height] });
+      wire([out, y], [out + 96, y]);
+      wire([out, y + DRIVER.height], [out + 96, y + DRIVER.height]);
+      add({ id: 'M', type: 'motor', ...MOTOR, from: [out + 96, y], to: [out + 96, y + DRIVER.height] } satisfies PartOf<'motor'>);
+    });
+  }
   // The connector takes its signals in the order of the parts, and this is the order of the first shield.
   const order = ['EN_L', 'DIR_L', 'EN_R', 'DIR_R'], place = (p: Part) => (p.type === 'label' ? order.indexOf(p.name) : -1);
   return parts.toSorted((a, b) => place(a) - place(b));

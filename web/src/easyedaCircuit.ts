@@ -3,7 +3,7 @@
 import { GND, type Placed } from './board';
 import { type CircuitBoard, DECODER_PINS, type LogicUnit, type Unit } from './circuitBoard';
 import { LEFT, type Sheet, type Side, type XY, documentOf, heading } from './easyeda';
-import { DECODER, type Part, type PartOf, ends, lengthOf, offset } from './schematic';
+import { DECODER, DRIVER, type Part, type PartOf, ends, lengthOf, offset } from './schematic';
 
 type At = [number, number];
 /** The grid of the drawing is 8 units, and that of EasyEDA is 5. */
@@ -182,6 +182,7 @@ function drawPart(d: Drawing, p: Exclude<Part, { type: 'wire' }>, chip: Placed |
       };
     }
     case 'timer': return timerSymbol(d, p, at, net);
+    case 'driver': return driverSymbol(d, chip as Placed, at);
     case 'decoder': return decoderSymbol(d, chip as Placed, at);
     default: throw new Error(`${p.id} has no symbol.`);
   }
@@ -215,6 +216,24 @@ function decoderSymbol(d: Drawing, chip: Placed, at: At[]): { symbol: string[]; 
     d.name(start, chip.pins[pin]);
   }
   return { symbol, text: [x + wide / 2 - 20, y + 30] };
+}
+
+function driverSymbol(d: Drawing, chip: Placed, at: At[]): { symbol: string[]; text: At } {
+  const [x, y] = at[0], wide = DRIVER.width * SCALE, low = y + DRIVER.height * SCALE, [l, t, r, b] = [x + 20, y - 20, x + wide - 20, low + 40], { pins } = chip;
+  const symbol = [d.s.line([l, t], [r, t], [r, b], [l, b], [l, t])];
+  [['1', 'EN'], ['2', 'PH'], ['11', 'VM'], ['8', 'OUT1'], ['10', 'OUT2']].forEach(([pin, name], i) => symbol.push(d.lead(pin, at[i], i === 2 ? [at[i][0], t] : [i < 2 ? l : r, at[i][1]], pins[pin], { shown: true, name })));
+  // The drawing leaves out the pins that set how the chip works.
+  const hidden: [pin: string, name: string, start: At, body: At][] = [
+    ...[['3', 'nSLP'], ['5', 'VREF'], ['6', 'IPROPI']].map(([pin, name], i): [string, string, At, At] => [pin, name, [l - PIN, y + 20 * (i + 1)], [l, y + 20 * (i + 1)]]),
+    ...[['12', 'VCP'], ['13', 'CPH'], ['14', 'CPL']].map(([pin, name], i): [string, string, At, At] => [pin, name, [r + PIN, y + 20 * (i + 1)], [r, y + 20 * (i + 1)]]),
+    ['4', 'nFLT', [l - PIN, low + 20], [l, low + 20]],
+    ...[['16', 'PMD'], ['7', 'IMD'], ['9', 'PG'], ['15', 'G'], ['17', 'EP']].map(([pin, name], i): [string, string, At, At] => [pin, name, [l + 10 + 20 * i, b + PIN], [l + 10 + 20 * i, b]]),
+  ];
+  for (const [pin, name, start, body] of hidden) {
+    symbol.push(d.lead(pin, start, body, pins[pin], { shown: true, name }));
+    d.name(start, pins[pin], start[0] < l ? 'end' : 'start');
+  }
+  return { symbol, text: [l, t - 14] };
 }
 
 export function circuitToEasyEda(board: CircuitBoard): string {
@@ -292,9 +311,8 @@ export function circuitToEasyEda(board: CircuitBoard): string {
     });
     y += 10;
   }
-  if (board.supply || board.chips.length || board.added.length) row(board.added.some((q) => q.kind === 'R') ? 'Supply, decoupling and resistors that hold inputs low' : 'Supply and decoupling');
-  if (board.supply) {
-    const { header, bulk } = board.supply;
+  if (board.supply || board.motorSupplies.length || board.chips.length || board.added.length) row(board.motorSupplies.length ? 'Supplies, decoupling and the parts that set up the drivers' : board.added.some((q) => q.kind === 'R') ? 'Supply, decoupling and resistors that hold inputs low' : 'Supply and decoupling');
+  for (const { header, bulk } of [...(board.supply ? [board.supply] : []), ...board.motorSupplies]) {
     s.net(LEFT, y, header.pins[1]); s.wire([LEFT, y], [LEFT + 80, y]); s.header(header, LEFT + 80, y);
     s.wire([LEFT + 140, y], [LEFT + 160, y], [LEFT + 160, y + 20]); s.net(LEFT + 160, y + 20, GND);
     pair(s, bulk, LEFT + 240, y);
@@ -346,11 +364,11 @@ export function circuitToEasyEda(board: CircuitBoard): string {
 function unitsOf(board: CircuitBoard, chip: Placed): Unit[] {
   return [...board.drawn.values(), ...board.extraGates].filter((u): u is Unit => 'chip' in u && u.chip === chip);
 }
-/** A part with two pins from a named net to ground. */
+/** A part with two pins, each joined by the name of its net. */
 function pair(s: Sheet, q: Placed, x: number, y: number, lead = q.kind === 'R' ? 80 : 40) {
   s.net(x, y, q.pins[1]);
   s.wire([x, y], [x + lead, y]);
   if (q.kind === 'R') s.resistor(q, x + lead, y); else s.capacitor(q, x + lead, y);
   s.wire([x + lead + 40, y], [x + lead + 55, y], [x + lead + 55, y + 15]);
-  s.net(x + lead + 55, y + 15, GND);
+  s.net(x + lead + 55, y + 15, q.pins[2]);
 }

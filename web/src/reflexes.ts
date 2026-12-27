@@ -29,6 +29,7 @@ export const REFLEXES: Record<string, Project> = {
   'H-bridge driver': reflex('H-bridge driver', bridgeText, ['PWM', 'ENABLE', 'DIR_L']),
   'Reflex shield': shield('Reflex shield', reflexShield(SHEETS)),
   'Compact reflex shield': shield('Compact reflex shield', compactShield(SHEETS)),
+  'Reflex shield with motor drivers': shield('Reflex shield with motor drivers', compactShield(SHEETS, true)),
 };
 /** Circuits that take seconds to show what they do. */
-export const SLOW = new Set([REFLEXES['Reflex shield'], REFLEXES['Compact reflex shield']]);
+export const SLOW = new Set(Object.values(REFLEXES).filter((p) => p.name.includes('shield')));

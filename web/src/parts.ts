@@ -42,6 +42,10 @@ export const LOGIC_CHIPS: Record<Logic, Part> = {
 };
 /** Pins 4 and 5 are enables that are active low, and pin 6 is the one that is active high. */
 export const DECODER_CHIP = chosen({ lcsc: 'C5602', mpn: '74HC138D,653', maker: 'Nexperia', value: '74HC138', footprint: 'SOIC-16_L9.9-W3.9-P1.27-LS6.0-BL', footprintId: '5cafa9ae5a9e4b2ab529c9f08b47eb94' });
+/** A bridge for one motor, up to 37 V and 3.5 A peak. The DRV8874 has the same pins and less than a third of the resistance, but was not in stock at LCSC. */
+export const DRIVER_CHIP = chosen({ lcsc: 'C575551', mpn: 'DRV8876PWPR', maker: 'Texas Instruments', value: 'DRV8876', footprint: 'HTSSOP-16_L5.0-W4.4-P0.65-LS6.4-BL-EP', footprintId: '2b0fe88bf9e34ad094f44688a2941809' });
+/** For the supply of motors, 35 V. Pin 1 is positive. */
+export const RESERVOIR = chosen({ lcsc: 'C72478', mpn: 'RVT1V101M0607', maker: 'ROQANG', value: '100uF', footprint: 'CAP-SMD_BD6.3-L6.6-W6.6-LS7.6-FD', footprintId: '98429e10446f41e793c95f63ad2f3e11' });
 /** A CMOS 555, whose output reaches both supplies as the simulated one does. */
 export const TIMER = chosen({ lcsc: 'C6986', mpn: 'TLC555CDR', maker: 'Texas Instruments', value: 'TLC555', footprint: 'SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL', footprintId: '71450838f2174409b429143f6acc9d2a' });
 export const NPN = chosen({ lcsc: 'C100026', mpn: 'BCX56-16,115', maker: 'Nexperia', value: 'BCX56-16', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.1-TL-CW', footprintId: 'e9cb747ddd664ed3ae9cd7095f6eba21' });
