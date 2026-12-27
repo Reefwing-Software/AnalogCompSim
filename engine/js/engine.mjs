@@ -2,7 +2,7 @@
 import { expand } from './blocks.mjs';
 
 const WAVES = { dc: 0, sine: 1, square: 2 };
-const PARAMS = { value: 0, closed: 1, offset: 2, amplitude: 3, hertz: 4, initial: 5 };
+const PARAMS = { value: 0, closed: 1, offset: 2, amplitude: 3, hertz: 4, initial: 5, noise: 6 };
 export const GENERIC_OPAMP = Object.freeze({
   gain: 1e5, bandwidth: 1e6, slew: 5e5, maxOut: 10.5, minOut: -10.5, offset: 0, outputOhms: 50,
 });
@@ -39,6 +39,7 @@ export class Simulation {
     try {
       this.step = circuit.step ?? 5e-6;
       this.#check(wasm.acs_set_step(this.#ptr, this.step));
+      wasm.acs_seed(this.#ptr, circuit.seed ?? 1);
       for (const e of circuit.elements) this.#add(e);
       this.reset(circuit.startTime);
     } catch (error) {
@@ -149,6 +150,7 @@ export class Simulation {
     }
     if (index < 0) throw new Error(`${e.id}: ${this.#error().message}`);
     this.#elements.set(e.id, index);
+    if (e.noise) this.set(e.id, 'noise', e.noise);
   }
 
   /** Goes to `time` with every capacitor and integral at its initial voltage. */

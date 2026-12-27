@@ -30,6 +30,8 @@ describe('project files', () => {
     ['a repeated id', edited((d) => { d.blocks[1].id = 's'; }), /share the id/],
     ['a wire to nowhere', edited((d) => { d.wires[0].to = 'zz'; }), /does not exist/],
     ['two wires on one input', edited((d) => { d.wires[5].port = 0; }), /two wires/],
+    ['a temperature out of range', edited((d) => { d.conditions = { celsius: 200, noise: 0 }; }), /temperature must be from 0 to 70/],
+    ['a noise that is not a choice', edited((d) => { d.conditions = { celsius: 25, noise: 7 }; }), /noise is not one/],
     ['an input that is not there', edited((d) => { d.wires[0].port = 1; }), /does not have/],
   ])('refuses %s', (_, open, message) => { expect(open).toThrow(message); });
 });

@@ -1,7 +1,7 @@
 // The side panel for a circuit drawn part by part.
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { boardProblem } from './circuitBoard';
-import { Choice, NameField, NumberField, Table } from './Inspector';
+import { Choice, ConditionFields, NameField, NumberField, Table } from './Inspector';
 import { reading } from './drawSchematic';
 import { type Editor, useEditor } from './editor';
 import { LIMITS } from './project';
@@ -173,6 +173,7 @@ export function SchematicInspector({ editor, onTruth, onBoard }: { editor: Edito
       <NameField value={project.name} longest={40} onChange={(v) => editor.change({ ...project, name: v })} />
       <Controls editor={editor} schematic={schematic} />
       {!reason && <div className="actions wide"><button disabled={!!s.problem} onClick={onTruth}>Truth table</button></div>}
+      <ConditionFields editor={editor} />
       <h3>Parts</h3>
       <Table rows={count(schematic)} />
       <div className="actions wide"><button disabled={!!s.problem || !!problem} onClick={onBoard}>Export to EasyEDA</button></div>

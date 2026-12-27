@@ -133,6 +133,13 @@ export const TYPICAL_OFFSET = 3e-3;
 export const AD633: OpAmpModel = { gain: 1e5, bandwidth: 1e6, slew: 20e6, maxOut: 10, minOut: -10, offset: 0, outputOhms: 1 };
 /** Typical total error at full scale, and typical output offset in volts. */
 export const MULTIPLIER_ERROR = 0.01, MULTIPLIER_OFFSET = 5e-3;
+/** Noise at 1 kHz from the data sheets, in volts per root hertz: at the input of the op amps, and at the output of the AD633. */
+export const NOISE_DENSITY = { TL072: 37e-9, MCP6002: 28e-9, AD633: 0.8e-6 } as const;
+/**
+ * Change for each °C. The op amp's is typical, from its data sheet. The resistors' and the C0G capacitors' are the limits of
+ * their class. The polyester capacitor's is usual for that film. The AD633's is an estimate from its error over temperature.
+ */
+export const DRIFT = { offset: 18e-6, resistor: 100e-6, c0g: 30e-6, polyester: 600e-6, multiplier: 400e-6 } as const;
 /** The TL072 board runs from plus and minus this. */
 export const SUPPLY = 12;
 /** DG403 on-resistance: typical value from the Vishay data sheet (61562). */

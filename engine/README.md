@@ -22,7 +22,11 @@ The live engine simulates circuits in the time domain and lets you change them w
 
 `js/blocks.mjs` turns integrator, summer, coefficient and multiplier blocks into either ideal elements or the circuit that would go on a board, with E96 resistors. A multiplier chip is an ideal product followed by an output stage with the limits of an op amp.
 
-The default op amp uses generic round values and is not a model of any particular part. Bias current, output current limit, supply current and noise are not modelled.
+The default op amp uses generic round values and is not a model of any particular part. Bias current, output current limit and supply current are not modelled.
+
+## Noise
+
+Set `noise` on a resistor (in A/√Hz) or an op amp (in V/√Hz at its input) to add white noise of that density. The thermal noise of a resistor is $\sqrt{4kT/R}$. Each source holds a random value for one step, with standard deviation $d/\sqrt{2h}$ for a density $d$ and a step $h$, so the density does not depend on the step at frequencies well below $1/(2h)$. The circuit's `seed` picks the random numbers, and the same seed gives the same run. Flicker noise, which rises at low frequencies, is not modelled. The ngspice netlist leaves noise out.
 
 ## Method
 

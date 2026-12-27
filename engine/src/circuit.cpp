@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 
 namespace acs {
@@ -150,6 +151,12 @@ bool Circuit::set(Element e, Param param, double value) {
     } else if (param == Param::InitialVolts && (p.kind == Kind::Capacitor || p.kind == Kind::Integral || p.kind == Kind::Inductor || p.kind == Kind::Motor)) {
         p.initial = value;
         return true;
+    } else if (param == Param::Noise && (p.kind == Kind::OpAmp || p.kind == Kind::Resistor)) {
+        if (value < 0.0) return fail("A noise density cannot be negative.");
+        p.noise = value;
+        if (value == 0.0) p.noiseNow = 0.0;
+        noisy_ = noisy_ || value > 0.0;
+        return true;
     } else if (param == Param::Offset && p.kind == Kind::OpAmp) {
         p.op.offset = value;
     } else if ((param == Param::Offset || param == Param::Value) && p.kind == Kind::Voltage) {
@@ -277,6 +284,7 @@ void Circuit::assemble(Mode mode) {
             case Kind::Switch: {
                 const double g = 1.0 / p.value;
                 linear(a, a, g); linear(b, b, g); linear(a, b, -g); linear(b, a, -g);
+                residual(a, p.noiseNow); residual(b, -p.noiseNow);
                 break;
             }
             case Kind::Capacitor: {
@@ -315,7 +323,7 @@ void Circuit::assemble(Mode mode) {
                 const OpAmpModel& m = p.op;
                 const double unity = 2.0 * kPi * m.bandwidth, pole = unity / m.gain;
                 const double volts = at(p.internal);
-                const double t = std::tanh(unity * (at(a) - at(b) + m.offset) / m.slew);
+                const double t = std::tanh(unity * (at(a) - at(b) + m.offset + p.noiseNow) / m.slew);
                 const double k = m.slew / (kClampKnee * kClampKnee);
                 const double over = std::max(0.0, volts - m.maxOut), under = std::max(0.0, m.minOut - volts);
                 const double slope = m.slew * t - pole * volts - k * over * over + k * under * under;
@@ -596,6 +604,11 @@ bool Circuit::reset(double time) {
     if (!prepare()) return false;
     time_ = origin_ = time;
     count_ = 0;
+    std::uint64_t bits;
+    std::memcpy(&bits, &time, sizeof bits);
+    random_ = bits ^ (static_cast<std::uint64_t>(seed_) * 0x9E3779B97F4A7C15ull);
+    hasSpare_ = false;
+    for (Part& p : parts_) p.noiseNow = 0.0;
     factorisations_ = iterations_ = 0;
     for (Part& p : parts_) {
         if (p.state >= 0) y_[static_cast<size_t>(p.state)] = p.initial;
@@ -625,12 +638,35 @@ bool Circuit::reset(double time) {
     return true;
 }
 
+// A normally distributed number, from SplitMix64 and the Box-Muller transform.
+double Circuit::gaussian() {
+    if (hasSpare_) { hasSpare_ = false; return spare_; }
+    const auto uniform = [this] {
+        std::uint64_t z = (random_ += 0x9E3779B97F4A7C15ull);
+        z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+        z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+        return (static_cast<double>((z ^ (z >> 31)) >> 11) + 0.5) / 9007199254740992.0;  // 2^53, so never 0 or 1
+    };
+    const double r = std::sqrt(-2.0 * std::log(uniform())), angle = 2.0 * kPi * uniform();
+    spare_ = r * std::sin(angle);
+    hasSpare_ = true;
+    return r * std::cos(angle);
+}
+// White noise is held for a whole step. A density d then needs a standard deviation of d / sqrt(2 step), which gives the
+// right density at every frequency well below half the step rate, whatever the step is.
+void Circuit::drawNoise() {
+    const double scale = 1.0 / std::sqrt(2.0 * step_);
+    for (Part& p : parts_)
+        if (p.noise > 0.0) p.noiseNow = p.noise * scale * gaussian();
+}
+
 bool Circuit::run(int steps) {
     if (!ready_ && !reset()) return false;
     error_.clear();
     for (int i = 0; i < steps; ++i) {
         const double end = origin_ + static_cast<double>(count_ + 1) * step_;
         double t = time_;
+        if (noisy_) drawNoise();
         while (t < end) {
             const double next = nextEdge(t, end);
             if (!advance(t, next - t, 0)) { time_ = t; return false; }

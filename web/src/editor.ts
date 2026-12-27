@@ -7,6 +7,7 @@ import { looksLikeFalstad, openFalstad } from './falstad';
 import { saveFile } from './figure';
 import { diagramBox } from './geometry';
 import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
+import { type Conditions, USUAL } from './conditions';
 import { VIEWS } from './examples';
 import { Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Part, carryNets, netsOf, probeNet } from './schematic';
@@ -150,6 +151,12 @@ export class Editor {
     this.change({ ...project, probes: probes.includes(id) ? probes.filter((p) => p !== id) : [...probes, id].slice(-MAX_PROBES) });
   }
   nextPartSet() { const { project } = this.state; this.change({ ...project, partSet: project.partSet + 1 }); }
+  /** The temperature and noise. */
+  setConditions(values: Partial<Conditions>) {
+    const { project } = this.state, conditions = { ...USUAL, ...project.conditions, ...values };
+    const usual = conditions.celsius === USUAL.celsius && conditions.noise === USUAL.noise;
+    this.change({ ...project, conditions: usual ? undefined : conditions }, {}, `conditions.${Object.keys(values)}`);
+  }
   exactParts() { this.change({ ...this.state.project, partSet: 0 }); }
 
   // ---- schematics
@@ -224,7 +231,7 @@ export class Editor {
     const usual = project.schematic ? 20e-3 : 2e-3, own = VIEWS.get(project), left = this.#ownView;
     const speed = !left && !project.schematic === !this.state.project.schematic ? this.state.speed : usual;
     // The view that a slow circuit starts with is too long for the others.
-    const view = { speed, window: left ? 0.04 : this.state.window, xy: !left && !own && this.state.xy, ...own };
+    const view = { speed, window: left ? 0.04 : this.state.window, xy: !left && !own && this.state.xy, compare: left || own ? 'both' : this.state.compare, ...own };
     this.#ownView = !!own;
     this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, fit: this.state.fit + 1 });
     this.restart();

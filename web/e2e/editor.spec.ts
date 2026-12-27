@@ -431,3 +431,25 @@ test('shows the Lorenz attractor in the X-Y view and opens a multiplier', async 
   await page.getByLabel('New project or example').selectOption('Damped oscillator');
   await expect(page.getByRole('button', { name: 'X-Y' })).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('changes the temperature and noise, and shows the error they cause', async ({ page }) => {
+  await page.getByRole('button', { name: 'Error', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'X-Y' })).toBeDisabled();
+  await inspector(page).getByLabel('Temperature (°C)').fill('60');
+  await page.keyboard.press('Enter');
+  await inspector(page).getByLabel('Noise').selectOption('1000 times real');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(inspector(page).getByLabel('Noise')).toHaveValue('0');
+  await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveValue('60');
+  // The example opens in the error view, and the next one does not.
+  await page.getByLabel('New project or example').selectOption('Integrator drift');
+  await expect(page.getByRole('button', { name: 'Error', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveValue('45');
+  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await expect(page.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+  // A drawn circuit has noise but no temperature.
+  await page.getByLabel('New project or example').selectOption('Spiking neuron');
+  await expect(inspector(page).getByLabel('Noise')).toBeVisible();
+  await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveCount(0);
+});

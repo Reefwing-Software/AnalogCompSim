@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { engineering, integratorGain, integratorOhms, partTotals, partsOf, startVolts, summerOhms } from './circuit';
 import { hasBoard } from './board';
 import { volts } from './draw';
+import { NOISE, TEMPERATURES, USUAL } from './conditions';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, type Block, CAPACITORS, LIMITS, type SourceShape } from './project';
 
@@ -104,6 +105,18 @@ function Settings({ block: b, editor }: { block: Block; editor: Editor }) {
   }
 }
 
+/** The temperature, for circuits whose parts have a known drift, and the noise. */
+export function ConditionFields({ editor, temperature = false }: { editor: Editor; temperature?: boolean }) {
+  const { celsius, noise } = editor.state.project.conditions ?? USUAL;
+  return (
+    <>
+      <h3>Conditions</h3>
+      {temperature && <NumberField label="Temperature (°C)" value={celsius} limits={TEMPERATURES} step={5} onChange={(v) => editor.setConditions({ celsius: v })} />}
+      <Choice label="Noise" value={noise} options={NOISE.map(([factor, text]) => [factor, text])} onChange={(v) => editor.setConditions({ noise: v })} />
+    </>
+  );
+}
+
 export const Table = ({ rows }: { rows: (readonly [string, string | number])[] }) => (
   <table><tbody>{rows.map(([a, b]) => <tr key={a}><th scope="row">{a}</th><td>{b}</td></tr>)}</tbody></table>
 );
@@ -145,6 +158,7 @@ export function Inspector({ editor, onBoard }: { editor: Editor; onBoard: () => 
         <h2>{project.name}</h2>
         <NameField value={project.name} longest={40} onChange={(v) => editor.change({ ...project, name: v })} />
         <p>{project.blocks.length} blocks, {project.wires.length} connections.</p>
+        <ConditionFields editor={editor} temperature />
         <h3>Parts needed</h3>
         <Table rows={partTotals(project)} />
         <div className="actions wide"><button disabled={!!s.problem || !hasBoard(project)} onClick={onBoard}>Export to EasyEDA</button></div>
