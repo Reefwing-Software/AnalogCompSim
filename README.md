@@ -1,0 +1,30 @@
+# AnalogCompSim
+
+AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
+
+> **Status:** planning. There is no working release yet. The features below describe the intended design.
+
+## Planned features
+
+- **Functional blocks:** integrators, summers and coefficient blocks first, each of which opens to show its op amps, resistors and capacitors.
+- **Live simulation:** animated current and voltage, with input and output waveforms.
+- **Reference checking:** component-level results compared with [ngspice](https://ngspice.sourceforge.io/).
+- **PCB hand-off:** schematic and parts list export for EasyEDA, using a curated list of stocked components.
+- **Publishing:** PNG images and GIF animations.
+- **Platforms:** web first, then desktop packages for macOS, Linux and Windows.
+
+## Example: the integrator block
+
+An ideal inverting op amp integrator with input resistor $R$ and feedback capacitor $C$ implements
+
+$$V_{out}(t) = V_{out}(0) - \frac{1}{RC}\int_0^t V_{in}(\tau)\,d\tau$$
+
+With $R = 10\ \text{k}\Omega$ and $C = 100\ \text{nF}$, the gain $1/(RC)$ is $1000\ \text{s}^{-1}$. The component view will add the effects the equation omits, including part tolerance and finite op amp gain, bandwidth, offset and output range.
+
+## Related work
+
+AnalogCompSim supports the modelling and design of circuits for [Primal Layers](https://github.com/Reefwing-Software/PrimalLayers), a biologically inspired framework for layered intelligent systems.
+
+## Licence
+
+Released under the [MIT License](LICENSE).
