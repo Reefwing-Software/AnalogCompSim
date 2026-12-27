@@ -92,7 +92,7 @@ export function App({ editor }: { editor: Editor }) {
       </nav>}
       <Stage editor={editor} />
       <Scope editor={editor} />
-      {s.project.schematic ? <SchematicInspector editor={editor} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} onBoard={() => setDialog('board')} />}
+      {s.project.schematic ? <SchematicInspector editor={editor} onTruth={() => setDialog('truth')} onBoard={() => setDialog('board')} /> : <Inspector editor={editor} onBoard={() => setDialog('board')} />}
       {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onTruth={() => setDialog('truth')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
       {dialog === 'truth' && s.project.schematic && <TruthDialog editor={editor} schematic={s.project.schematic} onClose={() => setDialog(null)} />}

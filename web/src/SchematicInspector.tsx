@@ -1,5 +1,6 @@
 // The side panel for a circuit drawn part by part.
 import { type ReactNode, useEffect, useId, useState } from 'react';
+import { boardProblem } from './circuitBoard';
 import { NameField, NumberField, Table } from './Inspector';
 import { reading } from './drawSchematic';
 import { type Editor, useEditor } from './editor';
@@ -86,7 +87,7 @@ const count = ({ parts }: Schematic) => {
   return [...totals];
 };
 
-export function SchematicInspector({ editor, onTruth }: { editor: Editor; onTruth: () => void }) {
+export function SchematicInspector({ editor, onTruth, onBoard }: { editor: Editor; onTruth: () => void; onBoard: () => void }) {
   const s = useEditor(editor), { project } = s, schematic = project.schematic!, p = editor.selectedPart;
   if (p) {
     const nets = netsOf(schematic), title = titleOf(p, nets), net = editor.netOf(p.id), probed = !!net && project.probes.includes(net);
@@ -103,7 +104,7 @@ export function SchematicInspector({ editor, onTruth }: { editor: Editor; onTrut
       </aside>
     );
   }
-  const reason = noTable(schematic);
+  const reason = noTable(schematic), problem = boardProblem(project);
   return (
     <aside aria-label="Inspector">
       <h2>{project.name}</h2>
@@ -112,8 +113,10 @@ export function SchematicInspector({ editor, onTruth }: { editor: Editor; onTrut
       {!reason && <div className="actions wide"><button disabled={!!s.problem} onClick={onTruth}>Truth table</button></div>}
       <h3>Parts</h3>
       <Table rows={count(schematic)} />
+      <div className="actions wide"><button disabled={!!s.problem || !!problem} onClick={onBoard}>Export to EasyEDA</button></div>
+      {problem && <small>{problem}</small>}
       <small>Click an input or a switch in the drawing to change it. Click any other part to see its values.</small>
-      <small>Wiring cannot be edited here yet, and EasyEDA export covers block diagrams only.</small>
+      <small>Wiring cannot be edited here yet.</small>
     </aside>
   );
 }

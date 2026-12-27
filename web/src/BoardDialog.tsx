@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { makeBoard, partsCsv, partsList } from './board';
+import { makeCircuitBoard } from './circuitBoard';
 import { toEasyEda } from './easyeda';
+import { circuitToEasyEda } from './easyedaCircuit';
 import type { Editor } from './editor';
 import { saveFile } from './figure';
 import { CHECKED } from './parts';
@@ -8,11 +10,17 @@ import { fileName } from './project';
 
 export function BoardDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null), { project } = editor.state;
-  const board = useMemo(() => makeBoard(project), [project]);
+  const { board, file } = useMemo(() => {
+    if (project.schematic) { const made = makeCircuitBoard(project); return { board: made, file: () => circuitToEasyEda(made) }; }
+    const made = makeBoard(project);
+    return { board: made, file: () => toEasyEda(made) };
+  }, [project]);
   const [status, setStatus] = useState('In EasyEDA, use File, Open, EasyEDA to open the schematic, then convert it to a PCB.');
   useEffect(() => { dialog.current!.showModal(); }, []);
-  const save = async (name: string, text: string, type: string) => {
-    try { await saveFile(name, new Blob([text], { type })); setStatus(`Saved ${name}.`); } catch { setStatus('The file was not saved.'); }
+  const save = async (name: string, text: () => string, type: string) => {
+    let blob: Blob;
+    try { blob = new Blob([text()], { type }); } catch (error) { setStatus((error as Error).message); return; }
+    try { await saveFile(name, blob); setStatus(`Saved ${name}.`); } catch { setStatus('The file was not saved.'); }
   };
   const day = new Date(`${CHECKED}T00:00`).toLocaleDateString(undefined, { dateStyle: 'long' });
   return (
@@ -20,8 +28,8 @@ export function BoardDialog({ editor, onClose }: { editor: Editor; onClose: () =
       <div>
         <h2>Export to EasyEDA</h2>
         <div className="row">
-          <button className="main" onClick={() => void save(`${fileName(project)}-easyeda.json`, toEasyEda(board), 'application/json')}>Save schematic</button>
-          <button onClick={() => void save(`${fileName(project)}-parts.csv`, partsCsv(board), 'text/csv')}>Save parts list</button>
+          <button className="main" onClick={() => void save(`${fileName(project)}-easyeda.json`, file, 'application/json')}>Save schematic</button>
+          <button onClick={() => void save(`${fileName(project)}-parts.csv`, () => partsCsv(board), 'text/csv')}>Save parts list</button>
           <button onClick={() => dialog.current!.close()}>Close</button>
         </div>
         <p role="status">{status}</p>

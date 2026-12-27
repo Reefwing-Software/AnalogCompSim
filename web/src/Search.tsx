@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { hasBoard } from './board';
+import { boardProblem } from './circuitBoard';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, EXAMPLES, isEmpty } from './project';
 import { REFLEXES } from './reflexes';
@@ -38,7 +38,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
       ]),
       ['Fit to screen', 'View', () => editor.set({ fit: s.fit + 1 })],
       ...(s.problem || isEmpty(s.project) ? [] : [['Create figure', 'Export', onFigure] as Command]),
-      ...(s.problem || !hasBoard(s.project) ? [] : [['Export to EasyEDA', 'Export', onBoard] as Command]),
+      ...(s.problem || boardProblem(s.project) ? [] : [['Export to EasyEDA', 'Export', onBoard] as Command]),
       ['Save project', 'File', () => void editor.save()],
       ['New empty project', 'File', () => editor.clear()],
       ...Object.entries({ ...EXAMPLES, ...REFLEXES }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),

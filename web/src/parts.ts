@@ -27,6 +27,69 @@ export const TIMING: Record<number, Part> = {
   1e-6: chosen({ lcsc: 'C125386', mpn: 'B32529C0105J289', maker: 'TDK', value: '1uF', footprint: 'CAP-TH_L7.3-W4.5-P5.00-D0.5', footprintId: '8a259f3025cd4e87ad214d28a3056b5e' }),
 };
 
+// ---- parts of circuits that are drawn part by part
+
+export type Logic = 'not' | 'and' | 'or' | 'xor' | 'nand' | 'nor';
+export const LOGIC_CHIPS: Record<Logic, Part> = {
+  not: chosen({ lcsc: 'C6811', mpn: 'SN74HC04DR', maker: 'Texas Instruments', value: '74HC04', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+  and: chosen({ lcsc: 'C337768', mpn: 'SN74HC08DR', maker: 'Texas Instruments', value: '74HC08', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+  or: chosen({ lcsc: 'C6838', mpn: 'SN74HC32DR', maker: 'Texas Instruments', value: '74HC32', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+  xor: chosen({ lcsc: 'C6763', mpn: 'SN74HC86DR', maker: 'Texas Instruments', value: '74HC86', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+  nand: chosen({ lcsc: 'C10090', mpn: 'SN74HC00DR', maker: 'Texas Instruments', value: '74HC00', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+  nor: chosen({ lcsc: 'C350559', mpn: 'SN74HC02DR', maker: 'Texas Instruments', value: '74HC02', footprint: 'SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL', footprintId: '0f2364c02f094100b1b3205c9d829099' }),
+};
+/** A CMOS 555, whose output reaches both supplies as the simulated one does. */
+export const TIMER = chosen({ lcsc: 'C6986', mpn: 'TLC555CDR', maker: 'Texas Instruments', value: 'TLC555', footprint: 'SOIC-8_L5.0-W4.0-P1.27-LS6.0-BL', footprintId: '71450838f2174409b429143f6acc9d2a' });
+export const NPN = chosen({ lcsc: 'C100026', mpn: 'BCX56-16,115', maker: 'Nexperia', value: 'BCX56-16', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.1-TL-CW', footprintId: 'e9cb747ddd664ed3ae9cd7095f6eba21' });
+export const PNP = chosen({ lcsc: 'C47787', mpn: 'BCX53-16,115', maker: 'Nexperia', value: 'BCX53-16', footprint: 'SOT-89-3_L4.5-W2.5-P1.50-LS4.2-TR', footprintId: '81315a7e50734274b60580b5f3c0aa98' });
+/** Pin 1 is the cathode. */
+export const DIODE = chosen({ lcsc: 'C81598', mpn: '1N4148W', maker: 'Semtech', value: '1N4148W', footprint: 'SOD-123F_L2.7-W1.6-LS3.8-RD', footprintId: '1ea2e7045b10400cba09c2b065998c9f' });
+/** Goes across a motor. Pin 1 is the anode. */
+export const POWER_DIODE = chosen({ lcsc: 'C7420365', mpn: 'SS34', maker: 'R+O', value: 'SS34', footprint: 'SMA_L4.3-W2.6-LS5.0-FD', footprintId: '6eb5386a2fe24731850de9808c7312aa' });
+/** Four switches: pins 1 to 4 face pins 8 to 5. */
+export const DIP_SWITCH = chosen({ lcsc: 'C40736', mpn: 'DSHP04TSGET', maker: 'YE', value: 'DIP switch x4', footprint: 'SW-SMD_8P-L6.7-W5.4-P1.27-LS8.4', footprintId: 'b0776b4650f543aa9cad9dca5f62a61d' });
+export const TERMINAL = chosen({ lcsc: 'C8465', mpn: 'WJ500V-5.08-2P', maker: 'KANGNEX', value: 'Screw terminal', footprint: 'CONN-TH_2P-P5.00_WJ500V-5.08-2P', footprintId: '2127145c93364200a59baa001c0fca39' });
+export const TRIMMERS: readonly (readonly [ohms: number, part: Part])[] = [
+  [1e3, chosen({ lcsc: 'C57089', mpn: '3296W-1-102LF', maker: 'Bourns', value: '1kΩ', footprint: 'RES-ADJ-TH_3296W', footprintId: '5e404972447a403ca43a83aeb15e254e' })],
+  [10e3, TRIMMER],
+  [50e3, chosen({ lcsc: 'C83686', mpn: '3296W-1-503LF', maker: 'Bourns', value: '50kΩ', footprint: 'RES-ADJ-TH_3296W', footprintId: '5e404972447a403ca43a83aeb15e254e' })],
+  [100e3, chosen({ lcsc: 'C48084', mpn: '3296W-1-104LF', maker: 'Bourns', value: '100kΩ', footprint: 'RES-ADJ-TH_3296W', footprintId: '5e404972447a403ca43a83aeb15e254e' })],
+];
+/** Headers with 2 to 10 pins. */
+export const HEADERS: Record<number, Part> = {
+  2: HEADER_2, 3: HEADER_3,
+  4: chosen({ lcsc: 'C2691448', mpn: 'PZ254V-11-04P', maker: 'XFCN', value: 'Header 1x4', footprint: 'HDR-TH_4P-P2.54-V-M', footprintId: '89f5280378144b629de4998ef974b6b8' }),
+  5: chosen({ lcsc: 'C492404', mpn: 'PZ254V-11-05P', maker: 'XFCN', value: 'Header 1x5', footprint: 'HDR-TH_5P-P2.54-V-M', footprintId: '97560a62b45c46d5b6e85aaea1cd55a1' }),
+  6: chosen({ lcsc: 'C492405', mpn: 'PZ254V-11-06P', maker: 'XFCN', value: 'Header 1x6', footprint: 'HDR-TH_6P-P2.54-V-M', footprintId: '933d9fe8bedd4aa8bbbeea7cea7bf85a' }),
+  7: chosen({ lcsc: 'C492406', mpn: 'PZ254V-11-07P', maker: 'XFCN', value: 'Header 1x7', footprint: 'HDR-TH_7P-P2.54-V-M', footprintId: '14a6bbd93bf647e9a25dd7681f1ee662' }),
+  8: chosen({ lcsc: 'C492407', mpn: 'PZ254V-11-08P', maker: 'XFCN', value: 'Header 1x8', footprint: 'HDR-TH_8P-P2.54-V-M', footprintId: '7142253ac24c42e1954a7f7d1d66b136' }),
+  9: chosen({ lcsc: 'C492408', mpn: 'PZ254V-11-09P', maker: 'XFCN', value: 'Header 1x9', footprint: 'HDR-TH_9P-P2.54-V-M', footprintId: 'a7200d424e5b456882e8bfedd1450d35' }),
+  10: chosen({ lcsc: 'C492409', mpn: 'PZ254V-11-10P', maker: 'XFCN', value: 'Header 1x10', footprint: 'HDR-TH_10P-P2.54-V-M', footprintId: '7b92dfd31bbd4aa88056af7464ad81f6' }),
+};
+/** Ceramic capacitors for general use. Those that set a time use `TIMING` where it has the value. */
+export const CAPACITORS: readonly (readonly [farads: number, part: Part])[] = [
+  [100e-12, chosen({ lcsc: 'C14858', mpn: 'CL10C101JB8NNNC', maker: 'Samsung', value: '100pF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [220e-12, chosen({ lcsc: 'C27675', mpn: 'CL10C221JB8NNNC', maker: 'Samsung', value: '220pF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [470e-12, chosen({ lcsc: 'C27694', mpn: 'CL10C471JB8NNNC', maker: 'Samsung', value: '470pF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [1e-9, chosen({ lcsc: 'C100040', mpn: 'CC0603KRX7R9BB102', maker: 'YAGEO', value: '1nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [2.2e-9, chosen({ lcsc: 'C16033', mpn: 'CL10B222KB8NNNC', maker: 'Samsung', value: '2.2nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [4.7e-9, chosen({ lcsc: 'C1621', mpn: 'CL10B472KB8NNNC', maker: 'Samsung', value: '4.7nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [10e-9, TIMING[10e-9]],
+  [22e-9, chosen({ lcsc: 'C21122', mpn: 'CL10B223KB8NNNC', maker: 'Samsung', value: '22nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [47e-9, chosen({ lcsc: 'C1622', mpn: 'CL10B473KB8NNNC', maker: 'Samsung', value: '47nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [100e-9, DECOUPLING],
+  [220e-9, chosen({ lcsc: 'C21120', mpn: 'CL10B224KA8NNNC', maker: 'Samsung', value: '220nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [470e-9, chosen({ lcsc: 'C106851', mpn: 'CC0603KRX7R7BB474', maker: 'YAGEO', value: '470nF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [1e-6, chosen({ lcsc: 'C5673', mpn: 'CL10A105KA8NNNC', maker: 'Samsung', value: '1uF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [2.2e-6, chosen({ lcsc: 'C23630', mpn: 'CL10A225KO8NNNC', maker: 'Samsung', value: '2.2uF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [4.7e-6, chosen({ lcsc: 'C19666', mpn: 'CL10A475KO8NNNC', maker: 'Samsung', value: '4.7uF', footprint: 'C0603', footprintId: 'f8151fdc728a41ebbc304e11d39e5437' })],
+  [10e-6, BULK],
+  [22e-6, chosen({ lcsc: 'C45783', mpn: 'CL21A226MAQNNNE', maker: 'Samsung', value: '22uF', footprint: 'C0805', footprintId: '2ee8eb13a0124a108e622ce40c0c25a8' })],
+];
+const apart = (a: number, b: number) => Math.abs(Math.log(a / b));
+/** The entry of a table whose value is nearest by ratio. */
+export const nearestIn = (table: readonly (readonly [number, Part])[], value: number) => table.reduce((a, b) => (apart(b[0], value) < apart(a[0], value) ? b : a));
+
 const RESISTORS = stocked.resistors as [ohms: number, lcsc: string, mpn: string, stock: number][];
 const nearest = (ohms: number) => {
   const distance = (r: number) => Math.abs(Math.log(r / ohms));
