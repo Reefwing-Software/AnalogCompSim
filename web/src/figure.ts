@@ -1,0 +1,107 @@
+// Exports figures. A figure always replays the project from t = 0, so the same project gives the same picture.
+import { GIFEncoder, applyPalette, quantize } from 'gifenc';
+import type { Engine } from '../../engine/js/engine.mjs';
+import { Flow, type Pen, drawDiagram, drawParts } from './draw';
+import { PARTS_BOX, diagramBox, frame } from './geometry';
+import type { Project } from './project';
+import { Runner } from './runner';
+import { type ScopeOptions, drawScope } from './scope';
+import { LIGHT, PRINT, type Theme } from './theme';
+
+export const PRESETS = {
+  png: 'Medium still, 1400 px PNG',
+  gif: 'Medium animation, 800 px GIF',
+  ieee: 'IEEE one column, 3.5 in at 600 dpi',
+} as const;
+export type Preset = keyof typeof PRESETS;
+export type FigureOptions = Pick<ScopeOptions, 'compare' | 'xy' | 'window'> & { open: string | null };
+export type Figure = { name: string; blob: Blob; width: number; height: number };
+
+function draw(g: Pen, width: number, height: number, scale: number, run: Runner, flow: Flow, t: Theme, o: FigureOptions, print: boolean) {
+  const p = run.project, w = width / scale, h = height / scale, split = h * 0.6;
+  const block = p.blocks.find((b) => b.id === o.open);
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  g.fillStyle = t.bg;
+  g.fillRect(0, 0, w, h);
+  const camera = frame(block ? PARTS_BOX : diagramBox(p), w, split, [16, 20, 8, 20]);
+  g.save();
+  g.translate(w / 2, split / 2);
+  g.scale(camera.zoom, camera.zoom);
+  g.translate(-camera.x, -camera.y);
+  if (block) drawParts(g, block, run, t, flow, print);
+  else drawDiagram(g, p, run, t, { level: o.compare === 'ideal' ? 'ideal' : 'component', flow, print });
+  g.restore();
+  drawScope(g, 8, split, w - 16, h - split - 6, p, run, t, { ...o, print });
+}
+
+const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; ++k) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+/** Adds the print resolution to a PNG, so page layout programs place it at the right size. */
+export function withResolution(png: Uint8Array, dpi: number): Uint8Array<ArrayBuffer> {
+  const chunk = new Uint8Array(21), view = new DataView(chunk.buffer), perMetre = Math.round(dpi / 0.0254);
+  view.setUint32(0, 9);
+  chunk.set([...'pHYs'].map((c) => c.charCodeAt(0)), 4);
+  view.setUint32(8, perMetre);
+  view.setUint32(12, perMetre);
+  chunk[16] = 1; // units are metres
+  let crc = 0xffffffff;
+  for (const byte of chunk.subarray(4, 17)) crc = CRC[(crc ^ byte) & 255] ^ (crc >>> 8);
+  view.setUint32(17, ~crc >>> 0);
+  const afterHeader = 33, out = new Uint8Array(png.length + chunk.length);
+  out.set(png.subarray(0, afterHeader));
+  out.set(chunk, afterHeader);
+  out.set(png.subarray(afterHeader), afterHeader + chunk.length);
+  return out;
+}
+
+export async function makeFigure(engine: Engine, project: Project, preset: Preset, options: FigureOptions, progress: (text: string) => void): Promise<Figure> {
+  await document.fonts.ready;
+  const canvas = document.createElement('canvas');
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  const base = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'figure';
+  const run = new Runner(engine, project), flow = new Flow(), level = options.compare === 'ideal' ? 'ideal' : 'component';
+  try {
+    if (run.error) throw new Error(run.error);
+    if (preset === 'gif') {
+      canvas.width = 800; canvas.height = 640;
+      const pixels = () => g.getImageData(0, 0, canvas.width, canvas.height).data;
+      const frames = 80, gif = GIFEncoder();
+      // One palette for every frame, taken from a finished frame so that all the colours are in it.
+      const sample = new Runner(engine, project);
+      sample.advance(options.window / 4);
+      draw(g, canvas.width, canvas.height, 1, sample, flow, LIGHT, options, false);
+      sample.dispose();
+      const palette = quantize(pixels(), 128);
+      for (let i = 0; i < frames; ++i) {
+        draw(g, canvas.width, canvas.height, 1, run, flow, LIGHT, options, false);
+        gif.writeFrame(applyPalette(pixels(), palette), canvas.width, canvas.height, { palette: i ? undefined : palette, delay: i === frames - 1 ? 1200 : 60 });
+        run.advance(options.window / (frames - 1) + 1e-9);
+        flow.advance(run, level, options.open, 0.06);
+        if (i % 5 === 0) { progress(`Drawing frame ${i + 1} of ${frames}.`); await new Promise((done) => setTimeout(done)); }
+      }
+      gif.finish();
+      return { name: `${base}.gif`, blob: new Blob([gif.bytes() as Uint8Array<ArrayBuffer>], { type: 'image/gif' }), width: canvas.width, height: canvas.height };
+    }
+    const print = preset === 'ieee';
+    canvas.width = print ? 2100 : 1400;
+    canvas.height = print ? 1800 : 1120;
+    run.advance(options.window + 1e-9);
+    draw(g, canvas.width, canvas.height, print ? canvas.width / 430 : 2, run, flow, print ? PRINT : LIGHT, options, print);
+    let blob = await new Promise<Blob>((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('The picture could not be made.'))), 'image/png'));
+    if (print) blob = new Blob([withResolution(new Uint8Array(await blob.arrayBuffer()), 600)], { type: 'image/png' });
+    return { name: `${base}${print ? '-ieee' : ''}.png`, blob, width: canvas.width, height: canvas.height };
+  } finally {
+    run.dispose();
+  }
+}
+
+declare global {
+  interface Window { /** A host page can take over saving, for example where links cannot start a download. */ acsSaveFile?: (name: string, blob: Blob) => Promise<void> }
+}
+export async function saveFile(name: string, blob: Blob) {
+  if (window.acsSaveFile) return window.acsSaveFile(name, blob);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}

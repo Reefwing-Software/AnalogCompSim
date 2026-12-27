@@ -1,0 +1,48 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Editor } from './editor';
+import { type Figure, PRESETS, type Preset, makeFigure, saveFile } from './figure';
+
+export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [preset, setPreset] = useState<Preset>('png');
+  const [status, setStatus] = useState('Figures start from time zero and show the scope’s time range.');
+  const [busy, setBusy] = useState(false);
+  const [figure, setFigure] = useState<(Figure & { url: string }) | null>(null);
+  useEffect(() => { dialog.current!.showModal(); }, []);
+  useEffect(() => () => { if (figure) URL.revokeObjectURL(figure.url); }, [figure]);
+
+  const render = async () => {
+    setBusy(true);
+    const { project, compare, xy, window, open } = editor.state;
+    try {
+      const f = await makeFigure(editor.engine, project, preset, { compare, xy, window, open }, setStatus);
+      setFigure({ ...f, url: URL.createObjectURL(f.blob) });
+      const mb = f.blob.size / 1e6;
+      setStatus(`${f.width} × ${f.height} px, ${mb < 0.1 ? `${Math.round(mb * 1000)} kB` : `${mb.toFixed(1)} MB`}.${preset === 'gif' ? ' Medium accepts up to 25 MB.' : ''}`);
+    } catch (error) {
+      console.error(error);
+      setStatus('The figure could not be made.');
+    }
+    setBusy(false);
+  };
+  const save = async (f: Figure) => {
+    try { await saveFile(f.name, f.blob); setStatus(`Saved ${f.name}.`); } catch { setStatus('The figure was not saved.'); }
+  };
+  return (
+    <dialog id="figure" ref={dialog} aria-label="Create figure" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
+      <div>
+        <h2>Create figure</h2>
+        <div className="row">
+          <select aria-label="Figure preset" value={preset} disabled={busy} onChange={(e) => { setPreset(e.target.value as Preset); setFigure(null); setStatus(''); }}>
+            {Object.entries(PRESETS).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+          </select>
+          <button className="main" disabled={busy} onClick={() => void render()}>Render</button>
+          <button disabled={busy || !figure} onClick={() => void save(figure!)}>Save</button>
+          <button onClick={() => dialog.current!.close()}>Close</button>
+        </div>
+        {figure && <img src={figure.url} alt="Preview of the figure" />}
+        <p role="status">{status}</p>
+      </div>
+    </dialog>
+  );
+}

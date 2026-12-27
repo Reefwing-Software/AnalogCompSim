@@ -63,8 +63,8 @@ public:
     Element addIntegral(Node out, const std::vector<WeightedInput>& inputs, double initialVolts);  // dv/dt = sum(g u)
 
     bool setStep(double seconds);
-    // Returns to t = 0 with every capacitor and integral at its initial voltage and op amps settled.
-    bool reset();
+    // Goes to `time` with every capacitor and integral at its initial voltage and op amps settled.
+    bool reset(double time = 0.0);
     // Advances whole steps. Returns false and sets error() if a step cannot be solved.
     bool run(int steps);
 

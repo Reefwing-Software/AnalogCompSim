@@ -32,7 +32,7 @@ EMSCRIPTEN_KEEPALIVE int acs_block(Circuit* c, int integral, int out, const int*
 }
 EMSCRIPTEN_KEEPALIVE int acs_set(Circuit* c, int element, int param, double value) { return c->set(element, static_cast<Param>(param), value); }
 EMSCRIPTEN_KEEPALIVE int acs_set_step(Circuit* c, double seconds) { return c->setStep(seconds); }
-EMSCRIPTEN_KEEPALIVE int acs_reset(Circuit* c) { return c->reset(); }
+EMSCRIPTEN_KEEPALIVE int acs_reset(Circuit* c, double time) { return c->reset(time); }
 
 // Runs `samples` groups of `stride` steps. After each group, writes the time and then each probed
 // node voltage to `out`. Returns the number of complete samples; fewer than asked means an error.

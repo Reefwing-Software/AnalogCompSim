@@ -1,4 +1,4 @@
-name: Engine
+name: Checks
 
 on:
   pull_request:
@@ -21,7 +21,7 @@ jobs:
       - run: cmake --build build/native --config Release
       - run: ctest --test-dir build/native -C Release --output-on-failure
 
-  wasm:
+  web:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -32,8 +32,13 @@ jobs:
       - run: npm ci
       - run: npm run build:engine
       - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
       - run: npm run build:demo
       - uses: actions/upload-artifact@v4
         with:
-          name: demo
-          path: build/demo.html
+          name: web
+          path: |
+            dist
+            build/demo.html

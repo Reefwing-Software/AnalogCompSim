@@ -1,0 +1,157 @@
+// The project: what the user draws, and what is saved in a file.
+
+export type BlockType = 'integrator' | 'summer' | 'inverter' | 'coefficient' | 'source';
+type Placed = { id: string; name: string; x: number; y: number; flip: boolean };
+export type Integrator = Placed & { type: 'integrator'; gain: number; farads: number; initial: number };
+export type Summer = Placed & { type: 'summer'; gains: [number, number] };
+export type Inverter = Placed & { type: 'inverter' };
+export type Coefficient = Placed & { type: 'coefficient'; value: number };
+export type SourceShape = 'square' | 'sine' | 'constant';
+export type Source = Placed & { type: 'source'; shape: SourceShape; volts: number; hertz: number };
+export type Block = Integrator | Summer | Inverter | Coefficient | Source;
+export type Wire = { from: string; to: string; port: number };
+
+export type Project = {
+  name: string;
+  blocks: Block[];
+  wires: Wire[];
+  /** Blocks shown in the scope, at most MAX_PROBES. */
+  probes: string[];
+  /** 0 uses exact part values. Any other number picks a repeatable set of parts within tolerance. */
+  partSet: number;
+};
+
+export const MAX_PROBES = 4;
+export const CAPACITORS = [10e-9, 100e-9, 1e-6];
+/** Allowed range of each number, used by the inspector and when opening a file. */
+export const LIMITS = {
+  gain: [10, 20000],
+  initial: [-10, 10],
+  sumGain: [0.1, 10],
+  value: [0, 1],
+  volts: [-10, 10],
+  hertz: [1, 1000],
+} as const satisfies Record<string, readonly [number, number]>;
+
+export const BLOCKS: Record<BlockType, { label: string; inputs: number; does: string }> = {
+  integrator: { label: 'Integrator', inputs: 1, does: 'Accumulates its input over time and inverts the sign.' },
+  summer: { label: 'Summer', inputs: 2, does: 'Adds its two inputs and inverts the sign.' },
+  coefficient: { label: 'Coefficient', inputs: 1, does: 'Scales its input by a value from 0 to 1.' },
+  inverter: { label: 'Inverter', inputs: 1, does: 'Changes the sign of its input.' },
+  source: { label: 'Source', inputs: 0, does: 'Supplies a test signal.' },
+};
+export const BLOCK_TYPES = Object.keys(BLOCKS) as BlockType[];
+
+export function newBlock(type: BlockType, id: string, name: string, x: number, y: number): Block {
+  const placed = { id, name, x, y, flip: false };
+  switch (type) {
+    case 'integrator': return { ...placed, type, gain: 1000, farads: 100e-9, initial: 0 };
+    case 'summer': return { ...placed, type, gains: [1, 1] };
+    case 'inverter': return { ...placed, type };
+    case 'coefficient': return { ...placed, type, value: 0.5 };
+    case 'source': return { ...placed, type, shape: 'square', volts: 5, hertz: 50 };
+  }
+}
+
+export const emptyProject = (): Project => ({ name: 'Untitled', blocks: [], wires: [], probes: [], partSet: 0 });
+
+// ---- files
+
+const FORMAT = 'analogcompsim';
+const VERSION = 1;
+
+export const serialise = (p: Project) => `${JSON.stringify({ format: FORMAT, version: VERSION, ...p }, null, 2)}\n`;
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Reads a project file. Everything is checked, because files can come from anywhere. */
+export function parseProject(text: string): Project {
+  let data: unknown;
+  try { data = JSON.parse(text); } catch { throw new Error('This is not a project file.'); }
+  if (!isObject(data) || data.format !== FORMAT) throw new Error('This is not an AnalogCompSim project file.');
+  if (data.version !== VERSION) throw new Error('This project was saved by a different version of AnalogCompSim.');
+
+  const bad = (what: string): never => { throw new Error(`The project file has a problem: ${what}.`); };
+  const list = (v: unknown, what: string) => (Array.isArray(v) ? v as unknown[] : bad(`${what} is missing`));
+  const text1 = (v: unknown, what: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 40) : bad(`${what} is missing`));
+  const number = (v: unknown, what: string, [low, high]: readonly [number, number]) =>
+    (typeof v === 'number' && v >= low && v <= high ? v : bad(`${what} must be from ${low} to ${high}`));
+  const place = [-1e5, 1e5] as const;
+
+  const ids = new Set<string>();
+  const blocks = list(data.blocks, 'the block list').map((b): Block => {
+    if (!isObject(b)) return bad('a block cannot be read');
+    const id = typeof b.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(b.id) ? b.id : bad('a block has no valid id');
+    if (ids.has(id)) bad(`two blocks share the id ${id}`);
+    ids.add(id);
+    const name = text1(b.name, `the name of ${id}`);
+    const placed = { id, name, x: number(b.x, `${name} position`, place), y: number(b.y, `${name} position`, place), flip: b.flip === true };
+    switch (b.type) {
+      case 'integrator': return {
+        ...placed, type: b.type,
+        gain: number(b.gain, `${name} gain`, LIMITS.gain),
+        farads: CAPACITORS.includes(b.farads as number) ? b.farads as number : bad(`${name} has an unknown capacitor`),
+        initial: number(b.initial, `${name} start value`, LIMITS.initial),
+      };
+      case 'summer': {
+        const gains = list(b.gains, `${name} gains`);
+        return { ...placed, type: b.type, gains: [number(gains[0], `${name} gain A`, LIMITS.sumGain), number(gains[1], `${name} gain B`, LIMITS.sumGain)] };
+      }
+      case 'inverter': return { ...placed, type: b.type };
+      case 'coefficient': return { ...placed, type: b.type, value: number(b.value, `${name} value`, LIMITS.value) };
+      case 'source': return {
+        ...placed, type: b.type,
+        shape: b.shape === 'square' || b.shape === 'sine' || b.shape === 'constant' ? b.shape : bad(`${name} has an unknown shape`),
+        volts: number(b.volts, `${name} level`, LIMITS.volts),
+        hertz: number(b.hertz, `${name} frequency`, LIMITS.hertz),
+      };
+      default: return bad(`${name} is an unknown type of block`);
+    }
+  });
+
+  const byId = new Map(blocks.map((b) => [b.id, b]));
+  const used = new Set<string>();
+  const wires = list(data.wires, 'the wire list').map((w): Wire => {
+    if (!isObject(w)) return bad('a wire cannot be read');
+    const to = byId.get(w.to as string), port = w.port as number;
+    if (!byId.has(w.from as string) || !to) return bad('a wire goes to a block that does not exist');
+    if (!Number.isInteger(port) || port < 0 || port >= BLOCKS[to.type].inputs) return bad(`a wire goes to an input that ${to.name} does not have`);
+    const key = `${to.id}:${port}`;
+    if (used.has(key)) bad(`${to.name} has two wires on one input`);
+    used.add(key);
+    return { from: w.from as string, to: to.id, port };
+  });
+  const probes = [...new Set(list(data.probes, 'the scope list').filter((p): p is string => byId.has(p as string)))].slice(0, MAX_PROBES);
+  const partSet = Number.isInteger(data.partSet) && (data.partSet as number) >= 0 ? data.partSet as number : 0;
+  return { name: text1(data.name, 'the project name'), blocks, wires, probes, partSet };
+}
+
+// ---- examples
+
+const wire = (from: string, to: string, port = 0): Wire => ({ from, to, port });
+const at = (id: string, name: string, x: number, y: number, flip = false) => ({ id, name, x, y, flip });
+
+export const EXAMPLES: Record<string, Project> = {
+  'Damped oscillator': {
+    name: 'Damped oscillator', partSet: 0, probes: ['x', 'v'],
+    blocks: [
+      { ...at('s', 'Summer', 0, 0), type: 'summer', gains: [1, 1] },
+      { ...at('v', 'Velocity', 240, 0), type: 'integrator', gain: 1000, farads: 100e-9, initial: 0 },
+      { ...at('x', 'Position', 480, 0), type: 'integrator', gain: 1000, farads: 100e-9, initial: 8 },
+      { ...at('n', 'Inverter', 360, 170, true), type: 'inverter' },
+      { ...at('d', 'Damping', 120, 170, true), type: 'coefficient', value: 0.12 },
+    ],
+    wires: [wire('s', 'v'), wire('v', 'x'), wire('x', 's', 0), wire('v', 'n'), wire('n', 'd'), wire('d', 's', 1)],
+  },
+  'Leaky integrator': {
+    name: 'Leaky integrator', partSet: 0, probes: ['u', 'x'],
+    blocks: [
+      { ...at('u', 'Stimulus', -230, -20), type: 'source', shape: 'square', volts: 6, hertz: 50 },
+      { ...at('s', 'Summer', 0, 0), type: 'summer', gains: [1, 1] },
+      { ...at('x', 'Drive level', 240, 0), type: 'integrator', gain: 400, farads: 100e-9, initial: 0 },
+      { ...at('n', 'Leak', 120, 170, true), type: 'inverter' },
+    ],
+    wires: [wire('u', 's', 0), wire('s', 'x'), wire('x', 'n'), wire('n', 's', 1)],
+  },
+};
