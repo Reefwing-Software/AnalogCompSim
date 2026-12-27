@@ -32,6 +32,7 @@ export type CircuitBoard = {
   added: Placed[];
   headers: Header[];
 };
+const listed = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words.join(''));
 /** Marks the net of a pin that is left open on purpose. */
 export const OPEN = 'open ';
 
@@ -59,11 +60,11 @@ function supplies(s: Schematic): number[] {
 export function boardProblem(p: Project): string | null {
   const s = p.schematic;
   if (!s) return hasBoard(p) ? null : 'Add a block that has parts first.';
-  if (!s.parts.some((q) => !['wire', 'ground', 'label', 'output', 'input', 'rail'].includes(q.type))) return 'The circuit has no parts to put on a board.';
+  if (!s.parts.some((q) => !['wire', 'ground', 'label', 'text', 'output', 'input', 'rail'].includes(q.type))) return 'The circuit has no parts to put on a board.';
   const volts = supplies(s);
   if (volts.length > 1 || volts.some((v) => v < VOLTS[0] || v > VOLTS[1])) return `EasyEDA export needs one supply from ${VOLTS[0]} V to ${VOLTS[1]} V. This circuit uses ${volts.map((v) => `${v} V`).join(' and ')}.`;
   if (!volts.length && s.parts.some((q) => q.type === 'timer')) return 'EasyEDA export needs a constant supply for the 555 timer.';
-  const slanted = s.parts.find((q) => !['wire', 'label', 'output', 'input', 'rail', 'ground', 'pot', 'timer'].includes(q.type) && q.from[0] !== q.to[0] && q.from[1] !== q.to[1]);
+  const slanted = s.parts.find((q) => !['wire', 'label', 'text', 'output', 'input', 'rail', 'ground', 'pot', 'timer'].includes(q.type) && q.from[0] !== q.to[0] && q.from[1] !== q.to[1]);
   return slanted ? `EasyEDA export needs every part level or upright, and ${slanted.id} is drawn at an angle.` : null;
 }
 
@@ -130,6 +131,8 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
     if (Math.abs(Math.log(got / wanted)) > 0.05) notes.push(`${what} is ${engineering(got, unitName)} on the board. The circuit uses ${engineering(wanted, unitName)}, which is not in the parts list.`);
   };
 
+  /** Large capacitors that a timer empties, by value. */
+  const emptied = new Map<number, string[]>();
   for (const q of all) {
     const at = ends(q), n = at.map((e, i) => (endUsed(q, i) ? net(e) : ''));
     switch (q.type) {
@@ -144,7 +147,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
         const placed = place('C', (sets && TIMING[farads]) || usual, { 1: n[0], 2: n[1] });
         replaced(placed.ref, q.farads, farads, 'F');
         const discharged = all.some((t) => t.type === 'timer' && at.some((e) => nets.at(e) === nets.at(ends(t)[6]) && nets.at(e) !== 'gnd'));
-        if (discharged && farads >= 1e-6) notes.push(`${placed.ref} (${engineering(farads, 'F')}) empties straight through pin 7 of the timer, where the current can pass the 150 mA limit of the TLC555. A capacitor of 100 nF with a resistor ${Math.round(farads / 100e-9)} times larger gives the same time. Ceramic capacitors this large also lose value under voltage, which shortens the time.`);
+        if (discharged && farads >= 1e-6) emptied.set(farads, [...(emptied.get(farads) ?? []), placed.ref]);
         drawn.set(q.id, placed);
         break;
       }
@@ -202,7 +205,7 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
       }
       case 'switch':
         // Pins 1 and 2 are joined inside the button, and so are 3 and 4.
-        drawn.set(q.id, q.momentary ? place('SW', BUTTON, { 1: n[0], 2: n[0], 3: n[1], 4: n[1] }) : unit('switch', n));
+        drawn.set(q.id, q.offBoard ? place('J', HEADER_2, { 1: n[0], 2: n[1] }) : q.momentary ? place('SW', BUTTON, { 1: n[0], 2: n[0], 3: n[1], 4: n[1] }) : unit('switch', n));
         break;
       case 'gate': {
         const inputs = n.slice(0, -1), out = n.at(-1)!, plain = q.kind, inverted: Logic | null = q.kind === 'and' ? 'nand' : q.kind === 'or' ? 'nor' : null;
@@ -221,9 +224,15 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
         if (last !== out) add('not', [last, out]);
         break;
       }
-      default: break; // wires, labels, grounds, supplies, inputs and outputs are nets or connectors
+      default: break; // text has nothing on the board, and wires, labels, grounds, supplies, inputs and outputs are nets or connectors
     }
   }
+  for (const [farads, refs] of emptied) {
+    const one = refs.length === 1;
+    notes.push(`${listed(refs)} (${engineering(farads, 'F')}) ${one ? 'empties' : 'empty'} straight through pin 7 of ${one ? 'the timer' : 'their timers'}, where the current can pass the 150 mA limit of the TLC555. A capacitor of 100 nF with a resistor ${Math.round(farads / 100e-9)} times larger gives the same time. Ceramic capacitors this large also lose value under voltage, which shortens the time.`);
+  }
+  const cables = all.filter((q): q is PartOf<'switch'> => q.type === 'switch' && !!q.offBoard);
+  if (cables.length) notes.push(`${listed(cables.map((q) => titleOf(q, nets)))} ${cables.length > 1 ? 'connect to the headers' : 'connects to the header'} ${listed(cables.map((q) => (drawn.get(q.id) as Placed).ref))}.`);
   if (grounded.length) notes.push(`Nothing drives an input of ${[...new Set(grounded)].join(' or ')}, so the board grounds it.`);
 
   // ---- parts that the drawing does not show
@@ -240,12 +249,15 @@ export function makeCircuitBoard(p: Project): CircuitBoard {
   for (const n of inputNets.keys()) if (touching.get(n)?.some((t) => t.part.type === 'gate')) added.push(place('R', resistor(PULL_DOWN), { 1: names.get(n)!, 2: GND }));
 
   const inputNames = new Set(inputNets.values()), seen = new Set<string>();
+  // A label that is there more than once joins parts of the drawing, so it is not an output of the board.
+  const times = new Map<string, number>();
+  for (const q of all) if (q.type === 'label') times.set(q.name, (times.get(q.name) ?? 0) + 1);
   const passed = ([n]: [string, string]) => !touching.get(n)!.every((t) => t.part.type === 'input' || t.part.type === 'rail');
   const inputSignals = [...inputNets].filter(passed).map(([n, title]) => ({ net: names.get(n)!, name: title }));
   const outputSignals = all.flatMap((q) => {
     if (q.type !== 'label' && q.type !== 'output') return [];
     const n = nets.at(q.from)!, title = q.type === 'label' ? q.name : 'Output';
-    if (inputNames.has(title) || seen.has(title) || [GND, supplyNet].includes(names.get(n)!) || !touching.has(n)) return [];
+    if (inputNames.has(title) || seen.has(title) || (q.type === 'label' && times.get(title)! > 1) || [GND, supplyNet].includes(names.get(n)!) || !touching.has(n)) return [];
     seen.add(title);
     return [{ net: names.get(n)!, name: title }];
   });

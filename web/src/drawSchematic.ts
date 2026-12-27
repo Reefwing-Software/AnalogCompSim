@@ -77,6 +77,7 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: 
   const mixed = voltageColour(t, points.reduce((sum, e) => sum + run.voltage(e), 0) / points.length);
 
   switch (p.type) {
+    case 'text': label(g, p.text, x, y, { colour: t.ink, size: p.size, weight: 600, align: 'left' }); break;
     case 'ground':
       along(() => { g.strokeStyle = colours[0]; line(g, [[0, 0], [length - 6, 0]]); for (const [half, at] of [[9, -6], [6, -2], [3, 2]]) line(g, [[length + at, -half], [length + at, half]]); });
       break;

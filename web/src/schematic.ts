@@ -8,13 +8,16 @@ export type RailShape = 'constant' | 'square' | 'sine';
 export type Part = Common & (
   | { type: 'wire' | 'ground' | 'output' | 'diode' }
   | { type: 'label'; name: string }
+  /** Words on the drawing, with no ends. `from` is the left of the text, half way up. */
+  | { type: 'text'; text: string; size: number }
   /** A supply or signal with one end. A square wave is `volts` ± `amplitude`. */
   | { type: 'rail'; shape: RailShape; volts: number; amplitude: number; hertz: number; duty: number }
   /** A logic level that is changed by clicking on it. */
   | { type: 'input'; on: boolean; high: number; low: number }
   | { type: 'resistor'; ohms: number }
   | { type: 'capacitor'; farads: number }
-  | { type: 'switch'; name: string; closed: boolean; momentary: boolean }
+  /** `offBoard` is for a switch that joins the board by a cable, such as a sensor. */
+  | { type: 'switch'; name: string; closed: boolean; momentary: boolean; offBoard?: boolean }
   | { type: 'transistor'; pnp: boolean; beta: number; mirror: boolean }
   /** The threshold is positive for either channel. `ohms` is in series with the drain. */
   | { type: 'mosfet'; pChannel: boolean; threshold: number; k: number; ohms: number; mirror: boolean }
@@ -30,13 +33,13 @@ export type Schematic = { parts: Part[] };
 
 export const PART_NAMES: Record<PartType, string> = {
   wire: 'Wire', ground: 'Ground', output: 'Output', diode: 'Diode', label: 'Label', rail: 'Supply', input: 'Logic input', resistor: 'Resistor',
-  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor',
+  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor', text: 'Text',
 };
 
 /** What the id of a part starts with. */
 export const PREFIX: Record<PartType, string> = {
   wire: 'W', ground: 'GND', output: 'OUT', diode: 'D', label: 'N', rail: 'V', input: 'IN', resistor: 'R', capacitor: 'C',
-  switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M',
+  switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M', text: 'T',
 };
 /** Models of the MOSFETs that the board uses, from the typical values in the data sheets of the AO3400A and AO3401A. */
 export const MOSFETS = { n: { threshold: 1.05, k: 95, ohms: 0.016 }, p: { threshold: 0.9, k: 36, ohms: 0.039 } } as const;
@@ -60,6 +63,7 @@ export function inputOffsets({ inputs, pitch }: Pick<PartOf<'gate'>, 'inputs' | 
 export function ends(p: Part): At[] {
   switch (p.type) {
     case 'ground': case 'label': case 'rail': case 'input': case 'output': return [p.from];
+    case 'text': return [];
     case 'gate': return [...(p.inputs === 1 ? [p.from] : inputOffsets(p).map((across) => offset(p, 0, across))), p.to];
     case 'transistor': case 'mosfet': {
       const reversed = p.type === 'mosfet' ? p.pChannel : p.pnp;
@@ -253,11 +257,15 @@ function invert(matrix: number[][]): number[][] {
 
 // ---- finding things
 
+/** The space that words take up. The width is an estimate, because it depends on the font. */
+export const textBox = ({ from: [x, y], text, size }: PartOf<'text'>): Box => [x, y - 0.6 * size, x + 0.58 * size * text.length, y + 0.6 * size];
+
 export function schematicBox({ parts }: Schematic): Box {
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
   const include = ([x, y]: At, by: number, wide = by) => { box[0] = Math.min(box[0], x - wide); box[1] = Math.min(box[1], y - by); box[2] = Math.max(box[2], x + wide); box[3] = Math.max(box[3], y + by); };
   for (const p of parts) {
     ends(p).forEach((e) => include(e, 10));
+    if (p.type === 'text') { const [l, t, r, b] = textBox(p); include([l, t], 0); include([r, b], 0); }
     if (p.type === 'label') { const w = 12 + 6.6 * p.name.length, right = p.to[0] >= p.from[0]; include([p.from[0] + (right ? w / 2 + 6 : -w / 2 - 6), p.from[1]], 8, w / 2); }
     if (p.type === 'rail' || p.type === 'input' || p.type === 'output') include(p.to, 14, 26);
     if (p.type === 'transistor' || p.type === 'mosfet') include([p.to[0] + 34, p.to[1]], 8, 34);
@@ -273,6 +281,7 @@ const toSegment = (p: Point, [x, y]: At, [a, b]: At) => {
 /** The part under the pointer. Wires come last, because everything else sits on top of them. */
 export function partAt({ parts }: Schematic, p: Point): Part | undefined {
   const reach = (q: Part) => {
+    if (q.type === 'text') { const [l, t, r, b] = textBox(q); return p.x > l && p.x < r && p.y > t && p.y < b ? 0 : Infinity; }
     if (q.type === 'timer') { const [x, y] = q.from, w = 4 * q.pitch; return p.x > x + 8 && p.x < x + w - 8 && p.y > y - 8 && p.y < y + w + 8 ? 0 : Infinity; }
     if (q.type === 'pot') { const [a, b] = ends(q); return toSegment(p, a, b) - 6; }
     const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'motor' || q.type === 'transistor' || q.type === 'mosfet' ? 10 : 6;
@@ -291,6 +300,7 @@ export function probeNet(p: Part, nets: Nets): string | undefined {
 /** What a person would call a part: its own name, the label on its net, or its id. */
 export function titleOf(p: Part, nets: Nets): string {
   if ((p.type === 'switch' || p.type === 'pot' || p.type === 'label') && p.name) return p.name;
+  if (p.type === 'text') return p.text;
   if (p.type === 'switch' && p.momentary) return 'Push button';
   if (p.type === 'input' || p.type === 'rail') { const net = nets.at(p.from); if (net && !/^-?\d+,-?\d+$/.test(net)) return net; }
   return p.id;

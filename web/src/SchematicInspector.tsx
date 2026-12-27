@@ -12,7 +12,9 @@ import { canTurn } from './wiring';
 
 /** Inputs, switches and potentiometers: everything a person can work while the circuit runs. */
 function Controls({ editor, schematic, only }: { editor: Editor; schematic: Schematic; only?: string }) {
-  const nets = netsOf(schematic), parts = schematic.parts.filter((p) => !only || p.id === only);
+  const nets = netsOf(schematic), push = (p: Part) => Number(p.type === 'switch' && p.momentary);
+  // Push buttons come first, so that they are at hand in a circuit with many switches.
+  const parts = schematic.parts.filter((p) => !only || p.id === only).sort((a, b) => push(b) - push(a));
   const items = parts.flatMap((p): ReactNode[] => {
     const name = titleOf(p, nets);
     if (p.type === 'input') return [<button key={p.id} role="switch" aria-checked={p.on} aria-pressed={p.on} onClick={() => editor.operate(p.id)}><span>{name}</span><span>{p.on ? '1' : '0'}</span></button>];
@@ -58,7 +60,8 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
     case 'resistor': return scaled('Resistance', 'Ω', 'ohms', p.ohms, LIMITS.ohms);
     case 'pot': return <>{name(p.name)}{scaled('Track', 'Ω', 'ohms', p.ohms, LIMITS.ohms)}</>;
     case 'label': return <><NameField value={p.name} longest={40} onChange={(name) => edit({ name })} /><p>Labels with the same name are joined.</p></>;
-    case 'switch': return <>{name(p.name)}<Choice label="Works as" value={p.momentary ? 1 : 0} options={[[0, 'Switch'], [1, 'Push button']]} onChange={(v) => edit({ momentary: v === 1, closed: false })} /></>;
+    case 'switch': return <>{name(p.name)}<Choice label="Works as" value={p.momentary ? 1 : 0} options={[[0, 'Switch'], [1, 'Push button']]} onChange={(v) => edit({ momentary: v === 1, closed: false })} /><Choice label="On the board" value={p.offBoard ? 1 : 0} options={[[0, 'The part'], [1, 'A connector']]} onChange={(v) => edit({ offBoard: v === 1 })} /></>;
+    case 'text': return <><NameField label="Words" value={p.text} longest={40} onChange={(text) => edit({ text })} /><NumberField label="Size" value={p.size} limits={[4, 200]} step={2} onChange={(size) => edit({ size })} /></>;
     case 'input': return <NumberField label="High level (V)" value={p.high} limits={[-15, 15]} step={0.5} onChange={(high) => edit({ high })} />;
     case 'gate': {
       const kinds = ['AND', 'NAND', 'OR', 'NOR', 'XOR', 'XNOR'], kind = p.inputs === 1 ? 'NOT' : kinds[2 * ['and', 'or', 'xor'].indexOf(p.kind) + Number(p.invert)];
@@ -126,7 +129,7 @@ function Reading({ editor, part }: { editor: Editor; part: Part }) {
 const count = ({ parts }: Schematic) => {
   const totals = new Map<string, number>();
   for (const p of parts) {
-    if (['wire', 'ground', 'label', 'output', 'input', 'rail'].includes(p.type)) continue;
+    if (['wire', 'ground', 'label', 'text', 'output', 'input', 'rail'].includes(p.type)) continue;
     const name = p.type !== 'gate' ? PART_NAMES[p.type] : p.kind === 'and' && p.invert && p.inputs === 1 ? 'Inverter' : `${p.kind === 'xor' ? 'X' : p.invert ? 'N' : ''}${p.kind === 'and' ? 'AND' : 'OR'} gate`;
     totals.set(name, (totals.get(name) ?? 0) + 1);
   }

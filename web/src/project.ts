@@ -159,11 +159,12 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
   switch (q.type) {
     case 'wire': case 'ground': case 'output': case 'diode': return { ...placed, type: q.type };
     case 'label': return { ...placed, type: q.type, name: text('name') || bad(`${id} has no name`) };
+    case 'text': return { ...placed, type: q.type, text: text('text') || bad(`${id} has no words`), size: number('size', 4, 200) };
     case 'rail': return { ...placed, type: q.type, shape: one('shape', 'constant', 'square', 'sine'), volts: number('volts'), amplitude: number('amplitude'), hertz: above('hertz'), duty: number('duty', 0, 1) };
     case 'input': return { ...placed, type: q.type, on: flag('on'), high: number('high'), low: number('low') };
     case 'resistor': return { ...placed, type: q.type, ohms: above('ohms') };
     case 'capacitor': return { ...placed, type: q.type, farads: above('farads') };
-    case 'switch': return { ...placed, type: q.type, name: text('name'), closed: flag('closed'), momentary: flag('momentary') };
+    case 'switch': return { ...placed, type: q.type, name: text('name'), closed: flag('closed'), momentary: flag('momentary'), ...(q.offBoard === true && { offBoard: true }) };
     case 'transistor': return { ...placed, type: q.type, pnp: flag('pnp'), beta: above('beta'), mirror: flag('mirror') };
     case 'mosfet': return { ...placed, type: q.type, pChannel: flag('pChannel'), threshold: number('threshold'), k: above('k'), ohms: number('ohms', 0), mirror: flag('mirror') };
     case 'pot': return { ...placed, type: q.type, name: text('name'), ohms: above('ohms'), position: number('position', 0, 1) };

@@ -35,6 +35,7 @@ const PART_ICONS: Record<Choice, React.ReactNode> = {
   motor: <><circle cx="19" cy="14" r="10" /><path d="M14 18v-8l5 6 5-6v8M2 14h7M29 14h7" /></>,
   supply: <path d="M19 26V8M12 8h14M15 3h8M19 0v6" />,
   ground: <path d="M19 3v11M9 14h20M13 19h12M17 24h4" />,
+  text: <path d="M9 8V4h20v4M19 4v20M14 24h10" />,
   label: <path d="M2 14h8M10 14l6-7h18v14H16z" />,
 };
 

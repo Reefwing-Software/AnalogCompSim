@@ -13,14 +13,14 @@ import { type At, GRID, drawWire, endAt, movePart, snap } from './wiring';
 
 type Drag =
   /** A part of a circuit. Until it moves, this can still be a click. */
-  | { kind: 'part'; id: string; from: Point; moved: boolean }
+  | { kind: 'part'; id: string; from: Point; moved: boolean; at?: string }
   /** A wire of a circuit, from an end or from anywhere. */
-  | { kind: 'draw'; from: At; moved: boolean }
+  | { kind: 'draw'; from: At; moved: boolean; at?: string }
   | { kind: 'wire'; from: Block }
   | { kind: 'block'; id: string; dx: number; dy: number }
   | { kind: 'pan'; x: number; y: number; camera: Camera };
 
-const clampZoom = (z: number) => Math.max(0.2, Math.min(4, z));
+const clampZoom = (z: number) => Math.max(0.1, Math.min(4, z));
 
 export function Stage({ editor }: { editor: Editor }) {
   const s = useEditor(editor);
@@ -147,6 +147,10 @@ export function Stage({ editor }: { editor: Editor }) {
       e.currentTarget.style.cursor = open ? 'grab' : outPortAt(project, p) ? 'crosshair' : blockAt(project, p) ? 'move' : wireAt(project, p) ? 'pointer' : 'grab';
     } else if (d.kind === 'part' || d.kind === 'draw') {
       if (!project.schematic) return;
+      // Nothing changes until the pointer reaches the next point of the grid.
+      const to = d.kind === 'part' ? [snap(p.x - d.from.x), snap(p.y - d.from.y)] : endNear(p, e.pointerType) ?? [snap(p.x), snap(p.y)];
+      if (d.at === `${to}`) return;
+      d.at = `${to}`;
       const parts = dragged(d, p, e.pointerType);
       if (parts !== project.schematic.parts && !d.moved) { d.moved = true; editor.release(); }
       if (d.kind === 'draw') near.current = endNear(p, e.pointerType) ?? [snap(p.x), snap(p.y)];
