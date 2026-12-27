@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
 
 ## Try it
 
@@ -70,7 +70,35 @@ Before you build any of them:
 - The outputs of the first two shields are logic levels for a separate motor driver.
 - The simulation does not cover gate delays or the state at power-up.
 
-### Drawing and editing
+## Neural circuits
+
+These are in the **New** menu too. They are drawn with the same parts as the reflexes and export to EasyEDA from one 5 V supply.
+
+| Circuit | What it does |
+| --- | --- |
+| Spiking neuron | A leaky integrate-and-fire neuron, with a potentiometer as its stimulus |
+| Winner-take-all | Three neurons. Only the one with the strongest stimulus fires |
+| Rhythm generator | Two neurons that fire in turn, as a half-centre oscillator does |
+
+`web/src/neurons.ts` holds the values and draws the circuits. Each neuron takes one MCP6002, which has two op amps:
+
+1. A capacitor is the membrane. The stimulus charges it through $R_{in}$, and it leaks through $R_{leak}$.
+2. The first op amp compares the membrane with a threshold. At $V_{hi} = 1.98$ V its output goes low, which starts a spike. A resistor and a diode then empty the capacitor, and at $V_{lo} = 1.00$ V the spike ends. A spike lasts about 1.2 ms.
+3. The second op amp inverts that output, so a spike is a pulse to 5 V.
+
+Between spikes the membrane rises towards $V_\infty$ with the time constant $\tau$, so the gap from one spike to the next is
+
+$$T = \tau \ln\frac{V_\infty - V_{lo}}{V_\infty - V_{hi}}, \qquad V_\infty = V_{in}\frac{R_{leak}}{R_{in} + R_{leak}}, \qquad \tau = C\,(R_{in} \parallel R_{leak})$$
+
+Below about 3.4 V of stimulus, $V_\infty$ stays under $V_{hi}$ and the neuron is silent.
+
+**Winner-take-all:** a spike empties the membranes of all three neurons through one more diode for each connection. The neuron with the strongest stimulus reaches its threshold first every time, so the others never fire. On a real board, stimuli that differ by less than the tolerances of the parts can be won by the wrong neuron.
+
+**Rhythm generator:** a spike turns on a MOSFET that holds the other neuron near 0 V for some tens of milliseconds. Each spike also takes charge from the capacitor that feeds its own neuron, so the neuron tires and its spikes come further apart. When a gap outlasts the hold, the other neuron takes over. One full cycle takes about 0.7 s, and the balance potentiometer favours one side.
+
+The tests compare the gaps with the equation to 1% and the spikes with ngspice. They also run the rhythm with parts that are off by their tolerances, and compare the spikes of each exported board with those of its drawing. Nothing has been measured on a real board yet. The membranes have a high impedance, so use a 10 MΩ probe on them.
+
+## Drawing and editing
 
 Choose **Empty circuit** to draw your own.
 
@@ -81,6 +109,7 @@ Choose **Empty circuit** to draw your own.
 | Put a new part into a wire | Drop it along the wire |
 | Draw a wire | Drag from the end of a part. The **Wire** tool (W) starts anywhere |
 | Turn or delete the selected part | R, or Delete |
+| Exchange the inputs of an op amp | Select it, then **Flip** |
 | Exchange a transistor and a MOSFET | Select it, then **Use a MOSFET**. The wires stay joined |
 
 An open ring marks an end that is not joined to anything. Everything can also be done from **Search**, for example "connect q1 gate to r2 end 1". The circuit keeps running through an edit, with its capacitor voltages and motor speed.
@@ -90,6 +119,8 @@ Click an input or a switch to change it while the circuit runs. **Truth table** 
 The files can hold resistors, capacitors, diodes, bipolar transistors, N-channel MOSFETs, potentiometers, switches, logic inputs, AND, OR, NAND, NOR, XOR and NOT gates, 555 timers, DC motors, labels, and constant, sine or square supplies. Any other part is named in an error message.
 
 MOSFETs start with the typical values of the AO3400A and AO3401A, which are also the parts the EasyEDA export uses. The model has no gate charge, so it does not show switching losses.
+
+An op amp is half of an MCP6002, with the typical values of its data sheet. It runs from ground and one supply, and its output reaches both.
 
 **Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. A label that is on the drawing more than once joins its parts and gets no connector. A switch can be set to be a connector on the board, for a sensor on a cable. The circuit needs a single supply from 3 V to 6 V, apart from the supply of motor drivers. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
 

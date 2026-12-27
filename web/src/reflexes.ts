@@ -31,5 +31,3 @@ export const REFLEXES: Record<string, Project> = {
   'Compact reflex shield': shield('Compact reflex shield', compactShield(SHEETS)),
   'Reflex shield with motor drivers': shield('Reflex shield with motor drivers', compactShield(SHEETS, true)),
 };
-/** Circuits that take seconds to show what they do. */
-export const SLOW = new Set(Object.values(REFLEXES).filter((p) => p.name.includes('shield')));

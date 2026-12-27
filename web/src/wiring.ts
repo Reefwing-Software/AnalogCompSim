@@ -18,7 +18,7 @@ const isWire = (p: Part): p is WirePart => p.type === 'wire';
 
 export const PALETTE = {
   resistor: 'Resistor', capacitor: 'Capacitor', diode: 'Diode', npn: 'NPN', nmos: 'MOSFET', pot: 'Pot', switch: 'Switch', button: 'Button',
-  input: 'Input', gate: 'Gate', decoder: 'Decoder', timer: '555', driver: 'Driver', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
+  input: 'Input', opamp: 'Op amp', gate: 'Gate', decoder: 'Decoder', timer: '555', driver: 'Driver', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
 } as const;
 export type Choice = keyof typeof PALETTE;
 export const CHOICES = Object.keys(PALETTE) as Choice[];
@@ -32,7 +32,7 @@ export function freshId(parts: Part[], type: PartType): string {
 /** A new part with its first end at the origin. */
 function newPart(choice: Choice, parts: Part[]): Part {
   const make = (type: PartType, x: number, y = 0) => ({ id: freshId(parts, type), from: [0, 0] as At, to: [x, y] as At });
-  const high = parts.find((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'input')?.high ?? 5;
+  const high = parts.find((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'opamp' || p.type === 'input')?.high ?? 5;
   switch (choice) {
     case 'resistor': return { ...make('resistor', 64), type: 'resistor', ohms: 1000 };
     case 'capacitor': return { ...make('capacitor', 0, 48), type: 'capacitor', farads: 100e-9 };
@@ -44,6 +44,7 @@ function newPart(choice: Choice, parts: Part[]): Part {
     case 'button': return { ...make('switch', 64), type: 'switch', name: '', closed: false, momentary: true };
     case 'input': return { ...make('input', -32), type: 'input', on: false, high, low: 0 };
     case 'gate': return { ...make('gate', 96), type: 'gate', kind: 'and', invert: false, inputs: 2, pitch: 16, high };
+    case 'opamp': return { ...make('opamp', 96), type: 'opamp', high, mirror: false };
     case 'decoder': return { ...make('decoder', DECODER.width, DECODER.height), type: 'decoder', high };
     case 'driver': return { ...make('driver', DRIVER.width, DRIVER.height), type: 'driver', limit: 1.5, high };
     case 'timer': return { ...make('timer', 64), type: 'timer', pitch: 32, resetPin: true, groundPin: true };

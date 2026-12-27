@@ -392,3 +392,28 @@ test('puts words on a drawing and moves a switch off the board', async ({ page }
   await page.reload();
   expect(await savedParts(page)).toEqual(parts);
 });
+
+test('runs the rhythm generator slowly enough to see, and exports it', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Rhythm generator');
+  await expect(page.getByLabel('Time shown')).toHaveValue('2');
+  await expect(page.getByLabel('Simulation speed')).toHaveValue('0.5');
+  await expect(inspector(page).getByLabel('Balance')).toBeVisible();
+  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' }), download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save schematic' }).click();
+  expect((await download).suggestedFilename()).toBe('rhythm-generator-easyeda.json');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // The view of a slow circuit does not stay for the next one.
+  await page.getByLabel('New project or example').selectOption('Reflex monostable');
+  await expect(page.getByLabel('Time shown')).toHaveValue('0.04');
+});
+
+test('adds an op amp and exchanges its inputs', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Spiking neuron');
+  await page.getByTitle('Add op amp').click();
+  await expect(inspector(page).getByRole('heading', { name: 'U3' })).toBeVisible();
+  await inspector(page).getByRole('button', { name: 'Flip' }).click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(inspector(page)).toContainText('Half of an MCP6002');
+});

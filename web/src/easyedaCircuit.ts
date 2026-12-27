@@ -49,7 +49,7 @@ class Drawing {
 
     const touch = (w: Drawing['wires'][number], v: Drawing['wires'][number]) => on(v.from, w.from, w.to) || on(v.to, w.from, w.to);
     const clear = (w: Drawing['wires'][number]) => (w.from[0] === w.to[0] || w.from[1] === w.to[1])
-      && !this.wires.some((v) => v.net !== w.net && touch(w, v)) && ![...this.pins, ...this.named].some((q) => q.net !== w.net && on(q.at, w.from, w.to));
+      && !this.wires.some((v) => v.net !== w.net && touch(w, v)) && ![...this.pins, ...this.named, ...lonely].some((q) => q.net !== w.net && on(q.at, w.from, w.to));
     const kept = this.wires.filter(clear), loose = this.wires.filter((w) => !kept.includes(w));
     const points = new Map<string, { at: At; net: string }>();
     for (const p of [...this.pins, ...this.named, ...this.wires.flatMap((w) => [{ at: w.from, net: w.net }, { at: w.to, net: w.net }])]) {
@@ -183,10 +183,23 @@ function drawPart(d: Drawing, p: Exclude<Part, { type: 'wire' }>, chip: Placed |
     }
     case 'timer': return timerSymbol(d, p, at, net);
     case 'driver': return driverSymbol(d, chip as Placed, at);
+    case 'opamp': {
+      const { pins } = chip as Unit, side = p.mirror ? -20 : 20, own = { from: fromOf(at), to: at[2] }, put = (along: number, across: number) => round(offset(own, along, across));
+      const reach = lengthOf(own), start = (reach - 56) / 2, draw = (...points: XY[]) => s.line(...points.map(([q, b]) => put(q, b)));
+      return {
+        symbol: [
+          draw([start, 32], [start + 56, 0], [start, -32], [start, 32]), draw([start + 5, side], [start + 13, side]), draw([start + 5, -side], [start + 13, -side]), draw([start + 9, -side - 4], [start + 9, -side + 4]),
+          d.lead(pins[0], at[0], put(start, -side), net(0), { shown: true }), d.lead(pins[1], at[1], put(start, side), net(1), { shown: true }), d.lead(pins[2], at[2], put(start + 56, 0), net(2), { shown: true }),
+        ],
+        text: own.from[1] === own.to[1] ? [(own.from[0] + own.to[0]) / 2 - 12, own.from[1] + 42] : [own.from[0] + 38, (own.from[1] + own.to[1]) / 2],
+      };
+    }
     case 'decoder': return decoderSymbol(d, chip as Placed, at);
     default: throw new Error(`${p.id} has no symbol.`);
   }
 }
+/** Midway between the inputs of an op amp. */
+const fromOf = ([plus, minus]: At[]): At => [(plus[0] + minus[0]) / 2, (plus[1] + minus[1]) / 2];
 /** Length of a transistor from its base to the line of its other two pins, before scaling. */
 const to0 = (p: PartOf<'transistor' | 'mosfet'>): At => [lengthOf(p), 0];
 
@@ -319,17 +332,17 @@ export function circuitToEasyEda(board: CircuitBoard): string {
     y += 80;
   }
   flow(board.chips.filter((c) => c.decoupling || c.grounded.length), 300, (c, x) => {
-    const left = [...(c.decoupling ? ['14'] : []), ...c.open], right = [...(c.decoupling ? ['7'] : []), ...c.grounded], tall = 20 * Math.max(left.length, right.length);
-    s.text(x, y - 18, c.decoupling ? `${c.chip.ref}: supply${c.open.length ? ' and gates not used' : ''}` : `${c.chip.ref}: switches not used`, 7);
+    const left = [...(c.decoupling ? [c.power[0]] : []), ...c.raised, ...c.open], right = [...(c.decoupling ? [c.power[1]] : []), ...c.grounded], tall = 20 * Math.max(left.length, right.length);
+    s.text(x, y - 18, c.decoupling ? `${c.chip.ref}: supply${c.open.length ? ` and ${c.raised.length ? 'an op amp' : 'gates'} not used` : ''}` : `${c.chip.ref}: switches not used`, 7);
     const box: XY[] = [[x + 50, y - 10], [x + 110, y - 10], [x + 110, y + tall - 10], [x + 50, y + tall - 10], [x + 50, y - 10]];
     add(c.chip, [x + 40, y], [x + 52, y + tall + 4], [
       s.line(...box),
-      ...left.map((n, i) => s.pin(n, x + 40, y + 20 * i, 'left', { shown: true, name: n === '14' ? 'VCC' : 'OUT' })),
-      ...right.map((n, i) => s.pin(n, x + 120, y + 20 * i, 'right', { shown: true, name: !c.decoupling ? n : n === '7' ? 'GND' : 'IN' })),
+      ...left.map((n, i) => s.pin(n, x + 40, y + 20 * i, 'left', { shown: true, name: n === c.power[0] ? 'VCC' : c.raised.includes(n) ? 'IN' : 'OUT' })),
+      ...right.map((n, i) => s.pin(n, x + 120, y + 20 * i, 'right', { shown: true, name: !c.decoupling ? n : n === c.power[1] ? 'GND' : 'IN' })),
     ]);
     const label = symbols.get(c.chip)!;
     label.text = [x + 52, y + tall + 4];
-    left.forEach((n, i) => { if (n === '14' && c.decoupling) { s.net(x, y, c.chip.pins[14]); s.wire([x, y], [x + 40, y]); } else s.open(x + 40, y + 20 * i); });
+    left.forEach((n, i) => { if (c.decoupling && (n === c.power[0] || c.raised.includes(n))) { s.net(x, y + 20 * i, c.chip.pins[n]); s.wire([x, y + 20 * i], [x + 40, y + 20 * i]); } else s.open(x + 40, y + 20 * i); });
     right.forEach((_, i) => { s.wire([x + 120, y + 20 * i], [x + 135, y + 20 * i], [x + 135, y + 20 * i + 20]); if (i) s.join(x + 135, y + 20 * i); });
     s.net(x + 135, y + 20 * right.length, GND);
     if (c.decoupling) pair(s, c.decoupling, x + 160, y, 20);
