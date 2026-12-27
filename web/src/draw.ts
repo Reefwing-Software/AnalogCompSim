@@ -51,7 +51,7 @@ export class Flow {
   }
 }
 const PART_NAMES: Record<Block['type'], string[]> = {
-  integrator: ['R1', 'C1', 'R2', 'R3'], summer: ['R1', 'R2', 'Rf'], inverter: ['R1', 'Rf'], coefficient: ['Rtop', 'Rbottom'], source: [],
+  integrator: ['R1', 'C1', 'R2', 'R3'], summer: ['R1', 'R2', 'Rf'], inverter: ['R1', 'Rf'], coefficient: ['Rtop', 'Rbottom'], multiplier: [], source: [],
 };
 
 export function dots(g: Pen, points: readonly XY[], travel: number, colour: string, gap = 24, radius = 3.2) {
@@ -118,6 +118,7 @@ export function drawDiagram(g: Pen, p: Project, run: Runner, t: Theme, { level, 
     if (b.type === 'integrator') { g.rect(-32, -30, 11, 60); g.moveTo(-21, -30); g.lineTo(34, 0); g.lineTo(-21, 30); g.closePath(); }
     else if (b.type === 'summer') { g.moveTo(-28, -34); g.lineTo(34, 0); g.lineTo(-28, 34); g.closePath(); }
     else if (b.type === 'inverter') { g.moveTo(-22, -22); g.lineTo(20, 0); g.lineTo(-22, 22); g.closePath(); g.moveTo(29, 0); g.arc(24.5, 0, 4.5, 0, 7); }
+    else if (b.type === 'multiplier') g.roundRect(-28, -30, 56, 60, 6);
     else g.arc(0, 0, 25, 0, 7);
     g.fill();
     g.stroke();
@@ -125,6 +126,7 @@ export function drawDiagram(g: Pen, p: Project, run: Runner, t: Theme, { level, 
 
     if (b.type === 'integrator') label(g, '∫', b.x - side * 6, b.y + 1, { size: 22, colour: t.ink });
     if (b.type === 'summer') label(g, 'Σ', b.x - side * 11, b.y + 1, { size: 19, colour: t.ink });
+    if (b.type === 'multiplier') label(g, '×', b.x, b.y + 1, { size: 26, colour: t.ink });
     if (b.type === 'coefficient') label(g, b.value.toFixed(2), b.x, b.y + 1, { size: 15, weight: 600, colour: t.ink });
     if (b.type === 'source') {
       g.strokeStyle = t.ink; g.lineWidth = 2;
@@ -190,6 +192,26 @@ export function drawParts(g: Pen, b: Block, run: Runner, t: Theme, flow: Flow, p
     wire([[130, 0], [250, 0]], v);
     note('P1  10 kΩ', -200, 10);
     note(`Set to ${b.value.toFixed(2)}`, -200, 31, { colour: t.dim, size: 14, shift: 6 });
+  } else if (b.type === 'multiplier') {
+    // Each input pair is a difference, and Z is added to the output. The second inputs and Z are grounded.
+    const pins = [['X1', -100], ['X2', -60], ['Y1', -10], ['Y2', 30], ['Z', 70]] as const;
+    wire([[-230, -100], [-60, -100]], u[0]);
+    wire([[-230, -10], [-60, -10]], u[1]);
+    for (const y of [-60, 30, 70]) wire([[-60, y], [-110, y]], 0);
+    ground(-110, -60);
+    wire([[-110, 30], [-110, 85]], 0);
+    ground(-110, 85);
+    g.fillStyle = voltageColour(t, 0);
+    disc(g, -110, 70, 5);
+    wire([[130, 0], [250, 0]], v);
+    g.fillStyle = t.fill; g.strokeStyle = t.ink; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(-60, -125, 190, 220, 6); g.fill(); g.stroke();
+    for (const [name, y] of pins) note(name, -50, y, { align: 'left', size: 14 });
+    note('W', 120, 0, { align: 'right', size: 14 });
+    note('U1  AD633', 45, -104, { weight: 600 });
+    note('X × Y', 45, -14);
+    line(g, [[15, 0], [75, 0]]);
+    note('10 V', 45, 15);
   } else if (b.type !== 'source') {
     const integrator = b.type === 'integrator', held = integrator && run.held, two = b.type === 'summer';
     const ohms = b.type === 'integrator' ? [integratorOhms(b)] : b.type === 'summer' ? b.gains.map(summerOhms) : [10e3];
@@ -261,10 +283,10 @@ export function drawParts(g: Pen, b: Block, run: Runner, t: Theme, flow: Flow, p
   }
   g.fillStyle = voltageColour(t, v);
   disc(g, 175, 0, 5);
-  const first = b.type === 'coefficient' ? -60 : -22;
-  (b.type === 'summer' ? [first, 60] : [first]).forEach((y, i) => {
+  const first = b.type === 'coefficient' ? -60 : -22, two = BLOCKS[b.type].inputs === 2;
+  (b.type === 'multiplier' ? [-100, -10] : two ? [first, 60] : [first]).forEach((y, i) => {
     note(volts(u[i]), -238, y, { align: 'right', weight: 600 });
-    note(b.type === 'summer' ? `Input ${'AB'[i]}` : 'Input', -238, y - 20, { align: 'right', colour: t.dim, size: 14, shift: -7 });
+    note(two ? `Input ${'AB'[i]}` : 'Input', -238, y - 20, { align: 'right', colour: t.dim, size: 14, shift: -7 });
   });
   note(volts(v), 258, 0, { align: 'left', weight: 600 });
   note('Output', 258, -20, { align: 'left', colour: t.dim, size: 14, shift: -7 });

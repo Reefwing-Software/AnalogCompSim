@@ -1,6 +1,6 @@
 // Writes a board as an EasyEDA Standard schematic, which EasyEDA Pro can also import.
 // The symbols are our own. Each part names a footprint in EasyEDA's library, so "Convert to PCB" finds it.
-import { type Board, type Control, GND, MINUS, PLUS, type Package, type Placed, SWITCH_PINS, type Section } from './board';
+import { type Board, type Control, GND, MINUS, MULTIPLIER_PINS, type MultiplierChip, PLUS, type Package, type Placed, SWITCH_PINS, type Section } from './board';
 
 export type XY = readonly [x: number, y: number];
 export type Side = 'left' | 'right' | 'top' | 'bottom';
@@ -266,6 +266,32 @@ function drawSwitches(s: Sheet, x: number, top: number, p: Package, { chip, deco
   s.net(px + 290, py + 130, GND);
 }
 
+/** An AD633 with its supplies and decoupling. Its second inputs and its summing input are grounded. */
+function multiplier(s: Sheet, x: number, y: number, { chip, title, decoupling }: MultiplierChip, used: boolean) {
+  const { inputs, grounded, out, plus, minus } = MULTIPLIER_PINS, px = x + 80, py = y + 50, rail = px - 20;
+  const right = [[plus, '+VS'], [minus, '-VS'], [out, 'W']];
+  s.text(x, y + 8, `${title} (${chip.ref})`);
+  s.part(chip, px, py, [px + 12, py + 125], [
+    s.line([px + 10, py - 10], [px + 90, py - 10], [px + 90, py + 110], [px + 10, py + 110], [px + 10, py - 10]),
+    ...inputs.map((pin, i) => s.pin(pin, px, py + 20 * i, 'left', { shown: true, name: ['X1', 'Y1'][i] })),
+    ...grounded.map((pin, i) => s.pin(pin, px, py + 60 + 20 * i, 'left', { shown: true, name: ['X2', 'Y2', 'Z'][i] })),
+    ...right.map(([pin, name], i) => s.pin(pin, px + 100, py + 20 * i, 'right', { shown: true, name })),
+  ]);
+  inputs.forEach((pin, i) => { s.net(x, py + 20 * i, chip.pins[pin]); s.wire([x, py + 20 * i], [px, py + 20 * i]); });
+  grounded.forEach((_, i) => {
+    const row = py + 60 + 20 * i;
+    s.wire([px, row], [rail, row], [rail, row + 20]);
+    if (i) s.join(rail, row);
+  });
+  s.net(rail, py + 120, GND);
+  right.forEach(([pin], i) => {
+    if (pin === out && !used) return s.open(px + 100, py + 20 * i);
+    s.wire([px + 100, py + 20 * i], [px + 120, py + 20 * i]);
+    s.net(px + 120, py + 20 * i, chip.pins[pin]);
+  });
+  supplyCapacitors(s, px + 220, py, decoupling);
+}
+
 /** The 5 V regulator, then the pull-up, button and connector of the reset line. */
 function drawControl(s: Sheet, x: number, y: number, c: Control) {
   s.text(x, y + 8, `5 V for the switches`);
@@ -314,6 +340,10 @@ export function toEasyEda(board: Board): string {
   const s = heading(board.name), left = LEFT;
   let y = 90;
   for (const p of board.packages) { packageRow(s, left, y, p); y += p.switches ? TALL : ROW; }
+  // An output that goes nowhere is marked as open, because EasyEDA's design rule check reports a net with one pin.
+  const used = (m: MultiplierChip) => board.parts.some((p) => p !== m.chip && Object.values(p.pins).includes(m.chip.pins[MULTIPLIER_PINS.out]));
+  board.multipliers.forEach((m, i) => multiplier(s, left + 520 * (i % 2), y + ROW * Math.floor(i / 2), m, used(m)));
+  y += ROW * Math.ceil(board.multipliers.length / 2);
   connectorRow(s, left, y, board.supply.header, 'Power input, ±12 V');
   supplyCapacitors(s, left + 220, y + 60, board.supply.bulk);
   if (board.control) drawControl(s, left + 400, y, board.control);

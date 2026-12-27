@@ -4,7 +4,7 @@ import { type PrimitiveElement, loadEngine } from '../../engine/js/engine.mjs';
 import { type Board, makeBoard, netNames, partsCsv, partsList } from '../src/board';
 import { nodeOf, startVolts, toCircuit } from '../src/circuit';
 import { toEasyEda } from '../src/easyeda';
-import { MINIMUM_LOAD, OP_AMP, SWITCHES, TL072, nearestOhms, resistor } from '../src/parts';
+import { AD633, MINIMUM_LOAD, MULTIPLIER, OP_AMP, SWITCHES, TL072, nearestOhms, resistor } from '../src/parts';
 import { BLOCK_TYPES, EXAMPLES, LIMITS, type Project, newBlock } from '../src/project';
 import stocked from '../src/stock.json';
 import { readNetlist } from './netlist';
@@ -15,16 +15,16 @@ const change = (p: Project, id: string, values: object): Project => ({ ...p, blo
 
 /** One of everything, with an odd number of op amps, open inputs and awkward names. */
 const mixed: Project = {
-  name: 'Mixed ~^^`#@$ "test"', partSet: 0, probes: ['summer', 'coefficient'],
+  name: 'Mixed ~^^`#@$ "test"', partSet: 0, probes: ['summer', 'coefficient', 'multiplier'],
   blocks: [...BLOCK_TYPES.map((t, i) => newBlock(t, t, t === 'inverter' ? 'GND' : t === 'summer' ? 'U1 A' : t === 'coefficient' ? 'µ~`' : 'Same name', 100 * i, 0)),
     { ...newBlock('integrator', 'slow', 'Same name', 0, 0), farads: 1e-6, gain: 10, initial: -7 } as Project['blocks'][number],
     { ...newBlock('integrator', 'fast', 'Fast', 0, 0), farads: 10e-9, gain: 9000 } as Project['blocks'][number]],
   wires: [
     { from: 'source', to: 'summer', port: 0 }, { from: 'summer', to: 'coefficient', port: 0 }, { from: 'coefficient', to: 'integrator', port: 0 },
-    { from: 'integrator', to: 'inverter', port: 0 }, { from: 'integrator', to: 'slow', port: 0 }, { from: 'summer', to: 'fast', port: 0 },
+    { from: 'integrator', to: 'inverter', port: 0 }, { from: 'integrator', to: 'slow', port: 0 }, { from: 'summer', to: 'fast', port: 0 }, { from: 'summer', to: 'multiplier', port: 0 }, { from: 'source', to: 'multiplier', port: 1 },
   ],
 };
-const all: [string, Project][] = [['oscillator', oscillator], ['leaky integrator', leaky], ['one of everything', mixed]];
+const all: [string, Project][] = [['oscillator', oscillator], ['leaky integrator', leaky], ['one of everything', mixed], ['neuron', EXAMPLES['FitzHugh-Nagumo neuron']], ['Lorenz attractor', EXAMPLES['Lorenz attractor']]];
 
 /** The nets of a board as sets of pins, whatever they are called. */
 const pinSets = (pins: Iterable<[string, Record<string, string>]>) => {
@@ -74,6 +74,10 @@ describe('EasyEDA schematic', () => {
         // Data sheet: with a high input SW1 and SW2 are on, with a low input SW3 and SW4.
         for (const [k, a, b, onWhenHigh] of [[1, 16, 1, true], [2, 9, 8, true], [3, 4, 3, false], [4, 5, 6, false]] as const)
           if (node(pins[a]) !== node(pins[b])) elements.push({ id: `${ref}${k}`, type: 'resistor', nodes: [node(pins[a]), node(pins[b])], ohms: onWhenHigh !== held ? 30 : 1e9 });
+      } else if (fields['Supplier Part'] === MULTIPLIER.lcsc) {
+        // Data sheet, SOIC package: 1 Y1, 2 Y2, 3 -VS, 4 Z, 5 W, 6 +VS, 7 X1, 8 X2.
+        expect(pins).toMatchObject({ 2: 'GND', 3: '-12V', 4: 'GND', 6: '+12V', 8: 'GND' });
+        elements.push({ id: `${ref}x`, type: 'product', inputs: [node(pins[7]), node(pins[1])], out: `${ref}.x`, gain: 0.1 }, { id: ref, type: 'opamp', plus: `${ref}.x`, minus: node(pins[5]), out: node(pins[5]), model: AD633 });
       } else if (ref.startsWith('U') && pins[8]) {
         expect(fields['Supplier Part']).toBe(OP_AMP.lcsc);
         expect([pins[8], pins[4]]).toEqual(['+12V', '-12V']);
@@ -91,9 +95,14 @@ describe('EasyEDA schematic', () => {
   });
 });
 
+test('a multiplier whose output goes nowhere has that pin marked as open', () => {
+  const read = readNetlist(toEasyEda(makeBoard({ ...mixed, probes: [] })));
+  expect(read.open).toEqual(['U6.5']);
+});
+
 describe('parts', () => {
   test('a design uses only parts that were in stock', () => {
-    for (const [, project] of all) for (const { part } of partsList(makeBoard(project))) expect(part.stock, part.mpn).toBeGreaterThanOrEqual(1000);
+    for (const [, project] of all) for (const { part } of partsList(makeBoard(project))) expect(part.stock, part.mpn).toBeGreaterThanOrEqual(part === MULTIPLIER ? 100 : 1000);
   });
   test('resistors in stock are within 5% of every value from 1 kΩ to 1 MΩ', () => {
     for (let ohms = 1e3; ohms < 1e6; ohms *= 1.003) expect(Math.abs(Math.log(nearestOhms(ohms) / ohms)), `${ohms}`).toBeLessThan(0.05);
@@ -115,6 +124,7 @@ describe('notes', () => {
   test('say what the person should know', () => {
     expect(notes(oscillator)).toMatch(/Hold the reset button.*\n.*as accurate as those supplies/);
     expect(notes(leaky)).not.toMatch(/supplies/);
+    expect(notes(mixed)).toMatch(/needs 1 AD633 multiplier,.*check the stock/);
     expect(notes(mixed)).toMatch(/Nothing is connected to U1 A input B/);
     expect(notes({ ...leaky, probes: [] })).toMatch(/No output has a connector/);
   });

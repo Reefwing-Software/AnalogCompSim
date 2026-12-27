@@ -56,6 +56,7 @@ EMSCRIPTEN_KEEPALIVE int acs_block(Circuit* c, int integral, int out, const int*
     for (int i = 0; i < count; ++i) inputs.push_back({nodes[i], gains[i]});
     return integral ? c->addIntegral(out, inputs, volts0) : c->addSum(out, inputs);
 }
+EMSCRIPTEN_KEEPALIVE int acs_product(Circuit* c, int out, int a, int b, double gain) { return c->addProduct(out, a, b, gain); }
 EMSCRIPTEN_KEEPALIVE int acs_set(Circuit* c, int element, int param, double value) { return c->set(element, static_cast<Param>(param), value); }
 EMSCRIPTEN_KEEPALIVE int acs_set_step(Circuit* c, double seconds) { return c->setStep(seconds); }
 EMSCRIPTEN_KEEPALIVE int acs_reset(Circuit* c, double time) { return c->reset(time); }

@@ -2,15 +2,16 @@
 
 import { type Part, STEPS, type Schematic, netsOf } from './schematic';
 
-export type BlockType = 'integrator' | 'summer' | 'inverter' | 'coefficient' | 'source';
+export type BlockType = 'integrator' | 'summer' | 'inverter' | 'coefficient' | 'multiplier' | 'source';
 type Placed = { id: string; name: string; x: number; y: number; flip: boolean };
 export type Integrator = Placed & { type: 'integrator'; gain: number; farads: number; initial: number };
 export type Summer = Placed & { type: 'summer'; gains: [number, number] };
 export type Inverter = Placed & { type: 'inverter' };
 export type Coefficient = Placed & { type: 'coefficient'; value: number };
+export type Multiplier = Placed & { type: 'multiplier' };
 export type SourceShape = 'square' | 'sine' | 'constant';
 export type Source = Placed & { type: 'source'; shape: SourceShape; volts: number; hertz: number };
-export type Block = Integrator | Summer | Inverter | Coefficient | Source;
+export type Block = Integrator | Summer | Inverter | Coefficient | Multiplier | Source;
 export type Wire = { from: string; to: string; port: number };
 
 export type Project = {
@@ -45,6 +46,7 @@ export const BLOCKS: Record<BlockType, { label: string; inputs: number; does: st
   integrator: { label: 'Integrator', inputs: 1, does: 'Accumulates its input over time and inverts the sign.' },
   summer: { label: 'Summer', inputs: 2, does: 'Adds its two inputs and inverts the sign.' },
   coefficient: { label: 'Coefficient', inputs: 1, does: 'Scales its input by a value from 0 to 1.' },
+  multiplier: { label: 'Multiplier', inputs: 2, does: 'Multiplies its two inputs and divides by 10 V. It does not invert the sign.' },
   inverter: { label: 'Inverter', inputs: 1, does: 'Changes the sign of its input.' },
   source: { label: 'Source', inputs: 0, does: 'Supplies a test signal.' },
 };
@@ -55,7 +57,7 @@ export function newBlock(type: BlockType, id: string, name: string, x: number, y
   switch (type) {
     case 'integrator': return { ...placed, type, gain: 1000, farads: 100e-9, initial: 0 };
     case 'summer': return { ...placed, type, gains: [1, 1] };
-    case 'inverter': return { ...placed, type };
+    case 'inverter': case 'multiplier': return { ...placed, type };
     case 'coefficient': return { ...placed, type, value: 0.5 };
     case 'source': return { ...placed, type, shape: 'square', volts: 5, hertz: 50 };
   }
@@ -109,7 +111,7 @@ export function parseProject(text: string): Project {
         const gains = list(b.gains, `${name} gains`);
         return { ...placed, type: b.type, gains: [number(gains[0], `${name} gain A`, LIMITS.sumGain), number(gains[1], `${name} gain B`, LIMITS.sumGain)] };
       }
-      case 'inverter': return { ...placed, type: b.type };
+      case 'inverter': case 'multiplier': return { ...placed, type: b.type };
       case 'coefficient': return { ...placed, type: b.type, value: number(b.value, `${name} value`, LIMITS.value) };
       case 'source': return {
         ...placed, type: b.type,
@@ -213,5 +215,53 @@ export const EXAMPLES: Record<string, Project> = {
       { ...at('n', 'Leak', 120, 170, true), type: 'inverter' },
     ],
     wires: [wire('u', 's', 0), wire('s', 'x'), wire('x', 'n'), wire('n', 's', 1)],
+  },
+  // v' = v - v^3/3 - w + I and w' = 0.08 (v + 0.7 - 0.8 w), with 4 V for each unit and 1000 units of time in a second.
+  // Taking 0.7 / 0.8 from w moves the constant into the first equation, where it is the resting level of -3.5 V.
+  'FitzHugh-Nagumo neuron': {
+    name: 'FitzHugh-Nagumo neuron', partSet: 0, probes: ['v', 'w', 'i'],
+    blocks: [
+      { ...at('i', 'Stimulus', -480, -18), type: 'source', shape: 'square', volts: 2, hertz: 5 },
+      { ...at('n', 'Inverted sum', -240, 0), type: 'summer', gains: [0.5, 0.5] },
+      { ...at('c', 'Cubic', 0, 18), type: 'summer', gains: [2, 2.083] },
+      { ...at('s', 'Rate', 240, 36), type: 'summer', gains: [1, 1] },
+      { ...at('v', 'Membrane', 480, 36), type: 'integrator', gain: 1000, farads: 100e-9, initial: -4.8 },
+      { ...at('q', 'Square', 240, -190, true), type: 'multiplier' },
+      { ...at('p', 'Cube', 0, -190, true), type: 'multiplier' },
+      { ...at('z', 'Recovery rate', 240, 260, true), type: 'summer', gains: [0.5, 0.4] },
+      { ...at('w', 'Recovery', 0, 260, true), type: 'integrator', gain: 160, farads: 100e-9, initial: -6 },
+      { ...at('m', 'Inverter', -240, 260, true), type: 'inverter' },
+      { ...at('r', 'Rest', -480, 420), type: 'source', shape: 'constant', volts: 3.5, hertz: 50 },
+      { ...at('b', 'Inhibition', -60, 420), type: 'summer', gains: [1, 1] },
+    ],
+    wires: [
+      wire('i', 'n', 0), wire('v', 'n', 1), wire('n', 'c', 0), wire('p', 'c', 1), wire('c', 's', 0), wire('b', 's', 1), wire('s', 'v'),
+      wire('v', 'q', 0), wire('v', 'q', 1), wire('q', 'p', 0), wire('v', 'p', 1),
+      wire('v', 'z', 0), wire('m', 'z', 1), wire('z', 'w'), wire('w', 'm'), wire('w', 'b', 0), wire('r', 'b', 1),
+    ],
+  },
+  // x' = 10 (y - x), y' = x (28 - z) - y and z' = x y - 8/3 z, with x / 2.5, y / 3.5 and z / 6 in volts and 100 units of time in a second.
+  'Lorenz attractor': {
+    name: 'Lorenz attractor', partSet: 0, probes: ['x', 'z'],
+    blocks: [
+      { ...at('sx', 'Rate of X', -360, 0), type: 'summer', gains: [1, 1.4] },
+      { ...at('x', 'X', -120, 0), type: 'integrator', gain: 1000, farads: 100e-9, initial: 2 },
+      { ...at('nx', 'Minus X', 120, 0), type: 'inverter' },
+      { ...at('a', 'Drive', 580, 0), type: 'summer', gains: [0.9333, 2] },
+      { ...at('sy', 'Rate of Y', -420, 220), type: 'summer', gains: [2.143, 0.1] },
+      { ...at('y', 'Y', -120, 220), type: 'integrator', gain: 1000, farads: 100e-9, initial: 2 },
+      { ...at('ny', 'Minus Y', 120, 220), type: 'inverter' },
+      { ...at('xz', 'X times Z', 420, 220), type: 'multiplier' },
+      { ...at('sz', 'Rate of Z', -480, 440), type: 'summer', gains: [1.458, 0.2667] },
+      { ...at('z', 'Z', -120, 440), type: 'integrator', gain: 1000, farads: 100e-9, initial: 3.3333 },
+      { ...at('nz', 'Minus Z', 120, 440), type: 'inverter' },
+      { ...at('xy', 'X times Y', 360, 600), type: 'multiplier' },
+    ],
+    wires: [
+      wire('sx', 'x'), wire('x', 'nx'), wire('nx', 'sx', 0), wire('y', 'sx', 1),
+      wire('nx', 'a', 0), wire('xz', 'a', 1), wire('nx', 'xz', 0), wire('nz', 'xz', 1),
+      wire('sy', 'y'), wire('y', 'ny'), wire('a', 'sy', 0), wire('ny', 'sy', 1),
+      wire('sz', 'z'), wire('z', 'nz'), wire('nx', 'xy', 0), wire('ny', 'xy', 1), wire('xy', 'sz', 0), wire('nz', 'sz', 1),
+    ],
   },
 };

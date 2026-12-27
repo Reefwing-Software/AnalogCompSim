@@ -224,7 +224,7 @@ export class Editor {
     const usual = project.schematic ? 20e-3 : 2e-3, own = VIEWS.get(project), left = this.#ownView;
     const speed = !left && !project.schematic === !this.state.project.schematic ? this.state.speed : usual;
     // The view that a slow circuit starts with is too long for the others.
-    const view = own ?? { speed, window: left ? 0.04 : this.state.window };
+    const view = { speed, window: left ? 0.04 : this.state.window, xy: !left && !own && this.state.xy, ...own };
     this.#ownView = !!own;
     this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, fit: this.state.fit + 1 });
     this.restart();

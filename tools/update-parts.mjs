@@ -4,6 +4,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 
 const MINIMUM = 1000;
+// The AD633 has no common substitute, and LCSC never holds many.
+const FEWER = { C412448: 100 };
 const FILE = new URL('../web/src/stock.json', import.meta.url);
 const E96 = [100, 102, 105, 107, 110, 113, 115, 118, 121, 124, 127, 130, 133, 137, 140, 143, 147, 150, 154, 158, 162, 165, 169, 174, 178, 182, 187, 191, 196, 200, 205, 210, 215, 221, 226, 232, 237, 243, 249, 255, 261, 267, 274, 280, 287, 294, 301, 309, 316, 324, 332, 340, 348, 357, 365, 374, 383, 392, 402, 412, 422, 432, 442, 453, 464, 475, 487, 499, 511, 523, 536, 549, 562, 576, 590, 604, 619, 634, 649, 665, 681, 698, 715, 732, 750, 768, 787, 806, 825, 845, 866, 887, 909, 931, 953, 976];
 // Common values from the 5% series that are also made at 1%.
@@ -44,7 +46,7 @@ const source = await readFile(new URL('../web/src/parts.ts', import.meta.url), '
 const stock = {};
 for (const [, lcsc, mpn, footprint] of source.matchAll(/lcsc: '(C\d+)', mpn: '([^']+)',.*?footprintId: '([0-9a-f]{32})'/g)) {
   const found = (await search(mpn)).find((p) => p.number === lcsc);
-  if (!found || found.stock < MINIMUM) throw new Error(`${mpn} (${lcsc}) has ${found?.stock ?? 'no'} stock. Choose another part in parts.ts.`);
+  if (!found || found.stock < (FEWER[lcsc] ?? MINIMUM)) throw new Error(`${mpn} (${lcsc}) has ${found?.stock ?? 'no'} stock. Choose another part in parts.ts.`);
   const library = await request(`https://easyeda.com/api/products/${lcsc}/components?version=6.4.19.5`);
   if (library.packageDetail.uuid !== footprint) throw new Error(`${mpn} (${lcsc}) now uses footprint ${library.packageDetail.uuid}.`);
   stock[lcsc] = found.stock;

@@ -17,6 +17,7 @@ const ICONS: Record<BlockType, React.ReactNode> = {
   integrator: <path d="M5 3h5v22H5zM10 3l24 11-24 11z" />,
   summer: <path d="M7 3l27 11L7 25z" />,
   coefficient: <circle cx="19" cy="14" r="10" />,
+  multiplier: <><rect x="8" y="3" width="22" height="22" rx="3" /><path d="M14 9l10 10M24 9l-10 10" /></>,
   inverter: <><path d="M10 5l19 9-19 9z" /><circle cx="31" cy="14" r="2" /></>,
   source: <><circle cx="19" cy="14" r="10" /><path d="M13 17v-6h6v6h6v-6" /></>,
 };

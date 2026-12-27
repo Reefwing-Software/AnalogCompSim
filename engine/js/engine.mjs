@@ -144,6 +144,7 @@ export class Simulation {
         index = w.acs_block(c, e.type === 'integral' ? 1 : 0, out, ids, gains, nodes.length, e.initial ?? 0);
         break;
       }
+      case 'product': index = w.acs_product(c, this.#node(e.out), ...e.inputs.map((n) => this.#node(n)), e.gain); break;
       default: throw new Error(`${e.id}: unknown element type ${e.type}.`);
     }
     if (index < 0) throw new Error(`${e.id}: ${this.#error().message}`);

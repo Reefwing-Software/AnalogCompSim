@@ -1,8 +1,8 @@
 // Turns a project into the parts and nets of a circuit board: the component circuit that is simulated,
 // packed two op amps to a TL072 and two integrator resets to a DG403, with supplies, decoupling and connectors added.
 import { engineering, integratorOhms, startOhms, summerOhms } from './circuit';
-import { BULK, BUTTON, DECOUPLING, FEEDBACK, HEADER_2, HEADER_3, MINIMUM_LOAD, OP_AMP, type Part, REGULATOR, RESET_OHMS, SWITCHES, TIMING, TRACK, TRIMMER, resistor } from './parts';
-import type { Block, Project } from './project';
+import { BULK, BUTTON, CHECKED, DECOUPLING, FEEDBACK, HEADER_2, HEADER_3, MINIMUM_LOAD, MULTIPLIER, OP_AMP, type Part, REGULATOR, RESET_OHMS, SWITCHES, TIMING, TRACK, TRIMMER, resistor } from './parts';
+import { BLOCKS, type Block, type Project } from './project';
 
 export const GND = 'GND', PLUS = '+12V', MINUS = '-12V', LOGIC = '+5V';
 /** High while the integrators run, low to reset them. */
@@ -24,12 +24,15 @@ export type Package = {
   /** The DG403 beside a TL072 that has integrators. */
   switches: { chip: Placed; decoupling: [Placed, Placed, Placed] } | null;
 };
+/** An AD633, which needs no other parts than its decoupling. */
+export type MultiplierChip = { chip: Placed; title: string; decoupling: [Placed, Placed] };
 /** Shared by every reset switch: a 5 V supply, a pull-up, a push button and a connector. */
 export type Control = { regulator: Placed; decoupling: [Placed, Placed]; pullUp: Placed; button: Placed; header: Placed };
 export type Connector = { header: Placed; title: string };
 export type Board = {
   name: string;
   packages: Package[];
+  multipliers: MultiplierChip[];
   supply: { header: Placed; bulk: [Placed, Placed] };
   control: Control | null;
   connectors: Connector[];
@@ -40,6 +43,8 @@ export type Board = {
 
 /** Pin numbers of each op amp in the TL072. */
 export const AMP_PINS = [{ minus: '2', plus: '3', out: '1' }, { minus: '6', plus: '5', out: '7' }] as const;
+/** Pin numbers of the AD633 in its SOIC package, which differ from those of the DIP. */
+export const MULTIPLIER_PINS = { inputs: ['7', '1'], grounded: ['8', '2', '4'], out: '5', plus: '6', minus: '3' } as const;
 /** Pin numbers of each switch pair in the DG403: `input` is closed while RUN is high, `reset` while it is low. */
 export const SWITCH_PINS = [{ input: ['16', '1'], reset: ['4', '3'] }, { input: ['9', '8'], reset: ['5', '6'] }] as const;
 export const hasBoard = (p: Project) => p.blocks.some((b) => b.type !== 'source');
@@ -62,6 +67,7 @@ function titleOf(b: Block): string {
     case 'integrator': return `${b.name}: integrator, ${b.gain} per second, starts at ${b.initial} V`;
     case 'summer': return `${b.name}: summer, gains ${b.gains[0]} and ${b.gains[1]}`;
     case 'inverter': return `${b.name}: inverter`;
+    case 'multiplier': return `${b.name}: multiplier, A x B / 10 V`;
     case 'coefficient': return `${b.name}: set the trimmer to ${b.value.toFixed(2)}`;
     case 'source': return b.name;
   }
@@ -88,7 +94,7 @@ export function makeBoard(p: Project): Board {
   };
 
   // Integrators come first, so that two of them share a TL072 and a DG403.
-  const working = p.blocks.filter((b) => b.type !== 'source'), isIntegrator = (b: Block) => b.type === 'integrator';
+  const working = p.blocks.filter((b) => b.type !== 'source' && b.type !== 'multiplier'), isIntegrator = (b: Block) => b.type === 'integrator';
   const blocks: (Block | null)[] = [...working.filter(isIntegrator), ...working.filter((b) => !isIntegrator(b))];
   if (blocks.length % 2) blocks.push(null);
   const packages: Package[] = [];
@@ -146,6 +152,14 @@ export function makeBoard(p: Project): Board {
     });
   }
 
+  const multipliers = p.blocks.filter((b) => b.type === 'multiplier').map((b): MultiplierChip => {
+    const { inputs, grounded, out, plus, minus } = MULTIPLIER_PINS;
+    const pins: Record<string, string> = { [out]: nets.get(b.id)!, [plus]: PLUS, [minus]: MINUS };
+    inputs.forEach((pin, port) => { pins[pin] = input(b, port); });
+    for (const pin of grounded) pins[pin] = GND;
+    return { chip: place('U', MULTIPLIER, pins), title: titleOf(b), decoupling: [place('C', DECOUPLING, { 1: PLUS, 2: GND }), place('C', DECOUPLING, { 1: MINUS, 2: GND })] };
+  });
+
   const supply = {
     header: place('J', HEADER_3, { 1: PLUS, 2: GND, 3: MINUS }),
     bulk: [place('C', BULK, { 1: PLUS, 2: GND }), place('C', BULK, { 1: MINUS, 2: GND })] as [Placed, Placed],
@@ -162,14 +176,14 @@ export function makeBoard(p: Project): Board {
   const sources = p.blocks.filter((b) => b.type === 'source' && p.wires.some((w) => w.from === b.id));
   const outputs = p.blocks.filter((b) => b.type !== 'source' && p.probes.includes(b.id));
   const connectors = [...sources.map((b) => connector(b, `${b.name}: input`)), ...outputs.map((b) => connector(b, `${b.name}: output`))];
-  return { name: p.name, packages, supply, control, connectors, parts, notes: notesFor(p, connectors) };
+  return { name: p.name, packages, multipliers, supply, control, connectors, parts, notes: notesFor(p, connectors) };
 }
 
 /** The resistance that each block's output has to drive. */
 function loadOf(p: Project, b: Block): number {
   const conductance = p.wires.filter((w) => w.from === b.id).reduce((total, w) => {
     const to = p.blocks.find((x) => x.id === w.to)!;
-    const ohms = to.type === 'integrator' ? integratorOhms(to) : to.type === 'summer' ? summerOhms(to.gains[w.port]) : to.type === 'coefficient' ? TRACK : FEEDBACK;
+    const ohms = to.type === 'integrator' ? integratorOhms(to) : to.type === 'summer' ? summerOhms(to.gains[w.port]) : to.type === 'coefficient' ? TRACK : to.type === 'multiplier' ? Infinity : FEEDBACK;
     return total + 1 / ohms;
   }, b.type === 'summer' || b.type === 'inverter' ? 1 / FEEDBACK : b.type === 'integrator' ? 1 / RESET_OHMS : 0);
   return 1 / conductance;
@@ -179,12 +193,14 @@ function notesFor(p: Project, connectors: Connector[]): string[] {
   const notes: string[] = [], working = p.blocks.filter((b) => b.type !== 'source');
   if (working.some((b) => b.type === 'integrator')) notes.push('Hold the reset button for about a tenth of a second after power-up, then let go to start the run. To reset from a microcontroller, pull the RUN connector low with an open-drain output.');
   if (working.some((b) => b.type === 'integrator' && startOhms(b))) notes.push('Start values are set by resistors from the ±12 V supplies, so they are as accurate as those supplies.');
-  const open = working.flatMap((b) => (b.type === 'summer' ? [0, 1] : [0]).filter((port) => !p.wires.some((w) => w.to === b.id && w.port === port))
-    .map((port) => (b.type === 'summer' ? `${b.name} input ${'AB'[port]}` : `the input of ${b.name}`)));
+  const multipliers = working.filter((b) => b.type === 'multiplier').length;
+  if (multipliers) notes.push(`This board needs ${multipliers} AD633 multiplier${multipliers > 1 ? 's' : ''}, by far the most costly part here. LCSC had ${MULTIPLIER.stock} on ${CHECKED}, so check the stock before you order.`);
+  const open = working.flatMap((b) => (BLOCKS[b.type].inputs === 2 ? [0, 1] : [0]).filter((port) => !p.wires.some((w) => w.to === b.id && w.port === port))
+    .map((port) => (BLOCKS[b.type].inputs === 2 ? `${b.name} input ${'AB'[port]}` : `the input of ${b.name}`)));
   if (open.length) notes.push(`Nothing is connected to ${open.join(' or ')}, so the board grounds it, as the simulation does.`);
   for (const b of working) {
     const load = loadOf(p, b);
-    if (load < MINIMUM_LOAD) notes.push(`${b.name} drives ${engineering(load, 'Ω')}. The TL072 is specified down to ${engineering(MINIMUM_LOAD, 'Ω')}, so its output may clip earlier than simulated. A smaller capacitor or a lower gain raises the load resistance.`);
+    if (load < MINIMUM_LOAD) notes.push(`${b.name} drives ${engineering(load, 'Ω')}. The ${b.type === 'multiplier' ? 'AD633' : 'TL072'} is specified down to ${engineering(MINIMUM_LOAD, 'Ω')}, so its output may clip earlier than simulated. A smaller capacitor or a lower gain raises the load resistance.`);
   }
   if (!connectors.some((c) => c.title.endsWith('output'))) notes.push('No output has a connector. Show a block in the scope to give it one.');
   return notes;

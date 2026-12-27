@@ -18,8 +18,9 @@ The live engine simulates circuits in the time domain and lets you change them w
 | Logic gate | AND, OR or XOR with any number of inputs, optionally inverted. The threshold is half the supply, the output is 50 Ω, and there is no delay |
 | 555 timer | Comparators, latch, reset and discharge. The output reaches both supply rails, as a CMOS 555 nearly does and a bipolar one does not |
 | Sum and integral | Ideal equations with any number of weighted inputs |
+| Product | An ideal product of two voltages |
 
-`js/blocks.mjs` turns integrator, summer and coefficient blocks into either ideal elements or the op amp circuit that would go on a board, with E96 resistors.
+`js/blocks.mjs` turns integrator, summer, coefficient and multiplier blocks into either ideal elements or the circuit that would go on a board, with E96 resistors. A multiplier chip is an ideal product followed by an output stage with the limits of an op amp.
 
 The default op amp uses generic round values and is not a model of any particular part. Bias current, output current limit, supply current and noise are not modelled.
 

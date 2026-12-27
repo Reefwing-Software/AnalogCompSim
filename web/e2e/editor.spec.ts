@@ -417,3 +417,17 @@ test('adds an op amp and exchanges its inputs', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(inspector(page)).toContainText('Half of an MCP6002');
 });
+
+test('shows the Lorenz attractor in the X-Y view and opens a multiplier', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Lorenz attractor');
+  await expect(page.getByRole('button', { name: 'X-Y' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(inspector(page)).toContainText('The multipliers are AD633.');
+  await page.getByTitle('Add multiplier').click();
+  await expect(inspector(page).getByRole('heading', { name: 'Multiplier 1' })).toBeVisible();
+  await inspector(page).getByRole('button', { name: 'Open block' }).click();
+  await expect(inspector(page)).toContainText('AD633 multiplier');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // The view of this example does not stay for the next one.
+  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await expect(page.getByRole('button', { name: 'X-Y' })).toHaveAttribute('aria-pressed', 'false');
+});

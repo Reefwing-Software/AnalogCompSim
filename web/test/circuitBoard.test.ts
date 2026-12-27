@@ -9,6 +9,7 @@ import { NEURAL } from '../src/neurons';
 import { type Project, emptyProject } from '../src/project';
 import { REFLEXES } from '../src/reflexes';
 import { MOSFETS, type Part, ends, netsOf, opAmpModel, railWave, schematicCircuit, titleOf } from '../src/schematic';
+import { MULTIPLIER } from '../src/parts';
 import stocked from '../src/stock.json';
 import { addPart, drawWire, movePart, removePart, reshape, swapped, turned } from '../src/wiring';
 import { readNetlist } from './netlist';
@@ -372,7 +373,8 @@ describe('board of a drawn circuit', () => {
   const board = (name: string) => makeCircuitBoard(REFLEXES[name]), values = (b: CircuitBoard) => partsList(b).map((l) => [l.part.value, l.refs.length]);
   test('uses only parts that were in stock', () => {
     for (const [, project] of all) for (const { part } of partsList(makeCircuitBoard(project))) expect(part.stock, part.mpn).toBeGreaterThanOrEqual(1000);
-    expect(Object.values(stocked.stock).every((n) => n >= 1000)).toBe(true);
+    // The AD633 belongs to block diagrams, and LCSC never holds many.
+    expect(Object.entries(stocked.stock).filter(([lcsc, n]) => n < 1000 && lcsc !== MULTIPLIER.lcsc)).toEqual([]);
   });
   test('packs gates and switches into as few chips as they fit', () => {
     expect(values(board('Reflex classification'))).toEqual(expect.arrayContaining([['DIP switch x4', 1], ['74HC04', 1], ['74HC08', 1]]));

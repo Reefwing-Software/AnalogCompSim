@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
 
 ## Try it
 
@@ -17,6 +17,20 @@ npm run dev
 `npm test` runs the engine and editor tests. `npm run build` followed by `npm run test:e2e` runs the browser tests.
 
 `node tools/update-parts.mjs` refreshes the part numbers and stock in `web/src/stock.json`. EasyEDA limits how fast it can be asked, so this takes a few minutes. Exported schematics name footprints from the JLCEDA/EasyEDA Official Library (https://lceda.cn/ and https://easyeda.com).
+
+## Multipliers
+
+A multiplier gives $A B / 10$ V, so two inputs of 10 V give 10 V. It makes nonlinear equations possible. Two block diagrams in the **New** menu use it:
+
+| Example | Equations |
+| --- | --- |
+| FitzHugh-Nagumo neuron | $\dot v = v - v^3/3 - w + I, \quad \dot w = 0.08\,(v + 0.7 - 0.8 w)$ |
+| Lorenz attractor | $\dot x = 10(y - x), \quad \dot y = x(28 - z) - y, \quad \dot z = xy - \tfrac{8}{3} z$ |
+
+- **Neuron:** 4 V stands for one unit of $v$, $w$ and $I$. The stimulus is a square wave of 0 V and 2 V. At 0 V the neuron rests, and at 2 V it fires repeatedly. The Rest source of 3.5 V stands for the constant 0.7 / 0.8, and a board needs that voltage on its connector.
+- **Lorenz attractor:** opens in the X-Y view. The ideal and component traces start together and then separate, because the system is chaotic and the parts are not exact. Both stay on the same attractor.
+
+On a board, each multiplier is an AD633. The simulation gives it the typical bandwidth and slew rate from its data sheet, and **Vary parts** adds its typical total error of 1% of full scale as a gain error and an output offset. Its nonlinearity and noise are not modelled. The data sheet specifies the chip on ±15 V, so the output limit of ±10 V on ±12 V is an estimate. The AD633 costs far more than any other part here, and LCSC holds only a few hundred.
 
 ## Reflex circuits
 
