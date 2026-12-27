@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, and other Falstad files open if they use the same kinds of part. Editing the wiring of those circuits, exporting them to EasyEDA, and desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, and other Falstad files open if they use the same kinds of part. These circuits also export to EasyEDA. Editing their wiring and desktop packages are still to come.
 
 ## Try it
 
@@ -34,6 +34,8 @@ Choose a reflex circuit from the **New** menu, or open a text file saved by the 
 Click an input or a switch to change it while the circuit runs. **Truth table** simulates a logic circuit with every combination of its inputs and saves the result as CSV. The tests compare every row with the behaviour described in the Primal Layers article.
 
 The files can hold resistors, capacitors, diodes, bipolar transistors, potentiometers, switches, logic inputs, AND, OR, NAND, NOR, XOR and NOT gates, 555 timers, DC motors, labels, and constant, sine or square supplies. Any other part is named in an error message.
+
+**Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. The circuit needs a single supply from 3 V to 6 V. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
 
 ## Planned features
 

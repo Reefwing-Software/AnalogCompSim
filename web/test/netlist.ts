@@ -1,6 +1,6 @@
 // Reads the connections back out of an EasyEDA schematic from its drawing alone, the way EasyEDA does.
 type Point = { x: number; y: number };
-export type Netlist = { parts: Map<string, { fields: Record<string, string>; footprintId: string; pins: Record<string, string> }>; nets: Map<string, string[]> };
+export type Netlist = { parts: Map<string, { fields: Record<string, string>; footprintId: string; pins: Record<string, string> }>; nets: Map<string, string[]>; open: string[] };
 
 export function readNetlist(file: string): Netlist {
   const shapes: string[] = JSON.parse(file).schematics[0].dataStr.shape;
@@ -9,7 +9,7 @@ export function readNetlist(file: string): Netlist {
   const union = (a: string, b: string) => { parent.set(find(a), find(b)); };
   const key = (p: Point) => `${p.x},${p.y}`;
 
-  const wires: Point[][] = [], joins: Point[] = [], names: [Point, string][] = [], pins: [Point, string, string][] = [];
+  const wires: Point[][] = [], joins: Point[] = [], names: [Point, string][] = [], pins: [Point, string, string][] = [], open: Point[] = [];
   const parts: Netlist['parts'] = new Map(), ids = new Set<string>();
   const point = (x: string, y: string): Point => {
     if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y)) || x === '' || y === '') throw new Error(`Bad position ${x}, ${y}`);
@@ -30,7 +30,8 @@ export function readNetlist(file: string): Netlist {
       if (parts.has(ref)) throw new Error(`${ref} is used twice`);
       parts.set(ref, { fields: Object.fromEntries(Array.from({ length: Math.floor(c.length / 2) }, (_, i) => [c[2 * i], c[2 * i + 1]])), footprintId: h[7], pins: {} });
       for (const s of inside.filter((s) => s.startsWith('P~'))) { const p = s.split('^^')[0].split('~'); pins.push([point(p[4], p[5]), ref, p[3]]); }
-    } else if (f[0] !== 'T') throw new Error(`Unknown shape ${f[0]}`);
+    } else if (f[0] === 'O') open.push(point(f[1], f[2]));
+    else if (f[0] !== 'T') throw new Error(`Unknown shape ${f[0]}`);
   }
 
   const inside = (p: Point, a: Point, b: Point) => (a.x === b.x ? p.x === a.x && (p.y - a.y) * (p.y - b.y) <= 0 : a.y === b.y ? p.y === a.y && (p.x - a.x) * (p.x - b.x) <= 0 : false);
@@ -61,5 +62,10 @@ export function readNetlist(file: string): Netlist {
     parts.get(ref)!.pins[pin] = net;
     nets.set(net, [...(nets.get(net) ?? []), `${ref}.${pin}`]);
   }
-  return { parts, nets };
+  const left = open.map((q) => {
+    const at = pins.filter(([p]) => key(p) === key(q));
+    if (at.length !== 1 || on(q).length || nets.get(parts.get(at[0][1])!.pins[at[0][2]])!.length > 1) throw new Error(`A pin marked open at ${key(q)} is connected`);
+    return `${at[0][1]}.${at[0][2]}`;
+  });
+  return { parts, nets, open: left };
 }

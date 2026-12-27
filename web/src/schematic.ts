@@ -68,7 +68,7 @@ export function ends(p: Part): At[] {
   }
 }
 /** Ends of a timer that this drawing leaves out are not joined to anything drawn. */
-const endUsed = (p: Part, i: number) => p.type !== 'timer' || !((i === 3 && !p.resetPin) || (i === 0 && !p.groundPin));
+export const endUsed = (p: Part, i: number) => p.type !== 'timer' || !((i === 3 && !p.resetPin) || (i === 0 && !p.groundPin));
 
 // ---- which ends are joined
 

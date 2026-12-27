@@ -250,3 +250,21 @@ test('a reflex circuit fits a small window and exports a figure', async ({ page 
   await dialog.getByRole('button', { name: 'Render' }).click();
   await expect(dialog.getByRole('status')).toContainText('1400 × 1120 px', { timeout: 30_000 });
 });
+
+test('exports a reflex circuit for EasyEDA, or says why it cannot', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('PWM generator');
+  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
+  await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('Use a logic-level MOSFET');
+  await expect(dialog.getByRole('region', { name: 'Parts list' })).toContainText('TLC555CDR');
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save schematic' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('pwm-generator-easyeda.json');
+  expect(JSON.parse(await readFile(await file.path(), 'utf8')).schematics[0].dataStr.shape.length).toBeGreaterThan(40);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  await page.getByLabel('Project file').setInputFiles({ name: 'twelve.txt', mimeType: 'text/plain', buffer: Buffer.from('$ 1 0.000005 10 50 5 43\nR 0 0 0 -32 0 0 40 12 0 0 0.5\nr 0 0 0 64 0 1000\ng 0 64 0 80 0 0\n') });
+  await expect(inspector(page).getByRole('button', { name: 'Export to EasyEDA' })).toBeDisabled();
+  await expect(inspector(page)).toContainText('needs one supply from 3 V to 6 V. This circuit uses 12 V');
+});

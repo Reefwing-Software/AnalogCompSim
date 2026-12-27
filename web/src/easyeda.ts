@@ -2,15 +2,15 @@
 // The symbols are our own. Each part names a footprint in EasyEDA's library, so "Convert to PCB" finds it.
 import { type Board, type Control, GND, MINUS, PLUS, type Package, type Placed, SWITCH_PINS, type Section } from './board';
 
-type XY = readonly [x: number, y: number];
-type Side = 'left' | 'right' | 'top' | 'bottom';
+export type XY = readonly [x: number, y: number];
+export type Side = 'left' | 'right' | 'top' | 'bottom';
 const VERSION = '6.5.34';
 const WIRE = '#008800', BODY = '#A00000', PIN = '#880000', TEXT = '#000080';
 
 /** Fields are separated by these characters, so text cannot hold them. */
-const plain = (text: string) => text.replace(/[~^`#@$\\\p{Cc}]/gu, ' ').trim();
+export const plain = (text: string) => text.replace(/[~^`#@$\\\p{Cc}]/gu, ' ').trim();
 
-class Sheet {
+export class Sheet {
   shapes: string[] = [];
   #ids = 0;
   #width = 0; #height = 0;
@@ -27,9 +27,9 @@ class Sheet {
     this.reach(x + text.length * size * 0.75, y + 10);
   }
   /** Names a net, or draws a ground symbol. */
-  net(x: number, y: number, name: string) {
+  net(x: number, y: number, name: string, anchor: 'start' | 'end' = 'start') {
     this.reach(x + 100, y + 30);
-    if (name !== GND) return this.add(`N~${x}~${y}~0~#0000FF~${name}~${this.id()}~start~${x + 2}~${y - 2.5}~Times New Roman~7pt~0`);
+    if (name !== GND) return this.add(`N~${x}~${y}~0~#0000FF~${name}~${this.id()}~${anchor}~${anchor === 'start' ? x + 2 : x - 2}~${y - 2.5}~Times New Roman~7pt~0`);
     const bars = [[0, 10, 0, 0], [-9, 10, 9, 10], [-6, 12, 6, 12], [-3, 14, 3, 14], [-1, 16, 1, 16]];
     this.add([
       `F~part_netLabel_gnD~${x}~${y}~0~${this.id()}~~0`, `${x}~${y}`,
@@ -37,6 +37,8 @@ class Sheet {
       ...bars.map(([a, b, c, d]) => `PL~${x + a} ${y + b} ${x + c} ${y + d}~#000000~1~0~transparent~${this.id()}~0`),
     ].join('^^'));
   }
+  /** Marks a pin that is meant to be left open. */
+  open(x: number, y: number) { this.add(`O~${x}~${y}~${this.id()}~M ${x - 4} ${y - 4} L ${x + 4} ${y + 4} M ${x + 4} ${y - 4} L ${x - 4} ${y + 4}~#33CC33~0`); }
   /** Places a part. `text` is where its reference goes, with the value under it. */
   part(p: Placed, x: number, y: number, text: XY, symbol: string[]) {
     const { part } = p;
@@ -198,7 +200,7 @@ function drawSection(s: Sheet, x: number, top: number, section: Section, { amp, 
 }
 
 /** Two capacitors to ground, each from the net on its first pin. */
-function supplyCapacitors(s: Sheet, x: number, y: number, [plus, minus]: readonly [Placed, Placed]) {
+export function supplyCapacitors(s: Sheet, x: number, y: number, [plus, minus]: readonly [Placed, Placed]) {
   s.net(x, y, plus.pins[1]); s.wire([x, y], [x + 40, y]); s.capacitor(plus, x + 40, y);
   s.net(x, y + 50, minus.pins[1]); s.wire([x, y + 50], [x + 40, y + 50]); s.capacitor(minus, x + 40, y + 50);
   s.wire([x + 80, y], [x + 110, y], [x + 110, y + 50]);
@@ -298,11 +300,18 @@ function connectorRow(s: Sheet, x: number, y: number, header: Placed, title: str
   if ('3' in header.pins) { s.net(x, y + 80, header.pins[3]); s.wire([x, y + 80], [x + 80, y + 80]); }
 }
 
+export const LEFT = 40;
+/** A sheet with the project's name and the notices every export carries. */
+export function heading(name: string): Sheet {
+  const s = new Sheet();
+  s.text(LEFT, 30, plain(name) || 'Untitled', 14);
+  s.text(LEFT, 48, 'Made with AnalogCompSim. Check the schematic before you order a board.');
+  s.text(LEFT, 62, 'Footprints: JLCEDA/EasyEDA Official Library, https://lceda.cn/ and https://easyeda.com');
+  return s;
+}
+
 export function toEasyEda(board: Board): string {
-  const s = new Sheet(), left = 40, name = plain(board.name) || 'Untitled';
-  s.text(left, 30, name, 14);
-  s.text(left, 48, 'Made with AnalogCompSim. Check the schematic before you order a board.');
-  s.text(left, 62, 'Footprints: JLCEDA/EasyEDA Official Library, https://lceda.cn/ and https://easyeda.com');
+  const s = heading(board.name), left = LEFT;
   let y = 90;
   for (const p of board.packages) { packageRow(s, left, y, p); y += p.switches ? TALL : ROW; }
   connectorRow(s, left, y, board.supply.header, 'Power input, ±12 V');
@@ -310,13 +319,17 @@ export function toEasyEda(board: Board): string {
   if (board.control) drawControl(s, left + 400, y, board.control);
   y += 180;
   board.connectors.forEach((c, i) => connectorRow(s, left + 260 * (i % 4), y + 130 * Math.floor(i / 4), c.header, c.title));
+  return documentOf(s, board.name);
+}
 
-  const [width, height] = s.size;
+/** The file that holds a finished sheet. */
+export function documentOf(s: Sheet, title: string): string {
+  const [width, height] = s.size, name = plain(title) || 'Untitled';
   const dataStr = {
     head: { docType: '1', editorVersion: VERSION, newgId: true, c_para: { 'Prefix Start': '1' }, c_spiceCmd: 'null', hasIdFlag: true, x: '0', y: '0', portOfADImportHack: '', importFlag: 0, transformList: '' },
     canvas: `CA~1000~1000~#FFFFFF~yes~#CCCCCC~5~1000~1000~line~5~pixel~5~0~0`,
     shape: s.shapes,
-    BBox: { x: left, y: 15, width: Math.ceil(width - left), height: Math.ceil(height - 15) },
+    BBox: { x: LEFT, y: 15, width: Math.ceil(width - LEFT), height: Math.ceil(height - 15) },
     colors: {},
   };
   return `${JSON.stringify({ editorVersion: VERSION, docType: '5', title: name, description: '', colors: {}, schematics: [{ docType: '1', title: name, description: '', dataStr }] }, null, 1)}\n`;

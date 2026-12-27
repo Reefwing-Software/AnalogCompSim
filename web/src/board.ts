@@ -7,7 +7,7 @@ import type { Block, Project } from './project';
 export const GND = 'GND', PLUS = '+12V', MINUS = '-12V', LOGIC = '+5V';
 /** High while the integrators run, low to reset them. */
 export const RUN = 'RUN';
-export type Kind = 'R' | 'C' | 'RV' | 'U' | 'J' | 'SW';
+export type Kind = 'R' | 'C' | 'RV' | 'U' | 'J' | 'SW' | 'D' | 'Q';
 /** One part on the board. `pins` gives the net on each pin number. */
 export type Placed = { ref: string; kind: Kind; part: Part; pins: Record<string, string> };
 /** One op amp and the parts around it. */
@@ -67,14 +67,20 @@ function titleOf(b: Block): string {
   }
 }
 
-export function makeBoard(p: Project): Board {
-  const nets = netNames(p), parts: Placed[] = [], count: Partial<Record<Kind, number>> = {};
+/** A list of parts, and a way to add to it that numbers each kind from 1. */
+export function numbered() {
+  const parts: Placed[] = [], count: Partial<Record<Kind, number>> = {};
   const place = (kind: Kind, part: Part, pins: Record<string, string>): Placed => {
     count[kind] = (count[kind] ?? 0) + 1;
     const placed = { ref: `${kind}${count[kind]}`, kind, part, pins };
     parts.push(placed);
     return placed;
   };
+  return { parts, place };
+}
+
+export function makeBoard(p: Project): Board {
+  const nets = netNames(p), { parts, place } = numbered();
   const drivers = new Map(p.wires.map((w) => [`${w.to}:${w.port}`, w.from]));
   const input = (b: Block, port: number) => {
     const from = drivers.get(`${b.id}:${port}`);
@@ -188,7 +194,7 @@ function notesFor(p: Project, connectors: Connector[]): string[] {
 
 export type Line = { refs: string[]; part: Part };
 /** One line for each different part. */
-export function partsList(board: Board): Line[] {
+export function partsList(board: Pick<Board, 'parts'>): Line[] {
   const lines = new Map<string, Line>();
   for (const { ref, part } of board.parts) {
     const line = lines.get(part.lcsc);
@@ -197,7 +203,7 @@ export function partsList(board: Board): Line[] {
   return [...lines.values()];
 }
 /** The columns that JLCPCB assembly reads, then two for people. */
-export function partsCsv(board: Board): string {
+export function partsCsv(board: Pick<Board, 'parts'>): string {
   const cell = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
   const rows = partsList(board).map(({ refs, part }) => [part.value, refs.join(','), part.footprint, part.lcsc, refs.length, `${part.maker} ${part.mpn}`]);
   return `\ufeff${[['Comment', 'Designator', 'Footprint', 'JLCPCB Part #', 'Quantity', 'Manufacturer part'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;

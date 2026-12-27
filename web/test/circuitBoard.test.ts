@@ -1,0 +1,222 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import { describe, expect, test } from 'vitest';
+import { type PrimitiveElement, loadEngine } from '../../engine/js/engine.mjs';
+import { partsCsv, partsList } from '../src/board';
+import { type CircuitBoard, OPEN, boardProblem, makeCircuitBoard } from '../src/circuitBoard';
+import { circuitToEasyEda } from '../src/easyedaCircuit';
+import { openFalstad } from '../src/falstad';
+import { type Project, emptyProject } from '../src/project';
+import { REFLEXES } from '../src/reflexes';
+import { netsOf, railWave, schematicCircuit, titleOf } from '../src/schematic';
+import stocked from '../src/stock.json';
+import { readNetlist } from './netlist';
+
+const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-engine.wasm', import.meta.url)));
+const dollar = '$ 1 0.000005 10 50 5 43\n';
+
+/** Gates that need several chips, a buffer, a crossing, a slanted wire, an input with nothing on it and a label to name one. */
+const awkward = openFalstad(`${dollar}L 0 0 -32 0 0 1 false 5 0
+L 0 32 -32 32 0 0 false 5 0
+L 0 64 -32 64 0 1 false 5 0
+w 0 0 64 0 0
+w 0 32 64 16 0
+w 0 64 64 64 0
+w 64 64 64 32 0
+151 64 16 160 16 0 3 0 5
+207 160 16 200 16 4 NAND3
+154 64 112 160 112 0 3 0 5
+w 64 96 32 96 0
+w 32 96 32 0 0
+w 64 112 0 112 0
+w 0 112 0 64 0
+207 64 128 40 128 4 spare~\`in
+207 160 112 200 112 4 XOR3
+150 64 200 160 200 0 1 0 5
+w 64 200 -64 200 0
+w -64 200 -64 32 0
+w -64 32 0 32 0
+207 160 200 200 200 4 same
+153 224 200 320 200 0 2 0 5
+w 160 200 224 192 0
+207 320 200 360 200 4 NOR
+`, 'Awkward ~^^`#@$');
+const analog = openFalstad(`${dollar}R 0 0 0 -32 0 0 40 5 0 0 0.5
+r 0 0 0 80 0 12345
+t 64 80 128 80 0 -1 0 0 150 default
+w 0 80 64 80 0
+c 0 80 0 160 0 4.7e-8 0 0
+g 0 160 0 176 0 0
+w 0 0 128 0 0
+w 128 0 128 64 0
+r 128 96 128 160 0 220
+g 128 160 128 176 0 0
+O 128 96 200 96 0 0
+s 200 0 200 80 0 1 false Mode~1
+w 128 0 200 0 0
+r 200 80 200 160 0 1000
+g 200 160 200 176 0 0
+165 320 0 368 0 0 0
+w 320 32 260 32 0
+w 260 32 260 0 0
+w 260 0 200 0 0
+w 384 -32 384 0 0
+w 384 -32 260 -32 0
+w 260 -32 260 0 0
+`, 'Analog');
+const all: [string, Project][] = [...Object.entries(REFLEXES), ['gates in several chips', awkward], ['analog parts', analog]];
+const s = (p: Project) => p.schematic!;
+
+/** The nets of a board as sets of pins, whatever they are called. */
+const pinSets = (pins: Iterable<[string, Record<string, string>]>) => {
+  const nets = new Map<string, string[]>();
+  for (const [ref, map] of pins) for (const [pin, net] of Object.entries(map)) nets.set(net, [...(nets.get(net) ?? []), `${ref}.${pin}`]);
+  return [...nets.values()].map((n) => n.sort().join(' ')).sort();
+};
+
+// What each part does, from its data sheet. This does not use the tables that the board is made with.
+const quad = { and: [1, 2, 3, 4, 5, 6, 9, 10, 8, 12, 13, 11], nor: [2, 3, 1, 5, 6, 4, 8, 9, 10, 11, 12, 13] };
+const CHIPS: Record<string, { kind: 'and' | 'or' | 'xor'; invert: boolean; pins: number[]; each: number }> = {
+  '74HC04': { kind: 'and', invert: true, pins: [1, 2, 3, 4, 5, 6, 9, 8, 11, 10, 13, 12], each: 2 },
+  '74HC08': { kind: 'and', invert: false, pins: quad.and, each: 3 }, '74HC32': { kind: 'or', invert: false, pins: quad.and, each: 3 },
+  '74HC86': { kind: 'xor', invert: false, pins: quad.and, each: 3 }, '74HC00': { kind: 'and', invert: true, pins: quad.and, each: 3 },
+  '74HC02': { kind: 'or', invert: true, pins: quad.nor, each: 3 },
+};
+const SIZES: Record<string, number> = { p: 1e-12, n: 1e-9, u: 1e-6, k: 1e3, M: 1e6 };
+const valueOf = (text: string) => { const [, n, size] = /^([\d.]+)([pnukM]?)[FΩ]$/.exec(text)!; return Number(n) * (SIZES[size] ?? 1); };
+
+/** Builds the circuit that a file describes, with the inputs, switches and potentiometer as they are in the project. */
+function rebuild(project: Project, board: CircuitBoard) {
+  const { parts } = readNetlist(circuitToEasyEda(board)), elements: PrimitiveElement[] = [], node = (net: string) => (net === 'GND' ? 'gnd' : net);
+  if (board.supplyNet) elements.push({ id: 'supply', type: 'voltage', nodes: [node(board.supplyNet), 'gnd'], wave: { kind: 'dc', offset: 5 } });
+  const drive = new Map<string, string>(), seen = new Set<string>(), nets = netsOf(s(project));
+  for (const q of s(project).parts) if ((q.type === 'input' || (q.type === 'rail' && q.shape !== 'constant')) && !seen.has(titleOf(q, nets))) {
+    seen.add(titleOf(q, nets));
+    drive.set(q.id, board.net(q.from));
+    elements.push({ id: q.id, type: 'voltage', nodes: [node(board.net(q.from)), 'gnd'], wave: q.type === 'rail' ? railWave(q) : { kind: 'dc', offset: q.on ? q.high : q.low } });
+  }
+  const switches = new Map(s(project).parts.flatMap((q) => { const u = board.drawn.get(q.id); return q.type === 'switch' && u ? [['chip' in u ? `${u.chip.ref}.${u.pins[0]}` : u.ref, q] as const] : []; }));
+  const settings = new Map(s(project).parts.flatMap((q) => { const u = board.drawn.get(q.id); return q.type === 'pot' && u && !('chip' in u) ? [[u.ref, q.position] as const] : []; }));
+  const motor = s(project).parts.find((q) => q.type === 'motor');
+  for (const [ref, { fields, pins }] of parts) {
+    const value = fields.Value, n = (pin: number) => node(pins[pin]), chip = CHIPS[value];
+    if (chip) {
+      expect([pins[14], pins[7]]).toEqual(['+5V', 'GND']);
+      for (let k = 0; k < chip.pins.length; k += chip.each) {
+        const mine = chip.pins.slice(k, k + chip.each).map(n);
+        elements.push({ id: `${ref}.${k}`, type: 'gate', kind: chip.kind, invert: chip.invert, inputs: mine.slice(0, -1), out: mine.at(-1)!, high: 5 });
+      }
+    } else if (value === 'TLC555') elements.push({ id: ref, type: 'timer', pins: [1, 2, 3, 4, 5, 6, 7, 8].map(n) });
+    else if (ref.startsWith('RV')) {
+      const a = settings.get(ref)!, ohms = valueOf(value);
+      elements.push({ id: `${ref}a`, type: 'resistor', nodes: [n(1), n(2)], ohms: Math.max(1, ohms * a) }, { id: `${ref}b`, type: 'resistor', nodes: [n(2), n(3)], ohms: Math.max(1, ohms * (1 - a)) });
+    } else if (ref.startsWith('R')) elements.push({ id: ref, type: 'resistor', nodes: [n(1), n(2)], ohms: valueOf(value) });
+    else if (ref.startsWith('C')) { if (pins[1] !== '+5V' && pins[2] !== '+5V') elements.push({ id: ref, type: 'capacitor', nodes: [n(1), n(2)], farads: valueOf(value) }); }
+    else if (value === '1N4148W') elements.push({ id: ref, type: 'diode', nodes: [n(2), n(1)] });
+    else if (value === 'SS34') elements.push({ id: ref, type: 'diode', nodes: [n(1), n(2)] });
+    else if (ref.startsWith('Q')) elements.push({ id: ref, type: 'transistor', collector: n(2), base: n(1), emitter: n(3), model: { pnp: value.startsWith('BCX53'), beta: s(project).parts.find((q) => q.type === 'transistor')!.beta } });
+    else if (value === 'Push button') { expect([pins[2], pins[4]]).toEqual([pins[1], pins[3]]); elements.push({ id: ref, type: 'switch', nodes: [n(1), n(3)], closed: switches.get(ref)!.closed }); }
+    else if (value === 'DIP switch x4') for (const k of [1, 2, 3, 4]) { if (pins[k] !== 'GND' || pins[9 - k] !== 'GND') elements.push({ id: `${ref}.${k}`, type: 'switch', nodes: [n(k), n(9 - k)], closed: switches.get(`${ref}.${k}`)!.closed }); }
+    else if (value === 'Screw terminal') { const { from: _f, to: _t, id: _i, ...rest } = motor!; elements.push({ ...rest, id: 'motor', nodes: [n(1), n(2)] }); }
+    else if (!value.startsWith('Header')) throw new Error(`${ref} is ${value}`);
+  }
+  return { elements, drive, switches, parts };
+}
+
+describe('EasyEDA schematic of a drawn circuit', () => {
+  test.each(all)('%s: the drawing connects exactly the pins it should', async (name, project) => {
+    const board = makeCircuitBoard(project), file = circuitToEasyEda(board), read = readNetlist(file);
+    if (process.env.KEEP) await writeFile(`${process.env.KEEP}/${name.replaceAll(' ', '-').toLowerCase()}.json`, file);
+    expect(pinSets([...read.parts].map(([ref, q]) => [ref, q.pins]))).toEqual(pinSets(board.parts.map((q) => [q.ref, q.pins])));
+    for (const q of board.parts) {
+      expect(read.parts.get(q.ref)!.footprintId).toBe(q.part.footprintId);
+      expect(read.parts.get(q.ref)!.fields).toMatchObject({ 'Supplier Part': q.part.lcsc, package: q.part.footprint });
+    }
+    // A pin that is alone on its net is marked as left open, so that the design rule check accepts it.
+    const alone = [...read.nets].filter(([, pins]) => pins.length === 1).map(([, pins]) => pins[0]);
+    expect(alone.sort()).toEqual([...read.open].sort());
+    if (name in REFLEXES) expect(alone.sort()).toEqual(board.parts.flatMap((q) => Object.entries(q.pins).filter(([, n]) => n.startsWith(OPEN)).map(([pin]) => `${q.ref}.${pin}`)).sort());
+  });
+
+  test.each(all.filter(([, p]) => s(p).parts.some((q) => q.type === 'gate')))('%s: the file has the same truth table as the drawing', (_, project) => {
+    const board = makeCircuitBoard(project), { elements, switches } = rebuild(project, board), nets = netsOf(s(project));
+    const drivers = s(project).parts.filter((q) => q.type === 'input' || q.type === 'switch' || (q.type === 'rail' && q.shape !== 'constant'));
+    const drawn = schematicCircuit(s(project)).circuit;
+    for (const e of [...elements, ...drawn.elements]) if (e.type === 'voltage' && e.wave.kind === 'square') e.wave = { kind: 'dc', offset: 0 };
+    const file = engine.simulate({ elements, step: 5e-6 }), original = engine.simulate(drawn);
+    const outputs = s(project).parts.filter((q) => q.type === 'label' && nets.at(q.from) !== 'gnd');
+    const pinOf = new Map([...switches].map(([pin, q]) => [q.id, pin]));
+    let high = 0;
+    for (let row = 0; row < 2 ** drivers.length; ++row) {
+      drivers.forEach((q, i) => {
+        const on = (row >> i) & 1;
+        if (q.type === 'switch') { file.set(pinOf.get(q.id)!, 'closed', on); original.set(q.id, 'closed', on); } else { file.set(q.id, 'value', 5 * on); original.set(q.id, 'value', 5 * on); }
+      });
+      file.reset(); original.reset();
+      for (const q of outputs) {
+        const net = board.net(q.from), v = file.voltage(net === 'GND' ? 'gnd' : net);
+        if (!board.headers.some((h) => h.signals.some((x) => x.net === net))) continue;
+        high += v > 4 ? 1 : 0;
+        expect(v > 2.5, `${q.type === 'label' && q.name}, row ${row}`).toBe(original.voltage(nets.at(q.from)!) > 2.5);
+      }
+    }
+    expect(high).toBeGreaterThan(0);
+  });
+
+  test('the one-shot and the PWM generator in the files keep the timing of the drawings', () => {
+    for (const [name, probe, press] of [['Reflex monostable', [512, 176], 'button'], ['PWM generator', [384, 208], null]] as const) {
+      const project = REFLEXES[name], board = makeCircuitBoard(project), { elements, switches, parts } = rebuild(project, board);
+      const timer = [...parts.values()].find((q) => q.fields.Value === 'TLC555')!;
+      const drawn = schematicCircuit(s(project)).circuit, nets = netsOf(s(project)), button = [...switches][0];
+      const run = (e: typeof drawn, id: string | null, node: string) => {
+        const sim = engine.simulate(e), samples = { samples: 1000, stride: 4, probes: [node] };
+        const parts = [sim.run(samples)];
+        if (id && press) { sim.set(id, 'closed', 1); parts.push(sim.run({ ...samples, samples: 50 })); sim.set(id, 'closed', 0); parts.push(sim.run(samples)); }
+        const v = parts.flatMap((x) => [...x].filter((_, i) => i % 2)), edges = v.flatMap((x, i) => (i && x > 2.5 !== v[i - 1] > 2.5 ? [i] : []));
+        return edges;
+      };
+      const a = run({ elements, step: drawn.step }, button?.[0] ?? null, timer.pins[3]), b = run(drawn, button?.[1].id ?? null, nets.at([...probe])!);
+      expect(a.length, name).toBeGreaterThanOrEqual(2);
+      expect(a.length).toBe(b.length);
+      // Edges agree to 40 µs. The motor diode differs, but it does not affect the timer.
+      a.forEach((at, i) => expect(Math.abs(at - b[i])).toBeLessThanOrEqual(2));
+    }
+  });
+});
+
+describe('board of a drawn circuit', () => {
+  const board = (name: string) => makeCircuitBoard(REFLEXES[name]), values = (b: CircuitBoard) => partsList(b).map((l) => [l.part.value, l.refs.length]);
+  test('uses only parts that were in stock', () => {
+    for (const [, project] of all) for (const { part } of partsList(makeCircuitBoard(project))) expect(part.stock, part.mpn).toBeGreaterThanOrEqual(1000);
+    expect(Object.values(stocked.stock).every((n) => n >= 1000)).toBe(true);
+  });
+  test('packs gates and switches into as few chips as they fit', () => {
+    expect(values(board('Reflex classification'))).toEqual(expect.arrayContaining([['DIP switch x4', 1], ['74HC04', 1], ['74HC08', 1]]));
+    expect(values(board('Reflex bus'))).toEqual(expect.arrayContaining([['74HC08', 2]]));
+    expect(values(board('Motor arbitration'))).toEqual(expect.arrayContaining([['74HC04', 1], ['74HC08', 1], ['74HC32', 1]]));
+  });
+  test('gives every input and output a pin on a connector', () => {
+    const { headers } = board('H-bridge driver');
+    expect(headers.map((h) => [h.title, h.signals.map((x) => x.name)])).toEqual([
+      ['Inputs', ['PWM', 'FREEZE_REQ', 'MOVE_ANY', 'DIR_L_avoid', 'AVOID_ANY', 'APP_ANY', 'DIR_L_app']], ['Outputs', ['ENABLE', 'DIR_L']]]);
+    // A label on the same net as an input is still an output of the drawing.
+    expect(board('Motor arbitration').headers[1].signals.map((x) => x.name)).toContain('DIR_L_app');
+  });
+  test('warns about what the simulation cannot show', () => {
+    expect(board('PWM generator').notes.join('\n')).toMatch(/passes at most 0\.4 A.*5\.0 A when stalled.*up to 2\.0 W/);
+    expect(board('PWM generator').notes.join('\n')).toMatch(/Set RV1 \(Resistance\) to 52%/);
+    expect(board('Reflex monostable').notes.join('\n')).toMatch(/C\d+ \(10 µF\) empties straight through pin 7/);
+    expect(makeCircuitBoard(analog).notes.join('\n')).not.toMatch(/not in the parts list/);
+  });
+  test('says why a circuit cannot be exported', () => {
+    const one = (line: string) => boardProblem(openFalstad(`${dollar}${line}`, 'x'));
+    expect(one('R 0 0 0 -32 0 0 40 12 0 0 0.5\nr 0 0 0 80 0 1000\n')).toMatch(/one supply from 3 V to 6 V.*12 V/);
+    expect(one('R 0 0 0 -32 0 0 40 5 0 0 0.5\nr 0 0 40 80 0 1000\n')).toMatch(/R1 is drawn at an angle/);
+    expect(one('R 0 0 0 -32 0 0 40 5 0 0 0.5\nw 0 0 0 80 0\n')).toMatch(/no parts/);
+    expect(boardProblem(emptyProject())).toMatch(/Add a block/);
+    for (const p of Object.values(REFLEXES)) expect(boardProblem(p)).toBeNull();
+  });
+  test('the parts list names each part once', () => {
+    const rows = partsCsv(board('Reflex bus')).trim().split('\r\n');
+    expect(rows.find((r) => r.includes('74HC08'))).toBe('"74HC08","U1,U2","SOIC-14_L8.7-W3.9-P1.27-LS6.0-BL","C337768","2","Texas Instruments SN74HC08DR"');
+  });
+});
