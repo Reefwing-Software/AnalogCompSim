@@ -25,7 +25,7 @@ export type Package = {
   switches: { chip: Placed; decoupling: [Placed, Placed, Placed] } | null;
 };
 /** An AD633, which needs no other parts than its decoupling. */
-export type MultiplierChip = { chip: Placed; title: string; decoupling: [Placed, Placed] };
+export type MultiplierChip = { block: Block; chip: Placed; title: string; decoupling: [Placed, Placed] };
 /** Shared by every reset switch: a 5 V supply, a pull-up, a push button and a connector. */
 export type Control = { regulator: Placed; decoupling: [Placed, Placed]; pullUp: Placed; button: Placed; header: Placed };
 export type Connector = { header: Placed; title: string };
@@ -156,7 +156,7 @@ export function placeBlocks(list: Block[], { out: outOf, input }: Joins, place: 
     const pins: Record<string, string> = { [out]: outOf(b), [plus]: PLUS, [minus]: MINUS };
     inputs.forEach((pin, port) => { pins[pin] = input(b, port); });
     for (const pin of grounded) pins[pin] = GND;
-    return { chip: place('U', MULTIPLIER, pins), title: titleOf(b), decoupling: [place('C', DECOUPLING, { 1: PLUS, 2: GND }), place('C', DECOUPLING, { 1: MINUS, 2: GND })] };
+    return { block: b, chip: place('U', MULTIPLIER, pins), title: titleOf(b), decoupling: [place('C', DECOUPLING, { 1: PLUS, 2: GND }), place('C', DECOUPLING, { 1: MINUS, 2: GND })] };
   });
 
   const supply = {

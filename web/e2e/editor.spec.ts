@@ -517,3 +517,39 @@ test('mixes blocks and components in one design', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save schematic' }).click();
   expect(JSON.parse(await readFile(await (await file).path(), 'utf8')).schematics[0].dataStr.shape.length).toBeGreaterThan(80);
 });
+
+test('shows the components behind a line of the parts list', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Drive level lamps');
+  await inspector(page).getByRole('button', { name: 'LED, details' }).click();
+  const leds = page.getByRole('dialog', { name: 'LED' });
+  await expect(leds.getByRole('region')).toHaveCount(3);
+  await expect(leds.getByRole('region', { name: 'KT-0603R' })).toContainText('C2286');
+  // A use selects its part in the drawing.
+  await leds.getByTitle('Select D2').click();
+  await expect(leds).toHaveCount(0);
+  await expect(inspector(page).getByRole('heading', { name: 'D2' })).toBeVisible();
+  await inspector(page).getByRole('button', { name: 'Part details' }).click();
+  await expect(page.getByRole('dialog', { name: 'D2' }).getByRole('region')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // The lists of a block diagram and of one block.
+  await page.getByLabel('New project or example').selectOption('Lorenz attractor');
+  await inspector(page).getByRole('button', { name: 'Multiplier chips, details' }).click();
+  const chips = page.getByRole('dialog', { name: 'Multiplier chips' });
+  await expect(chips).toContainText('AD633JRZ-R7');
+  await chips.getByTitle(/^Select/).first().click();
+  await inspector(page).getByRole('button', { name: 'U1, details' }).click();
+  await expect(page.getByRole('dialog').getByRole('region')).toHaveCount(1);
+});
+
+test('exports the bill of materials as CSV, text and PDF', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await inspector(page).getByRole('button', { name: 'Export BOM' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export BOM' });
+  const save = async (kind: string) => { const file = page.waitForEvent('download'); await dialog.getByRole('button', { name: `Save ${kind}` }).click(); const f = await file; return [f.suggestedFilename(), await readFile(await f.path(), 'utf8')]; };
+  const [csvName, csv] = await save('CSV'), [textName, text] = await save('text'), [pdfName, pdf] = await save('PDF');
+  expect([csvName, textName, pdfName].map((n) => n.replace(/^.*-bom/, ''))).toEqual(['.csv', '.txt', '.pdf']);
+  for (const content of [csv, text, pdf]) expect(content).toContain('C67473');
+  expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+  await expect(dialog.getByRole('status')).toHaveText(`Saved ${pdfName}.`);
+});

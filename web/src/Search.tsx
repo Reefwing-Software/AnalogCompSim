@@ -12,7 +12,7 @@ import { CHOICES, PALETTE, canTurn } from './wiring';
 
 type Command = [text: string, group: string, run: () => void];
 
-export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor: Editor; onClose: () => void; onFigure: () => void; onBoard: () => void; onTruth: () => void }) {
+export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth }: { editor: Editor; onClose: () => void; onFigure: () => void; onBoard: () => void; onBom: () => void; onTruth: () => void }) {
   const s = useEditor(editor), dialog = useRef<HTMLDialogElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [active, setActive] = useState(0);
   useEffect(() => { dialog.current!.showModal(); }, []);
@@ -50,13 +50,13 @@ export function Search({ editor, onClose, onFigure, onBoard, onTruth }: { editor
       ]),
       ['Fit to screen', 'View', () => editor.set({ fit: s.fit + 1 })],
       ...(s.problem || isEmpty(s.project) ? [] : [['Create figure', 'Export', onFigure] as Command]),
-      ...(s.problem || boardProblem(s.project) ? [] : [['Export to EasyEDA', 'Export', onBoard] as Command]),
+      ...(s.problem || boardProblem(s.project) ? [] : [['Export to EasyEDA', 'Export', onBoard] as Command, ['Export BOM', 'Export', onBom] as Command]),
       ['Save project', 'File', () => void editor.save()],
       ['New empty project', 'File', () => editor.clear()],
       ['New empty circuit', 'File', () => editor.clearCircuit()],
       ...Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...CROSSBARS }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
     ];
-  }, [editor, onBoard, onFigure, onTruth, s]);
+  }, [editor, onBoard, onBom, onFigure, onTruth, s]);
   const words = query.toLowerCase().split(/\s+/);
   // Commands that hold the words as they were typed come first.
   const typed = (c: Command) => (c[0].toLowerCase().includes(query.toLowerCase().trim()) ? 0 : 1);

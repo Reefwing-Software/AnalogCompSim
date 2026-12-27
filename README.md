@@ -189,6 +189,20 @@ An op amp is half of an MCP6002, with the typical values of its data sheet. It r
 
 **Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. A label that is on the drawing more than once joins its parts and gets no connector. A switch can be set to be a connector on the board, for a sensor on a cable. The parts need a single supply from 3 V to 6 V, apart from the supply of motor drivers and the ±12 V of blocks. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
 
+## Parts and bill of materials
+
+Click a line of a parts list in the side panel to see the components behind it: maker, package, LCSC part number and stock, and where each one is used. Choose a use to select it in the design. A selected part has a **Part details** button too.
+
+**Export BOM** lists every component of the board, with its connectors and decoupling, and saves the list in three forms:
+
+| Form | For |
+| --- | --- |
+| CSV | JLCPCB assembly, or a spreadsheet |
+| Text | Aligned columns, for notes and repositories |
+| PDF | Printing, on A4 |
+
+The references are those of the EasyEDA schematic. The stock is a snapshot from the day that the list shows. The PDF uses the standard fonts, so letters outside the Latin alphabet in a project name become question marks.
+
 ## Planned features
 
 - **Platforms:** desktop packages for macOS, Linux and Windows.

@@ -91,18 +91,36 @@ dialog::backdrop { background: #0006; }
 #results button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; border-color: transparent; text-align: left; }
 #results span { color: var(--dim); font-size: 14px; }
 #results [aria-selected='true'] { background: var(--panel); border-color: var(--line); }
-#figure > div, #board > div, #truth > div { padding: 18px; display: grid; gap: 12px; }
-#figure h2, #figure p, #board h2, #board p, #truth h2, #truth p { margin: 0; }
-#figure p, #board p, #truth p { color: var(--dim); min-height: 1.45em; }
+#figure > div, dialog.parts > div, #truth > div { padding: 18px; display: grid; gap: 12px; }
+#figure h2, #figure p, dialog.parts h2, dialog.parts p, #truth h2, #truth p { margin: 0; }
+#figure p, dialog.parts p, #truth p { color: var(--dim); min-height: 1.45em; }
 #figure img { width: 100%; max-height: 44vh; object-fit: contain; border: 1px solid var(--line); background: #fff; }
-#board { width: min(760px, calc(100vw - 24px)); }
-#board ul { margin: 0; padding-left: 20px; }
-#board .table { max-height: 38vh; overflow: auto; }
-#board td:not(:last-child) { text-align: left; padding-right: 12px; }
-#board th { padding-right: 12px; }
-#board thead th { font-weight: 600; border: 0; position: sticky; top: 0; background: var(--bg); }
-#board thead th:last-child { text-align: right; padding-right: 0; }
-#board a { color: var(--focus); }
+dialog.parts { width: min(760px, calc(100vw - 24px)); }
+dialog.parts ul { margin: 0; padding-left: 20px; }
+dialog.parts .table { max-height: 38vh; overflow: auto; }
+dialog.parts td:not(:last-child) { text-align: left; padding-right: 12px; }
+dialog.parts th { padding-right: 12px; }
+dialog.parts thead th { font-weight: 600; border: 0; position: sticky; top: 0; background: var(--bg); }
+dialog.parts thead th:last-child { text-align: right; padding-right: 0; }
+dialog.parts a { color: var(--focus); }
+dialog .head { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
+.cards { max-height: 56vh; overflow: auto; }
+.cards section { border-top: 1px solid var(--line); padding: 12px 0; display: grid; gap: 8px; }
+.cards h3 { font-size: 16px; font-weight: 600; margin: 0; }
+.cards h3 span { font-weight: 400; color: var(--dim); }
+.cards dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 16px; font-size: 14px; }
+.cards dt { color: var(--dim); font-size: 13px; }
+.cards dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+dialog.parts .cards ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.cards ul button { width: 100%; min-height: 36px; padding: 4px 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; font-size: 14px; line-height: 1.25; }
+.cards ul button span:last-child { color: var(--dim); }
+/* A line of a parts list opens its details. The button covers the whole line. */
+aside tr.opens { position: relative; }
+aside tr.opens:hover { background: var(--bg); }
+aside tr.opens button { all: unset; cursor: pointer; }
+aside tr.opens button::after { content: ''; position: absolute; inset: 0; }
+aside tr.opens button:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+aside tr.opens td::after { content: '›'; color: var(--dim); margin-left: 8px; }
 #truth { width: min(960px, calc(100vw - 24px)); }
 #truth .table { max-height: 56vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 #truth th, #truth td { text-align: center; padding: 5px 10px; white-space: nowrap; }

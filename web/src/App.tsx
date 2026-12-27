@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { BoardDialog } from './BoardDialog';
+import { BomDialog } from './BomDialog';
+import type { Pick } from './details';
+import { DetailsDialog } from './DetailsDialog';
 import { FigureDialog } from './FigureDialog';
 import { Inspector } from './Inspector';
 import { Scope } from './ScopePanel';
@@ -52,7 +55,7 @@ const partName = (c: Choice) => ({ npn: 'NPN transistor', pnp: 'PNP transistor',
 
 export function App({ editor }: { editor: Editor }) {
   const s = useEditor(editor);
-  const [dialog, setDialog] = useState<'search' | 'figure' | 'board' | 'truth' | null>(null);
+  const [dialog, setDialog] = useState<'search' | 'figure' | 'board' | 'bom' | 'truth' | null>(null), [pick, setPick] = useState<Pick | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const busy = useRef(false);
   busy.current = dialog === 'figure' || dialog === 'board' || dialog === 'truth';
@@ -87,6 +90,7 @@ export function App({ editor }: { editor: Editor }) {
     return () => removeEventListener('keydown', onKey);
   }, [editor]);
 
+  const actions = { onBoard: () => setDialog('board'), onBom: () => setDialog('bom'), onDetails: setPick };
   const openBlock = editor.block(s.open);
   return (
     <div
@@ -140,10 +144,12 @@ export function App({ editor }: { editor: Editor }) {
       </nav>
       <Stage editor={editor} />
       <Scope editor={editor} />
-      {s.project.schematic ? <SchematicInspector editor={editor} onTruth={() => setDialog('truth')} onBoard={() => setDialog('board')} /> : <Inspector editor={editor} onBoard={() => setDialog('board')} />}
-      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onTruth={() => setDialog('truth')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      {s.project.schematic ? <SchematicInspector editor={editor} {...actions} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} {...actions} />}
+      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
       {dialog === 'truth' && s.project.schematic && <TruthDialog editor={editor} schematic={s.project.schematic} onClose={() => setDialog(null)} />}
+      {dialog === 'bom' && <BomDialog editor={editor} onClose={() => setDialog(null)} />}
+      {pick && <DetailsDialog editor={editor} pick={pick} onClose={() => setPick(null)} />}
       {dialog === 'board' && <BoardDialog editor={editor} onClose={() => setDialog(null)} />}
     </div>
   );
