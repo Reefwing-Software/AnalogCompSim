@@ -56,12 +56,29 @@ export function withResolution(png: Uint8Array, dpi: number): Uint8Array<ArrayBu
   return out;
 }
 
+const pause = (ms = 0) => new Promise((done) => setTimeout(done, ms));
+/** Lets the page redraw and take clicks during long work, about ten times a second. */
+function breather() {
+  let last = performance.now();
+  return async (report: () => void) => {
+    if (performance.now() - last < 100) return;
+    report();
+    await pause();
+    last = performance.now();
+  };
+}
+
+/** Makes a figure. `progress` is called as the work goes on, and stops the work if it throws. */
 export async function makeFigure(engine: Engine, project: Project, preset: Preset, options: FigureOptions, progress: (text: string) => void): Promise<Figure> {
-  await document.fonts.ready;
+  progress('Rendering…');
+  // A font that never arrives must not hold up the figure, which is then drawn in the system font.
+  await Promise.race([document.fonts.ready, pause(2000)]);
+  await pause(20); // time to show the message
   const canvas = document.createElement('canvas');
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   const base = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'figure';
   const run = makeRun(engine, project), flow = new Flow(), level = options.compare === 'ideal' ? 'ideal' : 'component';
+  const rest = breather();
   try {
     if (run.error) throw new Error(run.error);
     if (preset === 'gif') {
@@ -80,7 +97,7 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
         run.advance(options.window / (frames - 1) + 1e-9);
         if (run instanceof SchematicRunner) advanceSchematic(flow, run, 0.06);
         else flow.advance(run, level, options.open, 0.06);
-        if (i % 5 === 0) { progress(`Drawing frame ${i + 1} of ${frames}.`); await new Promise((done) => setTimeout(done)); }
+        await rest(() => progress(`Rendering frame ${i + 1} of ${frames}…`));
       }
       gif.finish();
       return { name: `${base}.gif`, blob: new Blob([gif.bytes() as Uint8Array<ArrayBuffer>], { type: 'image/gif' }), width: canvas.width, height: canvas.height };
@@ -88,7 +105,12 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
     const print = preset === 'ieee';
     canvas.width = print ? 2100 : 1400;
     canvas.height = print ? 1800 : 1120;
-    run.advance(options.window + 1e-9);
+    const slices = 200;
+    for (let i = 1; i <= slices; ++i) {
+      run.advance(options.window / slices + 1e-9 / slices);
+      await rest(() => progress(`Rendering… ${Math.floor((i / slices) * 100)}%`));
+    }
+    if (run.error) throw new Error(run.error);
     draw(g, canvas.width, canvas.height, print ? canvas.width / 430 : 2, run, flow, print ? PRINT : LIGHT, options, print);
     let blob = await new Promise<Blob>((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('The picture could not be made.'))), 'image/png'));
     if (print) blob = new Blob([withResolution(new Uint8Array(await blob.arrayBuffer()), 600)], { type: 'image/png' });

@@ -156,6 +156,23 @@ test('a phone-sized window scrolls down but not sideways', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test('shows that a slow figure is being made, and makes it even if a font never loads', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Reflex shield');
+  await page.evaluate(() => Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) }));
+  await page.getByRole('button', { name: 'Create figure' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create figure' });
+  await dialog.getByRole('button', { name: 'Render' }).click();
+  await expect(dialog.getByRole('button', { name: 'Rendering…' })).toBeDisabled();
+  await expect(dialog.getByRole('status')).toContainText(/Rendering… \d+%/);
+  await expect(dialog.getByRole('status')).toContainText('1400 × 1120 px', { timeout: 30_000 });
+  await expect(dialog.getByRole('img', { name: 'Preview of the figure' })).toBeInViewport();
+  // Closing during the work stops it.
+  await dialog.getByRole('button', { name: 'Render' }).click();
+  await expect(dialog.getByRole('status')).toContainText(/Rendering… \d+%/);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
 test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
   await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
