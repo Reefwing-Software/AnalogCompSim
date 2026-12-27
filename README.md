@@ -1,3 +1,5 @@
+[![checks](https://github.com/Reefwing-Software/AnalogCompSim/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Reefwing-Software/AnalogCompSim/actions/workflows/checks.yml) ![status](https://img.shields.io/badge/status-prototype-orange) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE) ![last commit](https://img.shields.io/github/last-commit/Reefwing-Software/AnalogCompSim) ![open source](https://badgen.net/badge/open/source/blue?icon=github)
+
 # AnalogCompSim
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
