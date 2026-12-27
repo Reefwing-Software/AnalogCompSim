@@ -22,6 +22,7 @@ export class Runner {
   #columns = new Map<string, number>();
   #drivers = new Map<string, string>();
   #owed = 0;
+  #held = false;
 
   constructor(engine: Engine, project: Project) {
     this.#engine = engine;
@@ -37,13 +38,22 @@ export class Runner {
     this.#build(this.#project, 0);
   }
 
+  /** True while every integrator is held at its start value, as the reset button does on a board. */
+  get held() { return this.#held; }
+  hold(held: boolean) {
+    if (held === this.#held) return;
+    const voltages = this.#voltages(this.#project);
+    this.#held = held;
+    this.#build(this.#project, this.time, voltages);
+  }
+
   /** Changes the project during a run. Time and every integrator's voltage carry on from where they are. */
   update(project: Project) {
     const before = this.#project;
     this.#project = project;
     if (before.blocks === project.blocks && before.wires === project.wires && before.partSet === project.partSet) return;
     const old = this.#columns;
-    const voltages = this.#sims && Object.fromEntries(LEVELS.map((level) => [level, this.#states(level, before)])) as Record<Level, Map<string, number>> | null;
+    const voltages = this.#voltages(before);
     this.#build(project, this.time, voltages);
     // Keep the recorded traces of blocks that are still there.
     const from = [...this.#columns.keys()].map((id) => old.get(id));
@@ -75,9 +85,13 @@ export class Runner {
     if (extra > 0) this.rows.splice(0, extra);
   }
 
-  #states(level: Level, project: Project) {
-    const sim = this.#sims![level];
-    return new Map(project.blocks.filter((b) => b.type === 'integrator').map((b) => [b.id, sim.state(level === 'ideal' ? b.id : `${b.id}.C1`)]));
+  /** What every integrator holds now. An ideal integrator that is held is at its start value. */
+  #voltages(project: Project): Record<Level, Map<string, number>> | null {
+    const sims = this.#sims, integrators = project.blocks.filter((b) => b.type === 'integrator');
+    return sims && {
+      ideal: new Map(integrators.map((b) => [b.id, this.#held ? b.initial : sims.ideal.state(b.id)])),
+      component: new Map(integrators.map((b) => [b.id, sims.component.state(`${b.id}.C1`)])),
+    };
   }
 
   #build(project: Project, startTime: number, voltages: Record<Level, Map<string, number>> | null = null) {
@@ -89,7 +103,7 @@ export class Runner {
     const made: Simulation[] = [];
     try {
       for (const level of LEVELS) {
-        const circuit = toCircuit(project, level);
+        const circuit = toCircuit(project, level, this.#held);
         for (const e of circuit.elements)
           if (e.type === 'capacitor' || e.type === 'integral') e.initial = voltages?.[level].get(e.id.split('.')[0]) ?? e.initial;
         made.push(this.#engine.simulate({ ...circuit, startTime }));

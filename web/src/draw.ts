@@ -1,6 +1,6 @@
 // Draws the diagram and the inside of a block. Used for the screen and for exported figures.
 import type { Level } from '../../engine/js/engine.mjs';
-import { engineering, integratorOhms, summerOhms } from './circuit';
+import { engineering, integratorOhms, startOhms, summerOhms } from './circuit';
 import { type Point, branchPoint, inPort, outPort, wirePath } from './geometry';
 import { BLOCKS, type Block, type Project, type Wire } from './project';
 import type { Runner } from './runner';
@@ -8,7 +8,7 @@ import type { Theme } from './theme';
 
 export type Pen = CanvasRenderingContext2D;
 export const FONT = '"IBM Plex Sans", system-ui, sans-serif';
-/** Outputs beyond this are marked as overloaded. The generic op amp stops at 10.5 V. */
+/** Outputs beyond this are marked as overloaded. The TL072 on ±12 V stops at 10.5 V. */
 export const FULL_SCALE = 10;
 
 type XY = readonly [number, number];
@@ -51,7 +51,7 @@ export class Flow {
   }
 }
 const PART_NAMES: Record<Block['type'], string[]> = {
-  integrator: ['R1', 'C1'], summer: ['R1', 'R2', 'Rf'], inverter: ['R1', 'Rf'], coefficient: ['Rtop', 'Rbottom'], source: [],
+  integrator: ['R1', 'C1', 'R2', 'R3'], summer: ['R1', 'R2', 'Rf'], inverter: ['R1', 'Rf'], coefficient: ['Rtop', 'Rbottom'], source: [],
 };
 
 function dots(g: Pen, points: readonly XY[], travel: number, colour: string) {
@@ -154,6 +154,12 @@ export function drawParts(g: Pen, b: Block, run: Runner, t: Theme, flow: Flow, p
     label(g, text, x, y + (print ? style.shift ?? 0 : 0), { colour: t.ink, ...style, size: Math.max(style.size ?? 15, print ? 23 : 0) });
   const resistor = (x: number, y: number, length: number) =>
     line(g, [[x, y], ...Array.from({ length: 6 }, (_, i): XY => [x + (length * (i + 0.5)) / 6, y + (i % 2 ? 8 : -8)]), [x + length, y]]);
+  /** A switch 40 wide. */
+  const contact = (x: number, y: number, closed: boolean, left: number, right: number) => {
+    wire([[x, y], [x + 36, closed ? y : y - 18]], left);
+    g.fillStyle = voltageColour(t, left); disc(g, x, y, 4);
+    g.fillStyle = voltageColour(t, right); disc(g, x + 40, y, 4);
+  };
   const ground = (x: number, y: number) => {
     g.strokeStyle = voltageColour(t, 0);
     for (const [half, down] of [[14, 0], [9, 6], [4, 12]]) line(g, [[x - half, y + down], [x + half, y + down]]);
@@ -186,16 +192,21 @@ export function drawParts(g: Pen, b: Block, run: Runner, t: Theme, flow: Flow, p
     note('P1  10 kΩ', -200, 10);
     note(`Set to ${b.value.toFixed(2)}`, -200, 31, { colour: t.dim, size: 14, shift: 6 });
   } else if (b.type !== 'source') {
-    const integrator = b.type === 'integrator', two = b.type === 'summer';
+    const integrator = b.type === 'integrator', held = integrator && run.held, two = b.type === 'summer';
     const ohms = b.type === 'integrator' ? [integratorOhms(b)] : b.type === 'summer' ? b.gains.map(summerOhms) : [10e3];
     ohms.forEach((r, i) => {
       const y = i ? 60 : -22, after: XY[] = i ? [[-90, y], [-60, y], [-60, -22]] : [[-90, y], [-10, y]];
       wire([[-230, y], [-170, y]], u[i]);
       g.strokeStyle = voltageColour(t, u[i] / 2);
       resistor(-170, y, 80);
-      wire(after, 0);
+      if (integrator) {
+        wire([[-90, y], [-72, y]], held ? u[0] : 0);
+        contact(-72, y, !held, held ? u[0] : 0, 0);
+        wire([[-32, y], [-10, y]], 0);
+        note('S1', -52, y + 27, { shift: 5 });
+      } else wire(after, 0);
       moving([[-230, y], [-170, y]], `R${i + 1}`);
-      moving(after, `R${i + 1}`);
+      if (!integrator) moving(after, `R${i + 1}`);
       note(`R${i + 1}  ${engineering(r, 'Ω')}`, -130, y + 27, { shift: 5 });
     });
     const feedback = integrator ? 'C1' : 'Rf', [left, right] = integrator ? [68, 82] : [40, 110];
@@ -208,6 +219,32 @@ export function drawParts(g: Pen, b: Block, run: Runner, t: Theme, flow: Flow, p
       wire([[82, -136], [82, -104]], v);
       g.lineWidth = 2.6;
       note(`C1  ${engineering(b.farads, 'F')}`, 75, -84);
+      // The reset circuit: S2 joins R3 to the summing node, and R2 from a supply sets the start value.
+      const start = startOhms(b), supply = b.initial > 0 ? -12 : 12, middle = held ? 0 : start ? v + ((supply - v) * 10e3) / (10e3 + start) : v;
+      wire([[-10, -120], [-10, -200], [8, -200]], 0);
+      contact(8, -200, held, 0, middle);
+      wire([[48, -200], [80, -200]], middle);
+      g.strokeStyle = voltageColour(t, (v + middle) / 2);
+      resistor(80, -200, 70);
+      wire([[150, -200], [175, -200], [175, -120]], v);
+      note('S2', 28, -174, { shift: 5 });
+      note('R3  10 kΩ', 115, -174, { shift: 5 });
+      moving([[175, -120], [175, -200], [154, -200]], 'R3');
+      if (start) {
+        wire([[64, -200], [64, -260], [20, -260]], middle);
+        g.strokeStyle = voltageColour(t, (supply + middle) / 2);
+        resistor(-50, -260, 70);
+        wire([[-80, -260], [-50, -260]], supply);
+        note(`${supply > 0 ? '+' : '−'}12 V`, -88, -260, { align: 'right', weight: 600 });
+        note(`R2  ${engineering(start, 'Ω')}`, -15, -234, { shift: 5 });
+        moving([[-80, -260], [-52, -260]], 'R2');
+        g.fillStyle = voltageColour(t, middle);
+        disc(g, 64, -200, 5);
+      }
+      g.fillStyle = voltageColour(t, 0);
+      disc(g, -10, -120, 5);
+      g.fillStyle = voltageColour(t, v);
+      disc(g, 175, -120, 5);
     } else {
       g.strokeStyle = voltageColour(t, v / 2);
       resistor(40, -120, 70);

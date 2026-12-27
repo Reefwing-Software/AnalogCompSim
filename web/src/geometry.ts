@@ -45,7 +45,8 @@ export function wirePath(p: Project, w: Wire): Point[] {
   return from && to ? route(outPort(from), inPort(to, w.port)) : [];
 }
 
-export const PARTS_BOX: Box = [-335, -165, 345, 125];
+/** What the open view of a block takes up. An integrator has its reset circuit on top. */
+export const partsBox = (type: Block['type']): Box => [-335, type === 'integrator' ? -300 : -165, 345, 125];
 export function diagramBox(p: Project): Box {
   if (!p.blocks.length) return [-200, -100, 200, 100];
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity];

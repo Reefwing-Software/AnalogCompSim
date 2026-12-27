@@ -1,13 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { loadEngine } from '../../engine/js/engine.mjs';
-import { partTotals, toCircuit } from '../src/circuit';
+import { integratorGain, partTotals, startVolts, toCircuit } from '../src/circuit';
 import { branchPoint, wirePath } from '../src/geometry';
 import { BLOCK_TYPES, EXAMPLES, type Integrator, type Project, emptyProject, newBlock, parseProject, serialise } from '../src/project';
 import { Runner } from '../src/runner';
 
 const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-engine.wasm', import.meta.url)));
-const oscillator = EXAMPLES['Damped oscillator'];
+const oscillator = EXAMPLES['Damped oscillator'], leaky = EXAMPLES['Leaky integrator'];
 const change = (p: Project, id: string, values: object): Project => ({ ...p, blocks: p.blocks.map((b) => (b.id === id ? { ...b, ...values } : b)) });
 
 describe('project files', () => {
@@ -38,12 +38,16 @@ describe('runner', () => {
   test('both levels follow the exact damped oscillator', () => {
     const run = new Runner(engine, oscillator);
     run.advance(20e-3 + 1e-9);
-    const w = 1000, z = 0.06, wd = w * Math.sqrt(1 - z * z), column = run.column('x');
+    const z = 0.06, column = run.column('x'), exact = (w: number, t: number) => {
+      const wd = w * Math.sqrt(1 - z * z);
+      return 8 * Math.exp(-z * w * t) * (Math.cos(wd * t) + ((z * w) / wd) * Math.sin(wd * t));
+    };
+    // The 30 Ω of the reset switch lowers the gain of the real integrators by 0.3%.
+    const real = integratorGain(oscillator.blocks.find((b) => b.id === 'x') as Integrator);
     expect(run.rows.length).toBe(401);
     for (const r of run.rows) {
-      const exact = 8 * Math.exp(-z * w * r.t) * (Math.cos(wd * r.t) + ((z * w) / wd) * Math.sin(wd * r.t));
-      expect(Math.abs(r.ideal[column] - exact)).toBeLessThan(1e-3);
-      expect(Math.abs(r.component[column] - exact)).toBeLessThan(0.05);
+      expect(Math.abs(r.ideal[column] - exact(1000, r.t))).toBeLessThan(1e-3);
+      expect(Math.abs(r.component[column] - exact(real, r.t))).toBeLessThan(0.02);
     }
   });
 
@@ -76,6 +80,21 @@ describe('runner', () => {
     expect(run.output('x', 'ideal')).toBeCloseTo(8, 3);
     run.restart();
     expect(run.output('x', 'ideal')).toBeCloseTo(-3, 3);
+  });
+
+  test.each([['oscillator', oscillator, 'x', 8], ['negative start', change(oscillator, 'x', { initial: -5 }), 'x', -5], ['start at zero', leaky, 'x', 0]] as const)('%s: holding returns to the start value, then runs on from it', (_, project, id, start) => {
+    const run = new Runner(engine, project), level = ['ideal', 'component'] as const;
+    run.advance(7e-3);
+    run.hold(true);
+    run.advance(15e-3); // the capacitor settles in about 1 ms
+    for (const l of level) expect(Math.abs(run.output(id, l) - start), l).toBeLessThan(0.02);
+    const time = run.time;
+    run.hold(false);
+    expect(run.time).toBe(time);
+    if (start) {
+      run.advance(3.14e-3 + 1e-9);
+      for (const l of level) expect(run.output(id, l) / start, l).toBeLessThan(-0.7); // half a cycle later
+    }
   });
 
   test('a loop with no unique answer is reported, and the run recovers', () => {
@@ -116,11 +135,14 @@ describe('parts', () => {
     const totals = Object.fromEntries(partTotals(oscillator));
     expect(totals['Op amp sections']).toBe(count('opamp'));
     expect(totals.Capacitors).toBe(count('capacitor'));
-    expect(totals.Resistors + 2 * totals.Potentiometers).toBe(count('resistor')); // a potentiometer is two resistors
+    // In the simulation a potentiometer is two resistors, and so is a pair of switches.
+    expect(totals.Resistors + 2 * totals.Potentiometers + 2 * totals['Switch pairs']).toBe(count('resistor'));
   });
   test('integrator parts give the requested gain', () => {
     const x = oscillator.blocks.find((b) => b.id === 'x') as Integrator;
-    expect(x.gain * x.farads * 10e3).toBeCloseTo(1);
+    expect(Math.abs(integratorGain(x) / x.gain - 1)).toBeLessThan(0.005);
+    expect(startVolts(x)).toBeCloseTo(8, 1);
+    expect(startVolts({ ...x, initial: 0 })).toBe(0);
   });
 });
 

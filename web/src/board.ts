@@ -1,11 +1,13 @@
 // Turns a project into the parts and nets of a circuit board: the component circuit that is simulated,
-// packed two op amps to a TL072, with supplies, decoupling and connectors added.
-import { engineering, summerOhms, integratorOhms } from './circuit';
-import { BULK, DECOUPLING, FEEDBACK, HEADER_2, HEADER_3, MINIMUM_LOAD, OP_AMP, type Part, TIMING, TRACK, TRIMMER, resistor } from './parts';
+// packed two op amps to a TL072 and two integrator resets to a DG403, with supplies, decoupling and connectors added.
+import { engineering, integratorOhms, startOhms, summerOhms } from './circuit';
+import { BULK, BUTTON, DECOUPLING, FEEDBACK, HEADER_2, HEADER_3, MINIMUM_LOAD, OP_AMP, type Part, REGULATOR, RESET_OHMS, SWITCHES, TIMING, TRACK, TRIMMER, resistor } from './parts';
 import type { Block, Project } from './project';
 
-export const GND = 'GND', PLUS = '+12V', MINUS = '-12V';
-export type Kind = 'R' | 'C' | 'RV' | 'U' | 'J';
+export const GND = 'GND', PLUS = '+12V', MINUS = '-12V', LOGIC = '+5V';
+/** High while the integrators run, low to reset them. */
+export const RUN = 'RUN';
+export type Kind = 'R' | 'C' | 'RV' | 'U' | 'J' | 'SW';
 /** One part on the board. `pins` gives the net on each pin number. */
 export type Placed = { ref: string; kind: Kind; part: Part; pins: Record<string, string> };
 /** One op amp and the parts around it. */
@@ -14,13 +16,22 @@ export type Section = {
   title: string;
   inputs: Placed[];
   feedback: Placed | null;
+  /** An integrator's reset resistors: R3 across the capacitor, and R2 from a supply unless it starts at 0 V. */
+  reset: { across: Placed; start: Placed | null } | null;
 };
-export type Package = { amp: Placed; sections: [Section, Section]; decoupling: [Placed, Placed] };
+export type Package = {
+  amp: Placed; sections: [Section, Section]; decoupling: [Placed, Placed];
+  /** The DG403 beside a TL072 that has integrators. */
+  switches: { chip: Placed; decoupling: [Placed, Placed, Placed] } | null;
+};
+/** Shared by every reset switch: a 5 V supply, a pull-up, a push button and a connector. */
+export type Control = { regulator: Placed; decoupling: [Placed, Placed]; pullUp: Placed; button: Placed; header: Placed };
 export type Connector = { header: Placed; title: string };
 export type Board = {
   name: string;
   packages: Package[];
   supply: { header: Placed; bulk: [Placed, Placed] };
+  control: Control | null;
   connectors: Connector[];
   parts: Placed[];
   /** What the person should know before ordering the board. */
@@ -29,11 +40,13 @@ export type Board = {
 
 /** Pin numbers of each op amp in the TL072. */
 export const AMP_PINS = [{ minus: '2', plus: '3', out: '1' }, { minus: '6', plus: '5', out: '7' }] as const;
+/** Pin numbers of each switch pair in the DG403: `input` is closed while RUN is high, `reset` while it is low. */
+export const SWITCH_PINS = [{ input: ['16', '1'], reset: ['4', '3'] }, { input: ['9', '8'], reset: ['5', '6'] }] as const;
 export const hasBoard = (p: Project) => p.blocks.some((b) => b.type !== 'source');
 
 /** A net name for every block: its name in capitals, made unique. */
 export function netNames(p: Project): Map<string, string> {
-  const used = new Set([GND]), names = new Map<string, string>();
+  const used = new Set([GND, RUN]), names = new Map<string, string>();
   for (const b of p.blocks) {
     const base = b.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '') || 'NET';
     let name = base;
@@ -46,7 +59,7 @@ export function netNames(p: Project): Map<string, string> {
 
 function titleOf(b: Block): string {
   switch (b.type) {
-    case 'integrator': return `${b.name}: integrator, ${b.gain} per second`;
+    case 'integrator': return `${b.name}: integrator, ${b.gain} per second, starts at ${b.initial} V`;
     case 'summer': return `${b.name}: summer, gains ${b.gains[0]} and ${b.gains[1]}`;
     case 'inverter': return `${b.name}: inverter`;
     case 'coefficient': return `${b.name}: set the trimmer to ${b.value.toFixed(2)}`;
@@ -68,35 +81,60 @@ export function makeBoard(p: Project): Board {
     return from === undefined ? GND : nets.get(from)!;
   };
 
-  const blocks: (Block | null)[] = p.blocks.filter((b) => b.type !== 'source');
+  // Integrators come first, so that two of them share a TL072 and a DG403.
+  const working = p.blocks.filter((b) => b.type !== 'source'), isIntegrator = (b: Block) => b.type === 'integrator';
+  const blocks: (Block | null)[] = [...working.filter(isIntegrator), ...working.filter((b) => !isIntegrator(b))];
   if (blocks.length % 2) blocks.push(null);
   const packages: Package[] = [];
   for (let i = 0; i < blocks.length; i += 2) {
     const ampPins: Record<string, string> = { 8: PLUS, 4: MINUS };
     const amp = place('U', OP_AMP, ampPins);
+    let switches: Package['switches'] = null;
+    if (blocks[i]!.type === 'integrator') {
+      // Pins 2 and 7 have no connection inside. They and the switches that are not used are grounded.
+      const pins: Record<string, string> = { 11: PLUS, 12: LOGIC, 14: MINUS, 13: GND, 15: RUN, 10: RUN, 2: GND, 7: GND };
+      for (const pair of SWITCH_PINS) for (const pin of [...pair.input, ...pair.reset]) pins[pin] = GND;
+      switches = {
+        chip: place('U', SWITCHES, pins),
+        decoupling: [place('C', DECOUPLING, { 1: PLUS, 2: GND }), place('C', DECOUPLING, { 1: MINUS, 2: GND }), place('C', DECOUPLING, { 1: LOGIC, 2: GND })],
+      };
+    }
     const section = (b: Block | null, k: 0 | 1): Section => {
       const pin = AMP_PINS[k], out = b ? nets.get(b.id)! : `${amp.ref}.spare`;
       // Nets inside one section hold a dot, which a block's net name cannot.
       const sum = `${amp.ref}.${k ? 'B' : 'A'}`;
       const connect = (minus: string, plus: string) => { ampPins[pin.minus] = minus; ampPins[pin.plus] = plus; ampPins[pin.out] = out; };
       // An op amp that is not used follows ground, so that it stays quiet.
-      if (!b) { connect(out, GND); return { block: null, title: 'Not used', inputs: [], feedback: null }; }
+      if (!b) { connect(out, GND); return { block: null, title: 'Not used', inputs: [], feedback: null, reset: null }; }
       const title = titleOf(b);
       if (b.type === 'coefficient') {
         connect(out, sum);
         // Turning the screw clockwise moves the wiper towards pin 3, which raises the value.
-        return { block: b, title, inputs: [place('RV', TRIMMER, { 1: GND, 2: sum, 3: input(b, 0) })], feedback: null };
+        return { block: b, title, inputs: [place('RV', TRIMMER, { 1: GND, 2: sum, 3: input(b, 0) })], feedback: null, reset: null };
       }
       connect(sum, GND);
-      const ohms = b.type === 'integrator' ? [integratorOhms(b)] : b.type === 'summer' ? b.gains.map(summerOhms) : [FEEDBACK];
+      if (b.type === 'integrator') {
+        const from = `${amp.ref}.${k ? 'B' : 'A'}.in`, middle = `${amp.ref}.${k ? 'B' : 'A'}.start`, start = startOhms(b), pair = SWITCH_PINS[k];
+        Object.assign(switches!.chip.pins, { [pair.input[0]]: from, [pair.input[1]]: sum, [pair.reset[0]]: middle, [pair.reset[1]]: sum });
+        return {
+          block: b, title,
+          inputs: [place('R', resistor(integratorOhms(b)), { 1: input(b, 0), 2: from })],
+          feedback: place('C', TIMING[b.farads], { 1: sum, 2: out }),
+          reset: {
+            across: place('R', resistor(RESET_OHMS), { 1: middle, 2: out }),
+            start: start ? place('R', resistor(start), { 1: b.initial > 0 ? MINUS : PLUS, 2: middle }) : null,
+          },
+        };
+      }
+      const ohms = b.type === 'summer' ? b.gains.map(summerOhms) : [FEEDBACK];
       return {
         block: b, title,
         inputs: ohms.map((r, port) => place('R', resistor(r), { 1: input(b, port), 2: sum })),
-        feedback: b.type === 'integrator' ? place('C', TIMING[b.farads], { 1: sum, 2: out }) : place('R', resistor(FEEDBACK), { 1: sum, 2: out }),
+        feedback: place('R', resistor(FEEDBACK), { 1: sum, 2: out }), reset: null,
       };
     };
     packages.push({
-      amp,
+      amp, switches,
       sections: [section(blocks[i], 0), section(blocks[i + 1], 1)],
       decoupling: [place('C', DECOUPLING, { 1: PLUS, 2: GND }), place('C', DECOUPLING, { 1: MINUS, 2: GND })],
     });
@@ -106,11 +144,19 @@ export function makeBoard(p: Project): Board {
     header: place('J', HEADER_3, { 1: PLUS, 2: GND, 3: MINUS }),
     bulk: [place('C', BULK, { 1: PLUS, 2: GND }), place('C', BULK, { 1: MINUS, 2: GND })] as [Placed, Placed],
   };
+  const control: Control | null = working.some(isIntegrator) ? {
+    regulator: place('U', REGULATOR, { 3: PLUS, 2: GND, 1: LOGIC }),
+    decoupling: [place('C', DECOUPLING, { 1: PLUS, 2: GND }), place('C', DECOUPLING, { 1: LOGIC, 2: GND })],
+    pullUp: place('R', resistor(10e3), { 1: LOGIC, 2: RUN }),
+    // Pins 1 and 2 are joined inside the button, and so are 3 and 4.
+    button: place('SW', BUTTON, { 1: RUN, 2: RUN, 3: GND, 4: GND }),
+    header: place('J', HEADER_2, { 1: RUN, 2: GND }),
+  } : null;
   const connector = (b: Block, title: string): Connector => ({ header: place('J', HEADER_2, { 1: nets.get(b.id)!, 2: GND }), title });
   const sources = p.blocks.filter((b) => b.type === 'source' && p.wires.some((w) => w.from === b.id));
   const outputs = p.blocks.filter((b) => b.type !== 'source' && p.probes.includes(b.id));
   const connectors = [...sources.map((b) => connector(b, `${b.name}: input`)), ...outputs.map((b) => connector(b, `${b.name}: output`))];
-  return { name: p.name, packages, supply, connectors, parts, notes: notesFor(p, sources.length, connectors) };
+  return { name: p.name, packages, supply, control, connectors, parts, notes: notesFor(p, connectors) };
 }
 
 /** The resistance that each block's output has to drive. */
@@ -119,14 +165,14 @@ function loadOf(p: Project, b: Block): number {
     const to = p.blocks.find((x) => x.id === w.to)!;
     const ohms = to.type === 'integrator' ? integratorOhms(to) : to.type === 'summer' ? summerOhms(to.gains[w.port]) : to.type === 'coefficient' ? TRACK : FEEDBACK;
     return total + 1 / ohms;
-  }, b.type === 'summer' || b.type === 'inverter' ? 1 / FEEDBACK : 0);
+  }, b.type === 'summer' || b.type === 'inverter' ? 1 / FEEDBACK : b.type === 'integrator' ? 1 / RESET_OHMS : 0);
   return 1 / conductance;
 }
 
-function notesFor(p: Project, sources: number, connectors: Connector[]): string[] {
+function notesFor(p: Project, connectors: Connector[]): string[] {
   const notes: string[] = [], working = p.blocks.filter((b) => b.type !== 'source');
-  const started = working.filter((b) => b.type === 'integrator' && b.initial !== 0).map((b) => b.name);
-  if (started.length) notes.push(`The board has no reset circuit, so ${started.join(' and ')} will start near 0 V, not at the simulated start value.${sources ? '' : ' With no input signal either, the outputs will stay near 0 V.'}`);
+  if (working.some((b) => b.type === 'integrator')) notes.push('Hold the reset button for about a tenth of a second after power-up, then let go to start the run. To reset from a microcontroller, pull the RUN connector low with an open-drain output.');
+  if (working.some((b) => b.type === 'integrator' && startOhms(b))) notes.push('Start values are set by resistors from the ±12 V supplies, so they are as accurate as those supplies.');
   const open = working.flatMap((b) => (b.type === 'summer' ? [0, 1] : [0]).filter((port) => !p.wires.some((w) => w.to === b.id && w.port === port))
     .map((port) => (b.type === 'summer' ? `${b.name} input ${'AB'[port]}` : `the input of ${b.name}`)));
   if (open.length) notes.push(`Nothing is connected to ${open.join(' or ')}, so the board grounds it, as the simulation does.`);

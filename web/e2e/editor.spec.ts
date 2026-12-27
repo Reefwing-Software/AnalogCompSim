@@ -159,7 +159,7 @@ test('a phone-sized window scrolls down but not sideways', async ({ page }) => {
 test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
   await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
-  await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('no reset circuit');
+  await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('Hold the reset button');
   await expect(dialog.getByRole('region', { name: 'Parts list' })).toContainText('TL072CDR');
   const save = async (button: string) => {
     const download = page.waitForEvent('download');
@@ -174,6 +174,13 @@ test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
   expect(listName).toBe('damped-oscillator-parts.csv');
   expect(list).toContain('C67473');
   await dialog.getByRole('button', { name: 'Close' }).click();
+
+  // Reset holds the integrators, and letting go runs on.
+  const reset = page.getByRole('button', { name: 'Reset', exact: true });
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'true');
+  await reset.click();
+  await expect(reset).toHaveAttribute('aria-pressed', 'false');
 
   // A design with nothing to build cannot be exported.
   await page.getByLabel('New project or example').selectOption('Empty project');

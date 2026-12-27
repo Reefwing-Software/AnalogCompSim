@@ -21,6 +21,7 @@ export function Search({ editor, onClose, onFigure, onBoard }: { editor: Editor;
         .map(({ b, port }): Command => [`Connect ${selected.name} to ${b.name}${BLOCKS[b.type].inputs > 1 ? ` input ${'AB'[port]}` : ''}`, 'Wire', () => editor.connect(selected.id, b.id, port)]) : []),
       [s.playing ? 'Pause' : 'Run', 'Simulation', () => editor.set({ playing: !s.playing })],
       ['Restart', 'Simulation', editor.restart],
+      [s.held ? 'Release reset' : 'Reset integrators', 'Simulation', () => editor.hold(!s.held)],
       ['Compare ideal with components', 'Scope', () => editor.set({ compare: 'both' })],
       ['X-Y view', 'Scope', () => editor.set({ xy: true })],
       ['Time view', 'Scope', () => editor.set({ xy: false })],

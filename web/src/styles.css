@@ -107,6 +107,8 @@ dialog::backdrop { background: #0006; }
   h1 { font-size: 15px; }
   header button, header select { padding: 0 8px; font-size: 14px; }
   header select { width: 68px; }
+  #bar button { padding: 0 9px; font-size: 14px; }
+  #bar select { padding: 0 4px; font-size: 14px; width: 92px; }
   nav button { min-height: 52px; padding: 2px 0; }
   aside { padding: 12px; }
 }
