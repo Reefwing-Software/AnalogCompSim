@@ -1,5 +1,6 @@
 // How the circuits that need longer than usual start out.
 import { CROSSBARS } from './crossbar';
+import { MIXED } from './lamps';
 import { NEURAL, RHYTHM } from './neurons';
 import { EXAMPLES, type Project } from './project';
 import { REFLEXES } from './reflexes';
@@ -12,6 +13,7 @@ export const VIEWS = new Map<Project, View>([
   [EXAMPLES['Integrator drift'], { speed: 100e-3, window: 1, compare: 'error' }],
   [EXAMPLES['Lorenz attractor'], { speed: 20e-3, window: 0.1, xy: true }],
   ...Object.values(REFLEXES).filter((p) => p.name.includes('shield')).map((p) => [p, { speed: 100e-3, window: 1 }] as const),
+  ...Object.values(MIXED).map((p) => [p, { speed: 100e-3, window: 0.2 }] as const),
   ...Object.values(CROSSBARS).map((p) => [p, { speed: 100e-3, window: 0.2 }] as const),
   ...Object.values(NEURAL).map((p) => [p, p.name === RHYTHM ? { speed: 500e-3, window: 2 } : { speed: 100e-3, window: 0.2 }] as const),
 ]);

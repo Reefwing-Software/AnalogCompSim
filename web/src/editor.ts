@@ -8,15 +8,17 @@ import { saveFile } from './figure';
 import { diagramBox } from './geometry';
 import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
 import { type Conditions, USUAL } from './conditions';
+import { asCircuit } from './convert';
 import { VIEWS } from './examples';
-import { Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
-import { type Part, carryNets, netsOf, probeNet } from './schematic';
+import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
+import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1, 2];
 /** Seconds of circuit time per second of viewing. */
 export const SPEEDS = [0.5e-3, 2e-3, 5e-3, 20e-3, 100e-3, 500e-3];
+const paletteFor = (p: Project) => (p.schematic ? 'parts' : 'blocks');
 const HISTORY = 100, KEY = 'analogcompsim.project';
 
 export type State = {
@@ -35,6 +37,8 @@ export type State = {
   redo: Project[];
   /** Whether a drag anywhere in a circuit draws a wire. */
   wiring: boolean;
+  /** Which list is shown on the left. */
+  palette: 'blocks' | 'parts';
   /** Why the diagram cannot run. */
   problem: string | null;
   /** Something to tell the user, such as a file that could not be opened. */
@@ -59,7 +63,7 @@ export class Editor {
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], wiring: false, problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, palette: paletteFor(project), problem: this.run.error, notice: null, fit: 0,
     };
     this.run.advance(0.015); // so there is something to see before the first frame
   }
@@ -109,16 +113,19 @@ export class Editor {
     this.#show(project, { [from]: this.state[from].slice(0, -1), [to]: [...this.state[to], this.state.project] });
   }
 
-  block(id: string | null): Block | undefined { return this.state.project.blocks.find((b) => b.id === id); }
-  get selected(): Block | undefined { const s = this.state.selection; return s && 'block' in s ? this.block(s.block) : undefined; }
+  /** A block of the diagram or of the circuit. */
+  block(id: string | null): Block | undefined { const { blocks, schematic } = this.state.project; return id === null ? undefined : [...blocks, ...blocksOf(schematic)].find((b) => b.id === id); }
+  /** The selected block of a diagram. Those of a circuit are parts. */
+  get selected(): Block | undefined { const s = this.state.selection; return s && 'block' in s ? this.state.project.blocks.find((b) => b.id === s.block) : undefined; }
 
   edit(id: string, values: Partial<Block>, key = `${id}.${Object.keys(values)}`) {
-    const { project } = this.state;
+    const { project } = this.state, part = this.part(id);
+    if (part?.type === 'block') return this.editPart(id, { block: { ...part.block, ...values } }, key);
     this.change({ ...project, blocks: project.blocks.map((b) => (b.id === id ? { ...b, ...values } as Block : b)) }, {}, key);
   }
   add(type: BlockType) {
     const { project } = this.state;
-    if (project.schematic) return;
+    if (project.schematic) return this.addPart(type);
     let n = 1;
     while (project.blocks.some((b) => b.id === `${type}${n}`)) ++n;
     const box = diagramBox(project), empty = !project.blocks.length;
@@ -166,7 +173,7 @@ export class Editor {
     const { project } = this.state;
     return { ...project, schematic: { ...project.schematic, parts: project.schematic!.parts.map((p) => (p.id === id ? { ...p, ...values } as Part : p)) } };
   }
-  editPart(id: string, values: object) { this.setParts(this.#withPart(id, values).schematic!.parts, {}, `${id}.${Object.keys(values)}`); }
+  editPart(id: string, values: object, key = `${id}.${Object.keys(values)}`) { this.setParts(this.#withPart(id, values).schematic!.parts, {}, key); }
   /** Changes the parts of a circuit. The scope stays on the same nets, whose names can change with the wiring. */
   setParts(parts: Part[], extra: Partial<State> = {}, key: string | null = null) {
     const { project } = this.state, before = project.schematic?.parts;
@@ -177,11 +184,11 @@ export class Editor {
     if (held) parts = parts.map((p) => (p.id === held && p.type === 'switch' ? { ...p, closed: false } : p));
     this.change({ ...project, schematic: { ...project.schematic, parts }, probes: [...new Set(kept)] }, extra, key);
   }
-  addPart(choice: Choice) {
-    const parts = this.state.project.schematic?.parts;
-    if (!parts) return;
-    const added = addPart(parts, choice, this.centre());
-    this.setParts(added.parts, { selection: { block: added.id }, wiring: false });
+  /** Adds a component or a block to a circuit. The first component in a block diagram makes a circuit of it, in the same undo step. */
+  addPart(choice: Choice | BlockType) {
+    const project = asCircuit(this.state.project), added = addPart(project.schematic!.parts, choice, this.centre()), extra = { selection: { block: added.id }, wiring: false };
+    if (this.state.project.schematic) this.setParts(added.parts, extra);
+    else this.change({ ...project, schematic: { parts: added.parts } }, { ...extra, open: null });
   }
   movePart(id: string, dx: number, dy: number, key: string | null = null) { this.setParts(movePart(this.state.project.schematic!.parts, id, dx, dy), { selection: { block: id } }, key); }
   drawWire(from: At, to: At) { this.setParts(drawWire(this.state.project.schematic!.parts, from, to), { selection: null }); }
@@ -228,12 +235,12 @@ export class Editor {
     this.hold(false);
     this.#pressed = null;
     // Reflex pulses last milliseconds, so circuits run faster than block diagrams.
-    const usual = project.schematic ? 20e-3 : 2e-3, own = VIEWS.get(project), left = this.#ownView;
-    const speed = !left && !project.schematic === !this.state.project.schematic ? this.state.speed : usual;
+    const quick = (p: Project) => !!p.schematic && !hasBlocks(p.schematic), usual = quick(project) ? 20e-3 : 2e-3, own = VIEWS.get(project), left = this.#ownView;
+    const speed = !left && quick(project) === quick(this.state.project) ? this.state.speed : usual;
     // The view that a slow circuit starts with is too long for the others.
     const view = { speed, window: left ? 0.04 : this.state.window, xy: !left && !own && this.state.xy, compare: left || own ? 'both' : this.state.compare, ...own };
     this.#ownView = !!own;
-    this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, fit: this.state.fit + 1 });
+    this.change(project, { selection: null, open: null, wiring: false, palette: paletteFor(project), notice: null, ...view, fit: this.state.fit + 1 });
     this.restart();
   }
   clear() { this.load(emptyProject()); }
@@ -251,7 +258,7 @@ export class Editor {
 
   // ---- running and viewing
   restart = () => { this.run.restart(); this.set({ problem: this.run.error }); };
-  hold(held: boolean) { if (this.run instanceof Runner) this.run.hold(held); else held = false; this.set({ held, problem: this.run.error }); }
+  hold(held: boolean) { this.run.hold(held); this.set({ held, problem: this.run.error }); }
   enter(id: string | undefined) {
     const b = this.block(id ?? null);
     if (b && b.type !== 'source') this.set({ open: b.id, selection: { block: b.id }, fit: this.state.fit + 1 });
@@ -260,9 +267,10 @@ export class Editor {
   /** Called on every animation frame. */
   frame(seconds: number) {
     const { playing, speed, compare, open } = this.state;
+    if (this.run instanceof SchematicRunner) this.run.shown = compare === 'ideal' ? 'ideal' : 'component';
     if (!playing || this.run.error) return;
     this.run.advance(seconds * speed);
-    if (this.run instanceof SchematicRunner) advanceSchematic(this.flow, this.run, seconds);
+    if (this.run instanceof SchematicRunner) advanceSchematic(this.flow, this.run, seconds, open);
     else this.flow.advance(this.run, compare === 'ideal' ? 'ideal' : 'component', open, seconds);
     if (this.run.error !== this.state.problem) this.set({ problem: this.run.error });
   }

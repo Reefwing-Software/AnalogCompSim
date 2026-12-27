@@ -1,6 +1,6 @@
 // Writes a board as an EasyEDA Standard schematic, which EasyEDA Pro can also import.
 // The symbols are our own. Each part names a footprint in EasyEDA's library, so "Convert to PCB" finds it.
-import { type Board, type Control, GND, MINUS, MULTIPLIER_PINS, type MultiplierChip, PLUS, type Package, type Placed, SWITCH_PINS, type Section } from './board';
+import { type BlockBoard, type Board, type Control, GND, MINUS, MULTIPLIER_PINS, type MultiplierChip, PLUS, type Package, type Placed, SWITCH_PINS, type Section } from './board';
 
 export type XY = readonly [x: number, y: number];
 export type Side = 'left' | 'right' | 'top' | 'bottom';
@@ -336,19 +336,22 @@ export function heading(name: string): Sheet {
   return s;
 }
 
-export function toEasyEda(board: Board): string {
-  const s = heading(board.name), left = LEFT;
-  let y = 90;
-  for (const p of board.packages) { packageRow(s, left, y, p); y += p.switches ? TALL : ROW; }
+/** Draws the parts of blocks from `y` down. Returns where the next thing can go. */
+export function drawBlocks(s: Sheet, board: BlockBoard, parts: Placed[], y: number): number {
+  for (const p of board.packages) { packageRow(s, LEFT, y, p); y += p.switches ? TALL : ROW; }
   // An output that goes nowhere is marked as open, because EasyEDA's design rule check reports a net with one pin.
-  const used = (m: MultiplierChip) => board.parts.some((p) => p !== m.chip && Object.values(p.pins).includes(m.chip.pins[MULTIPLIER_PINS.out]));
-  board.multipliers.forEach((m, i) => multiplier(s, left + 520 * (i % 2), y + ROW * Math.floor(i / 2), m, used(m)));
+  const used = (m: MultiplierChip) => parts.some((p) => p !== m.chip && Object.values(p.pins).includes(m.chip.pins[MULTIPLIER_PINS.out]));
+  board.multipliers.forEach((m, i) => multiplier(s, LEFT + 520 * (i % 2), y + ROW * Math.floor(i / 2), m, used(m)));
   y += ROW * Math.ceil(board.multipliers.length / 2);
-  connectorRow(s, left, y, board.supply.header, 'Power input, ±12 V');
-  supplyCapacitors(s, left + 220, y + 60, board.supply.bulk);
-  if (board.control) drawControl(s, left + 400, y, board.control);
-  y += 180;
-  board.connectors.forEach((c, i) => connectorRow(s, left + 260 * (i % 4), y + 130 * Math.floor(i / 4), c.header, c.title));
+  connectorRow(s, LEFT, y, board.supply.header, 'Power input, ±12 V');
+  supplyCapacitors(s, LEFT + 220, y + 60, board.supply.bulk);
+  if (board.control) drawControl(s, LEFT + 400, y, board.control);
+  return y + 180;
+}
+
+export function toEasyEda(board: Board): string {
+  const s = heading(board.name), y = drawBlocks(s, board, board.parts, 90);
+  board.connectors.forEach((c, i) => connectorRow(s, LEFT + 260 * (i % 4), y + 130 * Math.floor(i / 4), c.header, c.title));
   return documentOf(s, board.name);
 }
 

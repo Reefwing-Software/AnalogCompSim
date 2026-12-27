@@ -6,7 +6,7 @@ import { advanceSchematic, drawSchematic } from './drawSchematic';
 import { diagramBox, frame, partsBox } from './geometry';
 import type { Project } from './project';
 import { type Runner, SchematicRunner, makeRun } from './runner';
-import { schematicBox } from './schematic';
+import { blocksOf, schematicBox } from './schematic';
 import { type ScopeOptions, drawScope } from './scope';
 import { LIGHT, PRINT, type Theme } from './theme';
 
@@ -21,18 +21,17 @@ export type Figure = { name: string; blob: Blob; width: number; height: number }
 
 function draw(g: Pen, width: number, height: number, scale: number, run: Runner | SchematicRunner, flow: Flow, t: Theme, o: FigureOptions, print: boolean) {
   const p = run.project, w = width / scale, h = height / scale, split = h * 0.6;
-  const block = p.blocks.find((b) => b.id === o.open);
+  const block = [...p.blocks, ...blocksOf(p.schematic)].find((b) => b.id === o.open), level = o.compare === 'ideal' ? 'ideal' : 'component';
   g.setTransform(scale, 0, 0, scale, 0, 0);
   g.fillStyle = t.bg;
   g.fillRect(0, 0, w, h);
-  const camera = frame(p.schematic ? schematicBox(p.schematic) : block ? partsBox(block.type) : diagramBox(p), w, split, [16, 20, 8, 20], p.schematic ? 3 : 1.9);
+  const camera = frame(block ? partsBox(block.type) : p.schematic ? schematicBox(p.schematic) : diagramBox(p), w, split, [16, 20, 8, 20], p.schematic && !block ? 3 : 1.9);
   g.save();
   g.translate(w / 2, split / 2);
   g.scale(camera.zoom, camera.zoom);
   g.translate(-camera.x, -camera.y);
-  if (run instanceof SchematicRunner) drawSchematic(g, p.schematic!, run, t, { flow, print });
-  else if (block) drawParts(g, block, run, t, flow, print);
-  else drawDiagram(g, p, run, t, { level: o.compare === 'ideal' ? 'ideal' : 'component', flow, print });
+  if (block) drawParts(g, block, run, t, flow, print);
+  else if (run instanceof SchematicRunner) { run.shown = level; drawSchematic(g, p.schematic!, run, t, { flow, print }); } else drawDiagram(g, p, run, t, { level, flow, print });
   g.restore();
   drawScope(g, 8, split, w - 16, h - split - 6, p, run, t, { ...o, print });
 }
@@ -95,7 +94,7 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
         draw(g, canvas.width, canvas.height, 1, run, flow, LIGHT, options, false);
         gif.writeFrame(applyPalette(pixels(), palette), canvas.width, canvas.height, { palette: i ? undefined : palette, delay: i === frames - 1 ? 1200 : 60 });
         run.advance(options.window / (frames - 1) + 1e-9);
-        if (run instanceof SchematicRunner) advanceSchematic(flow, run, 0.06);
+        if (run instanceof SchematicRunner) { run.shown = level; advanceSchematic(flow, run, 0.06, options.open); }
         else flow.advance(run, level, options.open, 0.06);
         await rest(() => progress(`Rendering frame ${i + 1} of ${frames}…`));
       }

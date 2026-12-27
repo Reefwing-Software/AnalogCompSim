@@ -4,7 +4,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
 
 ## Try it
 
@@ -33,6 +33,20 @@ A multiplier gives $A B / 10$ V, so two inputs of 10 V give 10 V. It makes nonli
 - **Lorenz attractor:** opens in the X-Y view. The ideal and component traces start together and then separate, because the system is chaotic and the parts are not exact. Both stay on the same attractor.
 
 On a board, each multiplier is an AD633. The simulation gives it the typical bandwidth and slew rate from its data sheet, and **Vary parts** adds its typical total error of 1% of full scale as a gain error and an output offset. Its nonlinearity and noise are not modelled. The data sheet specifies the chip on ±15 V, so the output limit of ±10 V on ±12 V is an estimate. The AD633 costs far more than any other part here, and LCSC holds only a few hundred.
+
+## Blocks and components together
+
+A design can hold blocks and single parts, joined by the same wires. Add a part to a block diagram, or a block to a drawn circuit. A block diagram becomes a drawn circuit when it gets its first part, which **Undo** reverses.
+
+- Two simulations run side by side. In one, the blocks are their equations. In the other, they are op amps, resistors and capacitors. The single parts are the same in both, so the **Ideal**, **Components**, **Both** and **Error** views compare the blocks only.
+- An ideal block drives any load. A component block has the output resistance and the limits of its op amp.
+- A block takes and gives up to ±10 V. A logic chip or an MCP6002 on 5 V needs a smaller range, and the export warns where they meet.
+- Temperature and **Vary parts** change the parts inside the blocks, not the single parts.
+- The export draws each block as an outline, with its op amp circuit below. It shares the ±12 V supplies with any 12 V supply in the drawing.
+
+The example **Drive level lamps** in the **New** menu is a leaky integrator with a time constant of 25 ms, as a model of a drive level. A red LED is lit while the drive is positive and a green one while it is negative. A transistor lights a yellow LED once the drive passes a threshold, which a potentiometer sets.
+
+**LEDs** come in red, yellow, green, blue and white. Their forward voltages at 5 mA are 2 V for red and yellow and 2.9 V for the others, which is about the middle of the maker's range. The shape of the curve is an estimate. A real LED can differ by a few tenths of a volt. The inspector warns when the current passes the limit of the part.
 
 ## Noise and drift
 
@@ -157,7 +171,7 @@ Choose **Empty circuit** to draw your own.
 
 | To | Do this |
 | --- | --- |
-| Add a part | Choose it on the left. It goes to the middle of the view |
+| Add a part or a block | Choose it on the left, under **Parts** or **Blocks**. It goes to the middle of the view |
 | Move a part | Drag it, or select it and use the arrow keys. Its wires follow |
 | Put a new part into a wire | Drop it along the wire |
 | Draw a wire | Drag from the end of a part. The **Wire** tool (W) starts anywhere |
@@ -169,22 +183,31 @@ An open ring marks an end that is not joined to anything. Everything can also be
 
 Click an input or a switch to change it while the circuit runs. **Truth table** simulates a logic circuit with every combination of its inputs and saves the result as CSV. The tests compare every row with the behaviour described in the Primal Layers article.
 
-The files can hold resistors, capacitors, diodes, bipolar transistors, N-channel MOSFETs, potentiometers, switches, logic inputs, AND, OR, NAND, NOR, XOR and NOT gates, 555 timers, DC motors, labels, and constant, sine or square supplies. Any other part is named in an error message.
+The files can hold resistors, capacitors, diodes, LEDs, bipolar transistors, N-channel MOSFETs, potentiometers, switches, logic inputs, AND, OR, NAND, NOR, XOR and NOT gates, 555 timers, DC motors, labels, and constant, sine or square supplies. Any other part is named in an error message.
 
 MOSFETs start with the typical values of the AO3400A and AO3401A, which are also the parts the EasyEDA export uses. The model has no gate charge, so it does not show switching losses.
 
 An op amp is half of an MCP6002, with the typical values of its data sheet. It runs from ground and one supply, and its output reaches both.
 
-**Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. A label that is on the drawing more than once joins its parts and gets no connector. A switch can be set to be a connector on the board, for a sensor on a cable. The circuit needs a single supply from 3 V to 6 V, apart from the supply of motor drivers. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
+**Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. A label that is on the drawing more than once joins its parts and gets no connector. A switch can be set to be a connector on the board, for a sensor on a cable. The parts need a single supply from 3 V to 6 V, apart from the supply of motor drivers and the ±12 V of blocks. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
+
+## Parts and bill of materials
+
+Click a line of a parts list in the side panel to see the components behind it: maker, package, LCSC part number and stock, and where each one is used. Choose a use to select it in the design. A selected part has a **Part details** button too.
+
+**Export BOM** lists every component of the board, with its connectors and decoupling, and saves the list in three forms:
+
+| Form | For |
+| --- | --- |
+| CSV | JLCPCB assembly, or a spreadsheet |
+| Text | Aligned columns, for notes and repositories |
+| PDF | Printing, on A4 |
+
+The references are those of the EasyEDA schematic. The stock is a snapshot from the day that the list shows. The PDF uses the standard fonts, so letters outside the Latin alphabet in a project name become question marks.
 
 ## Planned features
 
-- **Functional blocks:** integrators, summers and coefficient blocks first, each of which opens to show its op amps, resistors and capacitors.
-- **Live simulation:** animated current and voltage, with input and output waveforms.
-- **Reference checking:** component-level results compared with [ngspice](https://ngspice.sourceforge.io/).
-- **PCB hand-off:** schematic and parts list export for EasyEDA, using a curated list of stocked components.
-- **Publishing:** PNG images and GIF animations.
-- **Platforms:** web first, then desktop packages for macOS, Linux and Windows.
+- **Platforms:** desktop packages for macOS, Linux and Windows.
 
 ## Example: the integrator block
 

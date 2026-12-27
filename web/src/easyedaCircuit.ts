@@ -2,8 +2,9 @@
 // not show, such as the supply, connectors and spare gates, goes below it and is joined by net names.
 import { GND, type Placed } from './board';
 import { type CircuitBoard, DECODER_PINS, type LogicUnit, type Unit } from './circuitBoard';
-import { LEFT, type Sheet, type Side, type XY, documentOf, heading } from './easyeda';
-import { DECODER, DRIVER, type Part, type PartOf, ends, lengthOf, offset } from './schematic';
+import { LEFT, type Sheet, type Side, type XY, documentOf, drawBlocks, heading } from './easyeda';
+import { BLOCKS } from './block';
+import { BLOCK_PORTS, DECODER, DRIVER, type Part, type PartOf, ends, lengthOf, offset } from './schematic';
 
 type At = [number, number];
 /** The grid of the drawing is 8 units, and that of EasyEDA is 5. */
@@ -131,6 +132,11 @@ function drawPart(d: Drawing, p: Exclude<Part, { type: 'wire' }>, chip: Placed |
       const a = length / 2 - 6, motor = (chip as Placed).pins[1] === net(0);
       return { symbol: [line([a, -7], [a + 12, 0], [a, 7], [a, -7]), line([a + 12, -7], [a + 12, 7]), ...leads(12, motor ? ['1', '2'] : ['2', '1'])], text: beside(11) };
     }
+    case 'led': {
+      const a = length / 2 - 6, anode = (chip as Placed).pins[1] === net(0) ? ['1', '2'] as [string, string] : ['2', '1'] as [string, string];
+      const arrows = [0, 6].flatMap((k) => [line([a + 3 + k, -10], [a + 8 + k, -16]), line([a + 4.6 + k, -15.4], [a + 8 + k, -16], [a + 8 + k, -12.6])]);
+      return { symbol: [line([a, -7], [a + 12, 0], [a, 7], [a, -7]), line([a + 12, -7], [a + 12, 7]), ...arrows, ...leads(12, anode)], text: beside(18) };
+    }
     case 'motor': { const a = length / 2; return { symbol: [line(...arc(a, 18, 0, 2 * Math.PI)), s.line([middle[0] - 6, middle[1] + 6], [middle[0] - 6, middle[1] - 6], [middle[0], middle[1] + 2], [middle[0] + 6, middle[1] - 6], [middle[0] + 6, middle[1] + 6]), ...leads(36, ['1', '2'], true)], text: beside(23) }; }
     case 'switch': {
       if (p.offBoard) {
@@ -251,7 +257,7 @@ function driverSymbol(d: Drawing, chip: Placed, at: At[]): { symbol: string[]; t
 
 export function circuitToEasyEda(board: CircuitBoard): string {
   const s = heading(board.name), d = new Drawing(s), { parts } = board.schematic;
-  const points = parts.flatMap((p) => (p.type === 'text' ? [p.from] : ends(p))), low = [0, 1].map((k) => Math.min(...points.map((e) => e[k])));
+  const points = parts.flatMap((p) => (p.type === 'text' ? [p.from] : p.type === 'block' ? [p.from, ...ends(p)] : ends(p))), low = [0, 1].map((k) => Math.min(...points.map((e) => e[k])));
   const fit = ([x, y]: readonly [number, number]): At => [(x - low[0]) * SCALE + LEFT + 60, (y - low[1]) * SCALE + TOP];
   const symbols = new Map<Placed, { at: At; text: At | null; shapes: string[] }>();
   const add = (chip: Placed, at: At, text: At | null, shapes: string[]) => {
@@ -271,6 +277,15 @@ export function circuitToEasyEda(board: CircuitBoard): string {
       else if (!d.named.some((n) => same(n.at, at[0]))) d.name(at[0], name, left ? 'end' : 'start');
       const own = p.type === 'label' ? p.name : null;
       if (own && own !== name && !left) s.text(at[0][0] + 14 + 6 * name.length, at[0][1] - 1, `(${own})`, 7);
+      continue;
+    }
+    if (p.type === 'block') { // its op amp and the rest are drawn below, so its ends carry names
+      const { spread } = BLOCK_PORTS, [from, to] = [fit(p.from), fit(p.to)], side = Math.sign(to[0] - from[0]), [x, y] = [(from[0] + to[0]) / 2, from[1]], two = BLOCKS[p.block.type].inputs === 2;
+      const top = 30, shape: XY[] = p.block.type === 'multiplier' || p.block.type === 'source' ? [[-30, -top], [30, -top], [30, top], [-30, top], [-30, -top]] : [[-30, -top], [30, 0], [-30, top], [-30, -top]];
+      s.add(s.line(...shape.map(([a, b]): XY => [x + side * a, y + b])));
+      at.forEach((e, i) => { const last = i === at.length - 1, body: XY = [x + side * (last ? 30 : -30), e[1]]; s.add(s.line(e, body)); d.name(e, net(i), (last ? side : -side) > 0 ? 'start' : 'end'); });
+      s.text(x - 3 * p.block.name.length, y + (two ? spread * SCALE + 30 : 45), p.block.name, 8);
+      s.text(x - 3 * 20, y + (two ? spread * SCALE + 42 : 57), `${BLOCKS[p.block.type].label}, ${p.block.type === 'source' ? 'from a connector' : 'drawn below'}`, 6);
       continue;
     }
     const chip = board.drawn.get(p.id);
@@ -367,6 +382,11 @@ export function circuitToEasyEda(board: CircuitBoard): string {
       s.wire([x + 130, last], [x + 110, last], [x + 110, last + 10]); s.net(x + 110, last + 10, GND);
       return 20 * count + 60;
     });
+  }
+  if (board.blocks) {
+    y += 20;
+    row('Parts of the blocks');
+    y = drawBlocks(s, board.blocks, board.parts, y);
   }
   for (const [chip, { at, text, shapes }] of symbols) s.part(chip, ...at, text ?? at, shapes);
   d.finish(board);

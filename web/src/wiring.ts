@@ -1,23 +1,24 @@
 // Edits to a circuit drawn part by part. Parts join where their ends meet, so an edit that moves an end also moves,
 // adds or removes wires to keep what was joined. Every function returns a new list of parts.
+import { BLOCKS, type BlockType, newBlock } from './block';
 import type { Box } from './geometry';
-import { DECODER, DRIVER, MOSFETS, PREFIX, type Part, type PartType, endUsed, ends, textBox } from './schematic';
+import { BLOCK_PORTS, DECODER, DRIVER, MOSFETS, PREFIX, type Part, type PartType, blockOf, endUsed, ends, textBox, valuesOf } from './schematic';
 
 export type At = [x: number, y: number];
-type Segment = readonly [from: At, to: At];
+export type Segment = readonly [from: At, to: At];
 type WirePart = Extract<Part, { type: 'wire' | 'ground' | 'output' | 'diode' }>;
 
 export const GRID = 8;
 export const snap = (v: number) => Math.round(v / GRID) * GRID + 0; // + 0 turns -0 into 0
-const same = (a: At, b: At) => a[0] === b[0] && a[1] === b[1];
+export const same = (a: At, b: At) => a[0] === b[0] && a[1] === b[1];
 const key = (p: At) => `${p[0]},${p[1]}`;
-const usedEnds = (p: Part) => ends(p).filter((_, i) => endUsed(p, i));
-const isWire = (p: Part): p is WirePart => p.type === 'wire';
+export const usedEnds = (p: Part) => ends(p).filter((_, i) => endUsed(p, i));
+export const isWire = (p: Part): p is WirePart => p.type === 'wire';
 
 // ---- new parts
 
 export const PALETTE = {
-  resistor: 'Resistor', capacitor: 'Capacitor', diode: 'Diode', npn: 'NPN', nmos: 'MOSFET', pot: 'Pot', switch: 'Switch', button: 'Button',
+  resistor: 'Resistor', capacitor: 'Capacitor', diode: 'Diode', led: 'LED', npn: 'NPN', pnp: 'PNP', nmos: 'MOSFET', pot: 'Pot', switch: 'Switch', button: 'Button',
   input: 'Input', opamp: 'Op amp', gate: 'Gate', decoder: 'Decoder', timer: '555', driver: 'Driver', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
 } as const;
 export type Choice = keyof typeof PALETTE;
@@ -30,14 +31,21 @@ export function freshId(parts: Part[], type: PartType): string {
   return `${PREFIX[type]}${n}`;
 }
 /** A new part with its first end at the origin. */
-function newPart(choice: Choice, parts: Part[]): Part {
+function newPart(choice: Choice | BlockType, parts: Part[]): Part {
   const make = (type: PartType, x: number, y = 0) => ({ id: freshId(parts, type), from: [0, 0] as At, to: [x, y] as At });
   const high = parts.find((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'opamp' || p.type === 'input')?.high ?? 5;
-  switch (choice) {
+  if (choice in BLOCKS) {
+    const type = choice as BlockType, names = new Set(parts.map((p) => (p.type === 'block' ? p.block.name : '')));
+    let n = 1;
+    while (names.has(`${BLOCKS[type].label} ${n}`)) ++n;
+    return { ...make('block', 2 * BLOCK_PORTS.half), type: 'block', block: valuesOf(newBlock(type, '', `${BLOCKS[type].label} ${n}`, 0, 0)) };
+  }
+  switch (choice as Choice) {
     case 'resistor': return { ...make('resistor', 64), type: 'resistor', ohms: 1000 };
     case 'capacitor': return { ...make('capacitor', 0, 48), type: 'capacitor', farads: 100e-9 };
     case 'diode': return { ...make('diode', 48), type: 'diode' };
-    case 'npn': return { ...make('transistor', 48), type: 'transistor', pnp: false, beta: 100, mirror: false };
+    case 'led': return { ...make('led', 48), type: 'led', colour: 'red' };
+    case 'npn': case 'pnp': return { ...make('transistor', 48), type: 'transistor', pnp: choice === 'pnp', beta: 100, mirror: false };
     case 'nmos': return { ...make('mosfet', 48), type: 'mosfet', pChannel: false, ...MOSFETS.n, mirror: false };
     case 'pot': return { ...make('pot', 64, 32), type: 'pot', name: '', ohms: 10e3, position: 0.5 };
     case 'switch': return { ...make('switch', 64), type: 'switch', name: '', closed: false, momentary: false };
@@ -64,6 +72,7 @@ function newPart(choice: Choice, parts: Part[]): Part {
 /** The space a part takes up, without its leads' last few units. */
 export function bodyBox(p: Part): Box {
   if (p.type === 'text') return textBox(p);
+  if (p.type === 'block') { const { x, y } = blockOf(p); return [x - 40, y - 34, x + 40, y + 60]; } // with its name
   const points: At[] = p.type === 'timer' ? [p.from, [p.from[0] + 4 * p.pitch, p.from[1] + 4 * p.pitch] as At] : [...ends(p), p.to];
   // Text and symbols past the end of a part.
   const [dx, dy] = [Math.sign(p.to[0] - p.from[0]), Math.sign(p.to[1] - p.from[1])];
@@ -81,7 +90,7 @@ const apart = (a: Box, b: Box, by: number) => a[0] - by >= b[2] || b[0] - by >= 
 const shifted = (p: Part, dx: number, dy: number): Part => ({ ...p, from: [p.from[0] + dx, p.from[1] + dy], to: [p.to[0] + dx, p.to[1] + dy] });
 
 /** Adds a part in the free space nearest to a point. */
-export function addPart(parts: Part[], choice: Choice, near: At): { parts: Part[]; id: string } {
+export function addPart(parts: Part[], choice: Choice | BlockType, near: At): { parts: Part[]; id: string } {
   const roomy = (q: Part): Box => { const [l, t, r, b] = bodyBox(q); return [l, t, q.type === 'transistor' || q.type === 'mosfet' ? r + 24 : r, b]; }; // with the value beside it
   const p = newPart(choice, parts), box = bodyBox(p), boxes = parts.map(roomy), x = snap(near[0] - (box[0] + box[2]) / 2), y = snap(near[1] - (box[1] + box[3]) / 2);
   const places = Array.from({ length: 41 * 41 }, (_, i): At => [((i % 41) - 20) * 2 * GRID, (Math.floor(i / 41) - 20) * 2 * GRID]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
@@ -92,16 +101,16 @@ export function addPart(parts: Part[], choice: Choice, near: At): { parts: Part[
 // ---- finding a way for a wire
 
 /** Whether a point is on a level or upright line, its ends included. */
-const on = ([x, y]: At, [[a, b], [c, d]]: Segment) => (a === c ? x === a && (y - b) * (y - d) <= 0 : b === d && y === b && (x - a) * (x - c) <= 0);
+export const on = ([x, y]: At, [[a, b], [c, d]]: Segment) => (a === c ? x === a && (y - b) * (y - d) <= 0 : b === d && y === b && (x - a) * (x - c) <= 0);
 const upright = ([a, b]: Segment) => a[0] === b[0];
 const level = ([a, b]: Segment) => a[1] === b[1];
 /** Whether two lines run along each other. */
-function overlap(s: Segment, t: Segment): boolean {
+export function overlap(s: Segment, t: Segment): boolean {
   for (const [k, side] of [[0, level], [1, upright]] as const)
     if (side(s) && side(t) && s[0][1 - k] === t[0][1 - k]) return Math.min(Math.max(s[0][k], s[1][k]), Math.max(t[0][k], t[1][k])) > Math.max(Math.min(s[0][k], s[1][k]), Math.min(t[0][k], t[1][k]));
   return false;
 }
-const enters = ([a, b]: Segment, box: Box) => Math.max(a[0], b[0]) > box[0] && Math.min(a[0], b[0]) < box[2] && Math.max(a[1], b[1]) > box[1] && Math.min(a[1], b[1]) < box[3];
+export const enters = ([a, b]: Segment, box: Box) => Math.max(a[0], b[0]) > box[0] && Math.min(a[0], b[0]) < box[2] && Math.max(a[1], b[1]) > box[1] && Math.min(a[1], b[1]) < box[3];
 
 /**
  * Points of a right-angled path. It bends as little as it can, and avoids the ends of other parts, where it would join
@@ -128,7 +137,7 @@ export function route(parts: Part[], from: At, to: At, along: 0 | 1 = Math.abs(t
   return best;
 }
 
-function withPath(parts: Part[], path: At[]): Part[] {
+export function withPath(parts: Part[], path: At[]): Part[] {
   const list = [...parts];
   for (let i = 1; i < path.length; ++i) if (!same(path[i - 1], path[i])) list.push({ id: freshId(list, 'wire'), type: 'wire', from: path[i - 1], to: path[i] });
   return list;
@@ -137,7 +146,7 @@ function withPath(parts: Part[], path: At[]): Part[] {
 // ---- tidying up
 
 /** Drops wires of no length and copies, and makes one wire of two that meet in a straight line at one of `points`. */
-function tidy(parts: Part[], points: At[]): Part[] {
+export function tidy(parts: Part[], points: At[]): Part[] {
   const seen = new Set<string>();
   let list = parts.filter((p) => {
     if (!isWire(p)) return true;
@@ -155,7 +164,7 @@ function tidy(parts: Part[], points: At[]): Part[] {
 }
 
 /** Joins an end that was put on the middle of a wire, by making two wires of it. `only` limits which wires, and gains the new ones. */
-function split(parts: Part[], at: At, only?: Set<Part>): Part[] {
+export function split(parts: Part[], at: At, only?: Set<Part>): Part[] {
   const list: Part[] = [];
   const ids = [...parts];
   for (const p of parts) {
@@ -250,9 +259,10 @@ export function movePart(parts: Part[], id: string, dx: number, dy: number): Par
 }
 
 export const canTurn = (p: Part) => p.type !== 'timer' && p.type !== 'decoder' && p.type !== 'driver' && p.type !== 'wire' && p.type !== 'text';
-/** A quarter turn clockwise: about its end for a part that has one, or else about its middle. */
+/** A half turn for a block, which faces left or right. For the rest, a quarter turn clockwise: about its end for a part that has one, or else about its middle. */
 export function turned(p: Part): Part {
   if (!canTurn(p)) return p;
+  if (p.type === 'block') return { ...p, from: p.to, to: p.from }; // which keeps its inputs in order
   const [cx, cy] = ends(p).length === 1 ? p.from : [snap((p.from[0] + p.to[0]) / 2), snap((p.from[1] + p.to[1]) / 2)];
   const turn = ([x, y]: At): At => [cx - (y - cy), cy + (x - cx)];
   return { ...p, from: turn(p.from), to: turn(p.to) };

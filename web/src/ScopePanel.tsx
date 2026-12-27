@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { usePaint } from './canvas';
 import { type Editor, WINDOWS, useEditor } from './editor';
+import { hasBlocks } from './schematic';
 import { type Compare, drawScope } from './scope';
 import { pageTheme } from './theme';
 
@@ -8,7 +9,7 @@ const COMPARE: [Compare, string][] = [['ideal', 'Ideal'], ['component', 'Compone
 
 export function Scope({ editor }: { editor: Editor }) {
   const s = useEditor(editor), canvas = useRef<HTMLCanvasElement>(null), hover = useRef<number | null>(null);
-  const blocks = !s.project.schematic;
+  const blocks = !s.project.schematic || hasBlocks(s.project.schematic);
   usePaint(canvas, (g, width, height) => {
     const { project, compare, xy, window } = editor.state;
     drawScope(g, 0, 4, width, height - 4, project, editor.run, pageTheme(), { compare, xy, window, hover: hover.current });

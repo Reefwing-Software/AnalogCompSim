@@ -211,7 +211,7 @@ test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
 
 test('runs a reflex circuit, works its button and changes a value', async ({ page }) => {
   await page.getByLabel('New project or example').selectOption('Reflex monostable');
-  await expect(page.getByRole('navigation', { name: 'Add a block' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Add' }).getByRole('button', { name: 'Parts' })).toHaveAttribute('aria-pressed', 'true');
   const button = inspector(page).getByRole('button', { name: 'Push button' });
   await button.dispatchEvent('pointerdown', { pointerId: 1 });
   await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -296,7 +296,7 @@ const savedParts = async (page: Page): Promise<SavedPart[]> => (await saved(page
 
 test('draws a circuit from an empty one with the mouse, and undoes it', async ({ page }) => {
   await page.getByLabel('New project or example').selectOption('Empty circuit');
-  await expect(page.getByText('Choose a part on the left to begin.')).toBeVisible();
+  await expect(page.getByText('Choose a block or a part on the left to begin.')).toBeVisible();
   // A new part goes to the middle of the view.
   await page.getByTitle('Add resistor').click();
   const box = (await page.locator('#stage canvas').boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -485,4 +485,71 @@ test('changes the temperature and noise, and shows the error they cause', async 
   await page.getByLabel('New project or example').selectOption('Spiking neuron');
   await expect(inspector(page).getByLabel('Noise')).toBeVisible();
   await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveCount(0);
+});
+
+test('mixes blocks and components in one design', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  const add = page.getByRole('navigation', { name: 'Add' }), before = (await saved(page)).blocks.length;
+  await add.getByRole('button', { name: 'Parts' }).click();
+  await add.getByRole('button', { name: 'LED' }).click();
+  // The diagram is now a drawn circuit with the same blocks and one LED.
+  const parts = await savedParts(page);
+  expect(parts.filter((p) => p.type === 'block')).toHaveLength(before);
+  expect(parts.filter((p) => p.type === 'led')).toHaveLength(1);
+  await page.getByLabel('Colour').selectOption({ label: 'Blue' });
+  expect((await savedParts(page)).find((p) => p.type === 'led')).toMatchObject({ colour: 'blue' });
+  await add.getByRole('button', { name: 'PNP' }).click();
+  expect((await savedParts(page)).find((p) => p.type === 'transistor')).toMatchObject({ pnp: true });
+  await add.getByRole('button', { name: 'Blocks' }).click();
+  await add.getByRole('button', { name: 'Inverter' }).click();
+  expect((await savedParts(page)).filter((p) => p.type === 'block')).toHaveLength(before + 1);
+  for (let i = 0; i < 4; ++i) await page.getByRole('button', { name: 'Undo' }).click();
+  expect((await saved(page)).blocks).toHaveLength(before);
+
+  // The example runs, compares both levels and exports.
+  await page.getByLabel('New project or example').selectOption('Drive level lamps');
+  await page.getByRole('button', { name: 'Both' }).click();
+  await expect(page.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' }), file = page.waitForEvent('download');
+  await expect(dialog.getByRole('row', { name: /Yellow LED/ })).toContainText('C2287');
+  await expect(dialog.getByRole('row', { name: /TL072CDR/ })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save schematic' }).click();
+  expect(JSON.parse(await readFile(await (await file).path(), 'utf8')).schematics[0].dataStr.shape.length).toBeGreaterThan(80);
+});
+
+test('shows the components behind a line of the parts list', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Drive level lamps');
+  await inspector(page).getByRole('button', { name: 'LED, details' }).click();
+  const leds = page.getByRole('dialog', { name: 'LED' });
+  await expect(leds.getByRole('region')).toHaveCount(3);
+  await expect(leds.getByRole('region', { name: 'KT-0603R' })).toContainText('C2286');
+  // A use selects its part in the drawing.
+  await leds.getByTitle('Select D2').click();
+  await expect(leds).toHaveCount(0);
+  await expect(inspector(page).getByRole('heading', { name: 'D2' })).toBeVisible();
+  await inspector(page).getByRole('button', { name: 'Part details' }).click();
+  await expect(page.getByRole('dialog', { name: 'D2' }).getByRole('region')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // The lists of a block diagram and of one block.
+  await page.getByLabel('New project or example').selectOption('Lorenz attractor');
+  await inspector(page).getByRole('button', { name: 'Multiplier chips, details' }).click();
+  const chips = page.getByRole('dialog', { name: 'Multiplier chips' });
+  await expect(chips).toContainText('AD633JRZ-R7');
+  await chips.getByTitle(/^Select/).first().click();
+  await inspector(page).getByRole('button', { name: 'U1, details' }).click();
+  await expect(page.getByRole('dialog').getByRole('region')).toHaveCount(1);
+});
+
+test('exports the bill of materials as CSV, text and PDF', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await inspector(page).getByRole('button', { name: 'Export BOM' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export BOM' });
+  const save = async (kind: string) => { const file = page.waitForEvent('download'); await dialog.getByRole('button', { name: `Save ${kind}` }).click(); const f = await file; return [f.suggestedFilename(), await readFile(await f.path(), 'utf8')]; };
+  const [csvName, csv] = await save('CSV'), [textName, text] = await save('text'), [pdfName, pdf] = await save('PDF');
+  expect([csvName, textName, pdfName].map((n) => n.replace(/^.*-bom/, ''))).toEqual(['.csv', '.txt', '.pdf']);
+  for (const content of [csv, text, pdf]) expect(content).toContain('C67473');
+  expect(pdf.startsWith('%PDF-1.4')).toBe(true);
+  await expect(dialog.getByRole('status')).toHaveText(`Saved ${pdfName}.`);
 });

@@ -24,21 +24,22 @@ canvas { display: block; width: 100%; height: 100%; }
 /* One screen from 640 px up: only the panels scroll. */
 #app {
   height: 100%; min-height: 500px; display: grid;
-  grid-template: auto minmax(0, 1fr) 34% / 96px minmax(0, 1fr) 296px;
+  grid-template: auto minmax(0, 1fr) 34% / 136px minmax(0, 1fr) 296px;
   grid-template-areas: 'head head head' 'rail stage side' 'rail scope side';
 }
-#app.schematic { grid-template-columns: 136px minmax(0, 1fr) 296px; }
 header { grid-area: head; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 h1 { font-size: 17px; font-weight: 600; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .title { font-weight: 400; color: var(--dim); margin-left: 12px; }
 header select { width: 84px; }
 kbd { font: inherit; color: var(--dim); margin-left: 6px; }
 
-nav { grid-area: rail; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; padding: 8px 6px; overflow: auto; }
+nav { grid-area: rail; background: var(--panel); border-right: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 4px; padding: 8px 6px; overflow: auto; }
 nav button { border-color: transparent; background: none; padding: 6px 0; font-size: 13px; display: grid; justify-items: center; gap: 2px; min-height: 60px; flex: none; }
 nav button:hover { background: var(--bg); border-color: var(--line); }
 nav button[aria-pressed='true'] { background: var(--ink); }
-.schematic nav { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+nav .segment { grid-column: 1 / -1; margin-bottom: 4px; }
+nav .segment button { flex: 1; align-content: center; min-height: 36px; padding: 0 2px; border-color: var(--line); background: var(--bg); }
+nav .segment button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); }
 nav svg { width: 38px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
 
 #stage { grid-area: stage; position: relative; overflow: hidden; }
@@ -90,18 +91,36 @@ dialog::backdrop { background: #0006; }
 #results button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; border-color: transparent; text-align: left; }
 #results span { color: var(--dim); font-size: 14px; }
 #results [aria-selected='true'] { background: var(--panel); border-color: var(--line); }
-#figure > div, #board > div, #truth > div { padding: 18px; display: grid; gap: 12px; }
-#figure h2, #figure p, #board h2, #board p, #truth h2, #truth p { margin: 0; }
-#figure p, #board p, #truth p { color: var(--dim); min-height: 1.45em; }
+#figure > div, dialog.parts > div, #truth > div { padding: 18px; display: grid; gap: 12px; }
+#figure h2, #figure p, dialog.parts h2, dialog.parts p, #truth h2, #truth p { margin: 0; }
+#figure p, dialog.parts p, #truth p { color: var(--dim); min-height: 1.45em; }
 #figure img { width: 100%; max-height: 44vh; object-fit: contain; border: 1px solid var(--line); background: #fff; }
-#board { width: min(760px, calc(100vw - 24px)); }
-#board ul { margin: 0; padding-left: 20px; }
-#board .table { max-height: 38vh; overflow: auto; }
-#board td:not(:last-child) { text-align: left; padding-right: 12px; }
-#board th { padding-right: 12px; }
-#board thead th { font-weight: 600; border: 0; position: sticky; top: 0; background: var(--bg); }
-#board thead th:last-child { text-align: right; padding-right: 0; }
-#board a { color: var(--focus); }
+dialog.parts { width: min(760px, calc(100vw - 24px)); }
+dialog.parts ul { margin: 0; padding-left: 20px; }
+dialog.parts .table { max-height: 38vh; overflow: auto; }
+dialog.parts td:not(:last-child) { text-align: left; padding-right: 12px; }
+dialog.parts th { padding-right: 12px; }
+dialog.parts thead th { font-weight: 600; border: 0; position: sticky; top: 0; background: var(--bg); }
+dialog.parts thead th:last-child { text-align: right; padding-right: 0; }
+dialog.parts a { color: var(--focus); }
+dialog .head { justify-content: space-between; align-items: center; flex-wrap: nowrap; }
+.cards { max-height: 56vh; overflow: auto; }
+.cards section { border-top: 1px solid var(--line); padding: 12px 0; display: grid; gap: 8px; }
+.cards h3 { font-size: 16px; font-weight: 600; margin: 0; }
+.cards h3 span { font-weight: 400; color: var(--dim); }
+.cards dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 16px; font-size: 14px; }
+.cards dt { color: var(--dim); font-size: 13px; }
+.cards dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+dialog.parts .cards ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; }
+.cards ul button { width: 100%; min-height: 36px; padding: 4px 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; font-size: 14px; line-height: 1.25; }
+.cards ul button span:last-child { color: var(--dim); }
+/* A line of a parts list opens its details. The button covers the whole line. */
+aside tr.opens { position: relative; }
+aside tr.opens:hover { background: var(--bg); }
+aside tr.opens button { all: unset; cursor: pointer; }
+aside tr.opens button::after { content: ''; position: absolute; inset: 0; }
+aside tr.opens button:focus-visible::after { outline: 2px solid var(--focus); outline-offset: -2px; }
+aside tr.opens td::after { content: '›'; color: var(--dim); margin-left: 8px; }
 #truth { width: min(960px, calc(100vw - 24px)); }
 #truth .table { max-height: 56vh; overflow: auto; border: 1px solid var(--line); border-radius: 6px; }
 #truth th, #truth td { text-align: center; padding: 5px 10px; white-space: nowrap; }
@@ -113,11 +132,10 @@ dialog::backdrop { background: #0006; }
 .actions.wide { grid-template-columns: 1fr; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; }
 
-@media (max-width: 1180px) { kbd { display: none; } #app { grid-template-columns: 92px minmax(0, 1fr) 250px; } #app.schematic { grid-template-columns: 124px minmax(0, 1fr) 250px; } }
+@media (max-width: 1180px) { kbd { display: none; } #app { grid-template-columns: 124px minmax(0, 1fr) 250px; } }
 @media (max-width: 940px) {
-  #app { grid-template: auto minmax(0, 1fr) 36% / 88px minmax(0, 1fr) 232px; grid-template-areas: 'head head head' 'rail stage side' 'scope scope scope'; }
-  #app.schematic { grid-template-columns: 120px minmax(0, 1fr) 232px; }
-  .schematic nav button { font-size: 12px; }
+  #app { grid-template: auto minmax(0, 1fr) 36% / 120px minmax(0, 1fr) 232px; grid-template-areas: 'head head head' 'rail stage side' 'scope scope scope'; }
+  nav button { font-size: 12px; }
   .title, .zoom { display: none; }
   header { gap: 5px; padding: 8px; }
   h1 { font-size: 15px; }
@@ -136,9 +154,8 @@ dialog::backdrop { background: #0006; }
 @media (max-width: 640px) {
   html, body, #root { height: auto; }
   #app { height: auto; grid-template: auto auto min(56vh, 460px) 320px auto / minmax(0, 1fr); grid-template-areas: 'head' 'rail' 'stage' 'scope' 'side'; }
-  #app.schematic { grid-template-columns: minmax(0, 1fr); }
-  .schematic nav { display: flex; }
-  nav { flex-direction: row; border: 0; border-bottom: 1px solid var(--line); }
+  nav { display: flex; border: 0; border-bottom: 1px solid var(--line); }
   nav button { min-width: 80px; }
+  nav .segment { margin: 0; flex: none; align-items: center; }
   aside { border: 0; border-top: 1px solid var(--line); padding: 16px; }
 }

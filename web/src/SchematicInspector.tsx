@@ -1,12 +1,14 @@
 // The side panel for a circuit drawn part by part.
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { boardProblem } from './circuitBoard';
-import { Choice, ConditionFields, NameField, NumberField, Table } from './Inspector';
+import { groupOf, partCounts } from './details';
+import { type Actions, BlockPanel, Choice, ConditionFields, NameField, NumberField, Table } from './Inspector';
 import { reading } from './drawSchematic';
 import { type Editor, useEditor } from './editor';
 import { LIMITS } from './project';
 import { SchematicRunner } from './runner';
-import { MOSFETS, PART_NAMES, type Part, type PartOf, type Schematic, netTitle, netsOf, titleOf } from './schematic';
+import { partTotals } from './circuit';
+import { LEDS, type LedColour, MOSFETS, PART_NAMES, type Part, type PartOf, type Schematic, blockOf, blocksOf, netTitle, netsOf, titleOf } from './schematic';
 import { noTable } from './truth';
 import { canTurn } from './wiring';
 
@@ -58,6 +60,12 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
   const name = (value: string) => <NameField value={value} longest={40} onChange={(v) => edit({ name: v })} />;
   switch (p.type) {
     case 'resistor': return scaled('Resistance', 'Ω', 'ohms', p.ohms, LIMITS.ohms);
+    case 'led': return (
+      <>
+        <Choice<LedColour> label="Colour" value={p.colour} options={(Object.keys(LEDS) as LedColour[]).map((c) => [c, LEDS[c].name])} onChange={(colour) => edit({ colour })} />
+        <p>About {LEDS[p.colour].volts} V across it at 5 mA. It takes up to {LEDS[p.colour].amps * 1e3} mA, so put a resistor in series.</p>
+      </>
+    );
     case 'pot': return <>{name(p.name)}{scaled('Track', 'Ω', 'ohms', p.ohms, LIMITS.ohms)}</>;
     case 'label': return <><NameField value={p.name} longest={40} onChange={(name) => edit({ name })} /><p>Labels with the same name are joined.</p></>;
     case 'switch': return <>{name(p.name)}<Choice label="Works as" value={p.momentary ? 1 : 0} options={[[0, 'Switch'], [1, 'Push button']]} onChange={(v) => edit({ momentary: v === 1, closed: false })} /><Choice label="On the board" value={p.offBoard ? 1 : 0} options={[[0, 'The part'], [1, 'A connector']]} onChange={(v) => edit({ offBoard: v === 1 })} /></>;
@@ -135,18 +143,9 @@ function Reading({ editor, part }: { editor: Editor; part: Part }) {
   return editor.run instanceof SchematicRunner && !editor.run.error ? <p>{reading(part, editor.run)}</p> : null;
 }
 
-const count = ({ parts }: Schematic) => {
-  const totals = new Map<string, number>();
-  for (const p of parts) {
-    if (['wire', 'ground', 'label', 'text', 'output', 'input', 'rail'].includes(p.type)) continue;
-    const name = p.type !== 'gate' ? PART_NAMES[p.type] : p.kind === 'and' && p.invert && p.inputs === 1 ? 'Inverter' : `${p.kind === 'xor' ? 'X' : p.invert ? 'N' : ''}${p.kind === 'and' ? 'AND' : 'OR'} gate`;
-    totals.set(name, (totals.get(name) ?? 0) + 1);
-  }
-  return [...totals];
-};
-
-export function SchematicInspector({ editor, onTruth, onBoard }: { editor: Editor; onTruth: () => void; onBoard: () => void }) {
+export function SchematicInspector({ editor, onTruth, onBoard, onBom, onDetails }: { editor: Editor; onTruth: () => void } & Actions) {
   const s = useEditor(editor), { project } = s, schematic = project.schematic!, p = editor.selectedPart;
+  if (p?.type === 'block') return <aside aria-label="Inspector"><BlockPanel block={blockOf(p)} editor={editor} probe={editor.netOf(p.id) ?? 'gnd'} onDetails={onDetails} /></aside>;
   if (p) {
     const nets = netsOf(schematic), title = titleOf(p, nets), net = editor.netOf(p.id), probed = !!net && project.probes.includes(net);
     return (
@@ -160,26 +159,29 @@ export function SchematicInspector({ editor, onTruth, onBoard }: { editor: Edito
           {(p.type === 'transistor' || p.type === 'mosfet') && <button title="Its wires stay joined" onClick={() => editor.swap()}>{p.type === 'mosfet' ? 'Use a bipolar' : 'Use a MOSFET'}</button>}
           {canTurn(p) && <button title="Turn a quarter turn (R)" onClick={() => editor.turn()}>Turn</button>}
           {(p.type === 'transistor' || p.type === 'mosfet' || p.type === 'opamp') && <button title={`Exchange the places of the ${p.type === 'opamp' ? 'inputs' : p.type === 'mosfet' ? 'drain and source' : 'collector and emitter'}`} onClick={() => editor.flip()}>Flip</button>}
+          {groupOf(p) && <button title="The component on the board" onClick={() => onDetails({ title, owner: p.id })}>Part details</button>}
           <button title="Delete this part (Delete)" onClick={() => editor.remove()}>Delete</button>
           {net && <button aria-pressed={probed} title={netTitle(schematic, net)} onClick={() => editor.toggleProbe(net)}>{probed ? 'Shown in scope' : 'Show in scope'}</button>}
         </div>
       </aside>
     );
   }
-  const reason = noTable(schematic), problem = boardProblem(project);
+  const reason = noTable(schematic), blocks = blocksOf(schematic), problem = boardProblem(project);
   return (
     <aside aria-label="Inspector">
       <h2>{project.name}</h2>
       <NameField value={project.name} longest={40} onChange={(v) => editor.change({ ...project, name: v })} />
       <Controls editor={editor} schematic={schematic} />
       {!reason && <div className="actions wide"><button disabled={!!s.problem} onClick={onTruth}>Truth table</button></div>}
-      <ConditionFields editor={editor} />
+      <ConditionFields editor={editor} temperature={blocks.length > 0} />
       <h3>Parts</h3>
-      <Table rows={count(schematic)} />
-      <div className="actions wide"><button disabled={!!s.problem || !!problem} onClick={onBoard}>Export to EasyEDA</button></div>
+      <Table rows={partCounts(schematic)} onOpen={(group) => onDetails({ title: group, group, inBlock: false })} />
+      {blocks.length > 0 && <><h3>Inside the blocks</h3><Table rows={partTotals(blocks).filter(([, n]) => n)} onOpen={(group) => onDetails({ title: group, group, inBlock: true })} /></>}
+      <div className="actions wide"><button disabled={!!s.problem || !!problem} onClick={onBoard}>Export to EasyEDA</button><button disabled={!!s.problem || !!problem} onClick={onBom}>Export BOM</button></div>
       {problem && <small>{problem}</small>}
       <small>Drag a part to move it. Its wires follow. Drag from the end of a part to draw a wire, or choose Wire to start anywhere.</small>
-      <small>Click an input or a switch to change it. Click any other part to see its values.</small>
+      {blocks.length > 0 && <small>Double-click a block to open it. The temperature and Vary parts change the parts inside blocks only.</small>}
+      <small>Click an input or a switch to change it. Click any other part to see its values, or a line of the list for its components.</small>
     </aside>
   );
 }
