@@ -125,6 +125,7 @@ function rebuild(project: Project, board: CircuitBoard) {
     else if (value === 'Push button') { expect([pins[2], pins[4]]).toEqual([pins[1], pins[3]]); elements.push({ id: ref, type: 'switch', nodes: [n(1), n(3)], closed: switches.get(ref)!.closed }); }
     else if (value === 'DIP switch x4') for (const k of [1, 2, 3, 4]) { if (pins[k] !== 'GND' || pins[9 - k] !== 'GND') elements.push({ id: `${ref}.${k}`, type: 'switch', nodes: [n(k), n(9 - k)], closed: switches.get(`${ref}.${k}`)!.closed }); }
     else if (value === 'Screw terminal') { const { from: _f, to: _t, id: _i, ...rest } = motor!; elements.push({ ...rest, id: 'motor', nodes: [n(1), n(2)] }); }
+    else if (switches.has(ref)) elements.push({ id: ref, type: 'switch', nodes: [n(1), n(2)], closed: switches.get(ref)!.closed });
     else if (!value.startsWith('Header')) throw new Error(`${ref} is ${value}`);
   }
   return { elements, drive, switches, parts };
@@ -145,7 +146,7 @@ describe('EasyEDA schematic of a drawn circuit', () => {
     if (name in REFLEXES) expect(alone.sort()).toEqual(board.parts.flatMap((q) => Object.entries(q.pins).filter(([, n]) => n.startsWith(OPEN)).map(([pin]) => `${q.ref}.${pin}`)).sort());
   });
 
-  test.each(all.filter(([, p]) => s(p).parts.some((q) => q.type === 'gate')))('%s: the file has the same truth table as the drawing', (_, project) => {
+  test.each(all.filter(([, p]) => s(p).parts.some((q) => q.type === 'gate') && !s(p).parts.some((q) => q.type === 'timer')))('%s: the file has the same truth table as the drawing', (_, project) => {
     const board = makeCircuitBoard(project), { elements, switches } = rebuild(project, board), nets = netsOf(s(project));
     const drivers = s(project).parts.filter((q) => q.type === 'input' || q.type === 'switch' || (q.type === 'rail' && q.shape !== 'constant'));
     const drawn = schematicCircuit(s(project)).circuit;
@@ -191,12 +192,51 @@ describe('EasyEDA schematic of a drawn circuit', () => {
   });
 });
 
+describe('the reflex shield as one board', () => {
+  const project = REFLEXES['Reflex shield'], board = makeCircuitBoard(project);
+  test('the file behaves as the drawing does while sensors come and go', () => {
+    const { elements, switches } = rebuild(project, board), drawn = schematicCircuit(s(project)).circuit, nets = netsOf(s(project));
+    const names = ['ENABLE_1', 'ENABLE_4', 'FREEZE_REQ', 'AVOID_L_REQ', 'AVOID_R_REQ', 'APP_L_REQ', 'APP_R_REQ', 'PWM', 'EN_L', 'DIR_L', 'EN_R', 'DIR_R'];
+    const label = (name: string) => s(project).parts.find((q) => q.type === 'label' && q.name === name)!.from;
+    const file = engine.simulate({ elements, step: drawn.step }), original = engine.simulate(drawn), seen = new Set<string>();
+    const all = [...switches].map(([pin, q]) => ({ pin, id: q.id, name: q.name, closed: q.closed }));
+    expect(all).toHaveLength(20);
+    let seed = 3;
+    const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    for (let k = 0; k < 120; ++k) {
+      const sensor = `SENSOR_${1 + random(4)}`, one = random(3) ? all.find((q) => q.name === sensor)! : all[random(all.length)];
+      one.closed = !one.closed;
+      file.set(one.pin, 'closed', Number(one.closed)); original.set(one.id, 'closed', Number(one.closed));
+      const samples = 200 + random(400);
+      file.run({ samples: 1, stride: samples, probes: [] }); original.run({ samples: 1, stride: samples, probes: [] });
+      // An edge of a timer can fall a few steps apart in the two, because capacitors stand beside other nets.
+      const levels = names.map((name) => [file.voltage(board.net(label(name))) > 2.5, original.voltage(nets.at(label(name))!) > 2.5] as const);
+      expect(levels.map(([a]) => a), `step ${k}`).toEqual(levels.map(([, b]) => b));
+      levels.forEach(([a], i) => seen.add(`${names[i]} ${a}`));
+    }
+    expect([...seen].sort()).toEqual(names.flatMap((n) => [`${n} false`, `${n} true`]).sort());
+  }, 30_000);
+  test('sensors, motors and power have connectors, and what joins the sheets has none', () => {
+    expect(board.headers.map((h) => [h.title, h.signals.map((x) => x.name)])).toEqual([['Outputs', ['EN_L', 'DIR_L', 'EN_R', 'DIR_R']]]);
+    expect(board.notes.join('\n')).toMatch(/SENSOR_1, SENSOR_2, SENSOR_3 and SENSOR_4 connect to the headers J1, J2, J3 and J4\./);
+    expect(board.notes.filter((n) => /pin 7/.test(n))).toEqual([expect.stringMatching(/^C\d+, C\d+, C\d+ and C\d+ \(10 µF\) empty straight through/)]);
+    const values = new Map(partsList(board).map((l) => [l.part.value, l.refs.length]));
+    expect(['TLC555', 'DIP switch x4', '74HC04', '74HC08', '74HC32', 'Push button', 'Screw terminal'].map((v) => values.get(v) ?? 0)).toEqual([5, 4, 3, 13, 5, 0, 0]);
+  });
+  test('each nerve has a DIP switch of its own', () => {
+    for (let n = 1; n <= 4; ++n) {
+      const units = s(project).parts.flatMap((q) => { const u = board.drawn.get(q.id); return q.type === 'switch' && !q.offBoard && q.name.endsWith(`_${n}`) && u && 'chip' in u ? [u.chip.ref] : []; });
+      expect(units).toEqual(Array(4).fill(`SW${n}`));
+    }
+  });
+});
+
 describe('circuits that were edited', () => {
   test('any of them exports, and connects the pins it should', () => {
     let seed = 7, count = 0;
     const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
     const step = () => (random(9) - 4) * 8;
-    for (const [name, { schematic }] of Object.entries(REFLEXES)) for (let round = 0; round < 12; ++round) {
+    for (const [name, { schematic }] of Object.entries(REFLEXES)) for (let round = 0; round < (name === 'Reflex shield' ? 2 : 12); ++round) {
       let { parts } = schematic!;
       for (let k = 0; k < 8; ++k) {
         const p = parts[random(parts.length)], q = parts[random(parts.length)], what = random(6);
@@ -210,7 +250,7 @@ describe('circuits that were edited', () => {
       expect(pinSets([...read.parts].map(([ref, x]) => [ref, x.pins])), `${name}, round ${round}`).toEqual(pinSets(board.parts.map((x) => [x.ref, x.pins])));
     }
     expect(count).toBeGreaterThan(50);
-  });
+  }, 30_000);
 });
 
 describe('board of a drawn circuit', () => {

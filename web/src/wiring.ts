@@ -1,7 +1,7 @@
 // Edits to a circuit drawn part by part. Parts join where their ends meet, so an edit that moves an end also moves,
 // adds or removes wires to keep what was joined. Every function returns a new list of parts.
 import type { Box } from './geometry';
-import { MOSFETS, PREFIX, type Part, type PartType, endUsed, ends } from './schematic';
+import { MOSFETS, PREFIX, type Part, type PartType, endUsed, ends, textBox } from './schematic';
 
 export type At = [x: number, y: number];
 type Segment = readonly [from: At, to: At];
@@ -18,7 +18,7 @@ const isWire = (p: Part): p is WirePart => p.type === 'wire';
 
 export const PALETTE = {
   resistor: 'Resistor', capacitor: 'Capacitor', diode: 'Diode', npn: 'NPN', nmos: 'MOSFET', pot: 'Pot', switch: 'Switch', button: 'Button',
-  input: 'Input', gate: 'Gate', timer: '555', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label',
+  input: 'Input', gate: 'Gate', timer: '555', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
 } as const;
 export type Choice = keyof typeof PALETTE;
 export const CHOICES = Object.keys(PALETTE) as Choice[];
@@ -48,6 +48,7 @@ function newPart(choice: Choice, parts: Part[]): Part {
     case 'motor': return { ...make('motor', 0, 64), type: 'motor', henries: 0.5, ohms: 1, torque: 0.15, emf: 0.15, inertia: 0.02, friction: 0.05 };
     case 'supply': return { ...make('rail', 0, -32), type: 'rail', shape: 'constant', volts: 5, amplitude: 0, hertz: 100, duty: 0.5 };
     case 'ground': return { ...make('ground', 0, 24), type: 'ground' };
+    case 'text': return { ...make('text', 32), type: 'text', text: 'Text', size: 16 };
     case 'label': {
       const names = new Set(parts.map((p) => (p.type === 'label' ? p.name : '')));
       let n = 1;
@@ -59,6 +60,7 @@ function newPart(choice: Choice, parts: Part[]): Part {
 
 /** The space a part takes up, without its leads' last few units. */
 export function bodyBox(p: Part): Box {
+  if (p.type === 'text') return textBox(p);
   const points: At[] = p.type === 'timer' ? [p.from, [p.from[0] + 4 * p.pitch, p.from[1] + 4 * p.pitch] as At] : [...ends(p), p.to];
   // Text and symbols past the end of a part.
   const [dx, dy] = [Math.sign(p.to[0] - p.from[0]), Math.sign(p.to[1] - p.from[1])];
@@ -244,7 +246,7 @@ export function movePart(parts: Part[], id: string, dx: number, dy: number): Par
   return p && (dx || dy) ? reshape(parts, id, shifted(p, dx, dy)) : parts;
 }
 
-export const canTurn = (p: Part) => p.type !== 'timer' && p.type !== 'wire';
+export const canTurn = (p: Part) => p.type !== 'timer' && p.type !== 'wire' && p.type !== 'text';
 /** A quarter turn clockwise: about its end for a part that has one, or else about its middle. */
 export function turned(p: Part): Part {
   if (!canTurn(p)) return p;

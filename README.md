@@ -2,7 +2,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, and other Falstad files open if they use the same kinds of part. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into one shield with four nerves, and other Falstad files open if they use the same kinds of part. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
 
 ## Try it
 
@@ -30,6 +30,25 @@ Choose a reflex circuit from the **New** menu, or open a text file saved by the 
 | Motor arbitration | Combines the requests into directions |
 | PWM generator | A 555 timer sets the speed of a motor |
 | H-bridge driver | Gives the left motors their enable and direction |
+| Reflex shield | All of them as one board, with four nerves and both motor groups |
+
+### Reflex shield
+
+`web/src/shield.ts` builds the shield from the six unchanged files. Each nerve has its own one-shot, DIP switch and request gates. Labels with the same name join the sheets. Three things differ from the separate circuits:
+
+- OR gates combine the requests of the four nerves. The article describes this stage, but no file holds it.
+- The H-bridge driver is there twice, for the left and right motors.
+- The PWM generator keeps its timer and leaves out its transistor and motor, because the shield drives H-bridges.
+
+The nerves start as avoid left, avoid right, approach left and freeze. Hold a sensor in the panel to see the motors respond. The tests compare the motion with the article for sets of sensors, classes and sides, and work the exported board beside the drawing.
+
+Before you build it:
+
+- The one-shots keep the 11 ms pulse of their file. The PWM period is 9.4 ms, so a short touch gives the motors only one or two pulses. The pulse lasts 1.1 RC, so 47 kΩ in place of the 1 kΩ timing resistor gives about 0.5 s.
+- It takes 21 logic chips and five timers.
+- The outputs are logic levels for a separate motor driver. The simulation does not cover the driver, gate delays or the state at power-up.
+
+### Drawing and editing
 
 Choose **Empty circuit** to draw your own.
 
@@ -50,7 +69,7 @@ The files can hold resistors, capacitors, diodes, bipolar transistors, N-channel
 
 MOSFETs start with the typical values of the AO3400A and AO3401A, which are also the parts the EasyEDA export uses. The model has no gate charge, so it does not show switching losses.
 
-**Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. The circuit needs a single supply from 3 V to 6 V. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
+**Export to EasyEDA** keeps the layout of the drawing and replaces each part with one that LCSC stocks. Gates are packed into 74HC chips and switches into a DIP switch. A supply connector, decoupling capacitors, connectors for the inputs and outputs, and resistors that hold open inputs low are added below the drawing. A label that is on the drawing more than once joins its parts and gets no connector. A switch can be set to be a connector on the board, for a sensor on a cable. The circuit needs a single supply from 3 V to 6 V. The tests read each exported file back and compare its truth table or timing with the simulated circuit.
 
 ## Planned features
 

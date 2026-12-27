@@ -350,3 +350,39 @@ test('changes the timing parts of the one-shot', async ({ page }) => {
   await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).not.toContainText('150 mA');
 });
+
+test('works a sensor of the reflex shield and exports it as one board', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Reflex shield');
+  const canvas = page.getByLabel(/^Circuit diagram/), sensor = inspector(page).getByRole('button', { name: 'SENSOR_2' });
+  // The sensors are the first controls, above the sixteen DIP switches.
+  await expect(inspector(page).locator('.switches button').first()).toContainText('SENSOR_1');
+  await sensor.dispatchEvent('pointerdown', { pointerId: 1 });
+  await expect(sensor).toHaveAttribute('aria-pressed', 'true');
+  await sensor.dispatchEvent('pointerup', { pointerId: 1 });
+  await expect(canvas).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+
+  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
+  await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('SENSOR_1, SENSOR_2, SENSOR_3 and SENSOR_4 connect to the headers J1, J2, J3 and J4.');
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save schematic' }).click();
+  expect((await download).suggestedFilename()).toBe('reflex-shield-easyeda.json');
+});
+
+test('puts words on a drawing and moves a switch off the board', async ({ page }) => {
+  await page.getByLabel('New project or example').selectOption('Empty circuit');
+  await page.getByTitle('Add text', { exact: true }).click();
+  await inspector(page).getByLabel('Words').fill('Whisker input');
+  await page.keyboard.press('Enter');
+  await inspector(page).getByLabel('Size').fill('24');
+  await page.keyboard.press('Enter');
+  await expect(inspector(page).getByRole('heading', { name: 'Whisker input' })).toBeVisible();
+  await page.getByTitle('Add button', { exact: true }).click();
+  await inspector(page).getByLabel('On the board').selectOption({ label: 'A connector' });
+  const parts = await savedParts(page);
+  expect(parts.find((p) => p.type === 'text')).toMatchObject({ text: 'Whisker input', size: 24 });
+  expect(parts.find((p) => p.type === 'switch')).toMatchObject({ momentary: true, offBoard: true });
+  await page.reload();
+  expect(await savedParts(page)).toEqual(parts);
+});

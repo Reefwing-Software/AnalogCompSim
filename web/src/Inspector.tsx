@@ -32,13 +32,13 @@ export function NumberField({ label, value, limits: [low, high], step, onChange 
     </div>
   );
 }
-export function NameField({ value, longest = 18, onChange }: { value: string; longest?: number; onChange: (v: string) => void }) {
+export function NameField({ label = 'Name', value, longest = 18, onChange }: { label?: string; value: string; longest?: number; onChange: (v: string) => void }) {
   const id = useId(), [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const apply = () => { const v = text.trim(); if (v && v !== value) onChange(v); else setText(value); };
   return (
     <div className="field wide">
-      <label htmlFor={id}>Name</label>
+      <label htmlFor={id}>{label}</label>
       <input id={id} type="text" maxLength={longest} value={text} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === 'Enter') apply(); }} />
     </div>
   );

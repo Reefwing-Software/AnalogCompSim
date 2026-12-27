@@ -133,6 +133,10 @@ function drawPart(d: Drawing, p: Exclude<Part, { type: 'wire' }>, chip: Placed |
     }
     case 'motor': { const a = length / 2; return { symbol: [line(...arc(a, 18, 0, 2 * Math.PI)), s.line([middle[0] - 6, middle[1] + 6], [middle[0] - 6, middle[1] - 6], [middle[0], middle[1] + 2], [middle[0] + 6, middle[1] - 6], [middle[0] + 6, middle[1] + 6]), ...leads(36, ['1', '2'], true)], text: beside(23) }; }
     case 'switch': {
+      if (p.offBoard) {
+        const a = (length - 24) / 2;
+        return { symbol: [line([a, -9], [a + 24, -9], [a + 24, 9], [a, 9], [a, -9]), ...leads(24, ['1', '2'], true)], text: beside(13) };
+      }
       const body = Math.min(p.momentary ? 30 : 40, length - 20), a = (length - body) / 2;
       if (!p.momentary) { const { pins } = chip as Unit; return { symbol: [line([a, 0], [a + body - 4, 9]), line([a + body, 4], [a + body, 0]), ...leads(body, [pins[0], pins[1]], true)], text: beside(12) }; }
       // The second pin of each pair is beside the first, and a wire joins them.
@@ -201,7 +205,7 @@ function timerSymbol(d: Drawing, p: PartOf<'timer'>, at: At[], net: (i: number) 
 
 export function circuitToEasyEda(board: CircuitBoard): string {
   const s = heading(board.name), d = new Drawing(s), { parts } = board.schematic;
-  const points = parts.flatMap((p) => ends(p).map((e) => e)), low = [0, 1].map((k) => Math.min(...points.map((e) => e[k])));
+  const points = parts.flatMap((p) => (p.type === 'text' ? [p.from] : ends(p))), low = [0, 1].map((k) => Math.min(...points.map((e) => e[k])));
   const fit = ([x, y]: readonly [number, number]): At => [(x - low[0]) * SCALE + LEFT + 60, (y - low[1]) * SCALE + TOP];
   const symbols = new Map<Placed, { at: At; text: At | null; shapes: string[] }>();
   const add = (chip: Placed, at: At, text: At | null, shapes: string[]) => {
@@ -213,6 +217,7 @@ export function circuitToEasyEda(board: CircuitBoard): string {
   for (const p of parts) {
     const at = ends(p).map(fit), net = (i: number) => board.net(ends(p)[i]);
     if (p.type === 'wire') { d.wire(at[0], at[1], net(0)); continue; }
+    if (p.type === 'text') { const [x, y] = fit(p.from); s.text(x, y + p.size * 0.4, p.text, Math.round(p.size * 0.9)); continue; }
     if (p.type === 'ground') { d.name(at[0], GND); continue; }
     if (p.type === 'label' || p.type === 'output' || p.type === 'rail' || p.type === 'input') {
       const left = p.to[0] < p.from[0], name = net(0);
@@ -240,17 +245,21 @@ export function circuitToEasyEda(board: CircuitBoard): string {
     if ('chip' in chip) {
       add(chip.chip, at[0], [at[0][0] - 82, at[0][1] + 30], symbol);
       s.text(text[0], text[1] + 2, `${p.type === 'switch' && p.name ? `${p.name}: ` : ''}${chip.chip.ref}${letter(chip)}`, 7);
-    } else add(chip, at[0], text, symbol);
+    } else {
+      add(chip, at[0], text, symbol);
+      if (p.type === 'switch' && p.offBoard && p.name) s.text(text[0], text[1] + 22, p.name, 7);
+    }
   }
 
   // Everything below the drawing is joined by names, so it does not take part in the checks above.
   let y = Math.max(...points.map((e) => fit(e)[1])) + 90;
   const row = (title: string) => { s.text(LEFT, y, title, 9); y += 40; };
   /** Places items from left to right, and starts a new line when the sheet is wide enough. */
+  const wide = Math.max(1100, ...points.map((e) => fit(e)[0]));
   const flow = <T>(items: T[], width: number, draw: (item: T, x: number) => number) => {
     let x = LEFT, tall = 0;
     for (const item of items) {
-      if (x > LEFT && x + width > 1100) { x = LEFT; y += tall; tall = 0; }
+      if (x > LEFT && x + width > wide) { x = LEFT; y += tall; tall = 0; }
       tall = Math.max(tall, draw(item, x));
       x += width;
     }

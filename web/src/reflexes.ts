@@ -6,8 +6,9 @@ import arbitrationText from './reflex/motor_arbitration.txt?raw';
 import monostableText from './reflex/reflex_monostable.txt?raw';
 import pwmText from './reflex/pwm_generator.txt?raw';
 import { openFalstad } from './falstad';
-import type { Project } from './project';
+import { type Project, emptyProject } from './project';
 import { netsOf } from './schematic';
+import { reflexShield } from './shield';
 
 /** Each probe is a label, or a point of the drawing where a net has no label. */
 function reflex(name: string, text: string, probes: (string | [number, number])[]): Project {
@@ -23,4 +24,8 @@ export const REFLEXES: Record<string, Project> = {
   'Motor arbitration': reflex('Motor arbitration', arbitrationText, ['DIR_L_avoid', 'DIR_R_avoid', 'AVOID_ANY', 'MOVE_ANY']),
   'PWM generator': reflex('PWM generator', pwmText, [[160, 256], [384, 208], [528, 192]]),
   'H-bridge driver': reflex('H-bridge driver', bridgeText, ['PWM', 'ENABLE', 'DIR_L']),
+  'Reflex shield': {
+    ...emptyProject(), name: 'Reflex shield', probes: ['AVOID_L_REQ', 'EN_L', 'DIR_L', 'DIR_R'],
+    schematic: { parts: reflexShield({ monostable: monostableText, classification: classificationText, bus: busText, arbitration: arbitrationText, bridge: bridgeText, pwm: pwmText }) },
+  },
 };
