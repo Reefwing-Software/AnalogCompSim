@@ -36,6 +36,21 @@ function draw(g: Pen, width: number, height: number, scale: number, run: Runner 
   drawScope(g, 8, split, w - 16, h - split - 6, p, run, t, { ...o, print });
 }
 
+/** A small picture of a project, for a list of circuits. */
+export function thumbnail(engine: Engine, project: Project, canvas: HTMLCanvasElement, t: Theme) {
+  const g = canvas.getContext('2d')!, { width, height } = canvas, run = makeRun(engine, project), flow = new Flow();
+  try {
+    run.advance(3e-3); // so that the wires have their colours
+    const quiet = { ...t, grid: 'transparent' }, camera = frame(project.schematic ? schematicBox(project.schematic) : diagramBox(project), width, height, [16, 16, 16, 16], 3);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, width, height);
+    g.translate(width / 2, height / 2);
+    g.scale(camera.zoom, camera.zoom);
+    g.translate(-camera.x, -camera.y);
+    if (run instanceof SchematicRunner) { run.shown = 'component'; drawSchematic(g, project.schematic!, run, quiet, { flow }); } else drawDiagram(g, project, run, quiet, { level: 'component', flow });
+  } finally { run.dispose(); }
+}
+
 const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; ++k) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 /** Adds the print resolution to a PNG, so page layout programs place it at the right size. */
 export function withResolution(png: Uint8Array, dpi: number): Uint8Array<ArrayBuffer> {

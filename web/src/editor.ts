@@ -13,12 +13,14 @@ import { VIEWS } from './examples';
 import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
+import { currentId, keep, keptCircuits, setCurrentId } from './store';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1, 2];
 /** Seconds of circuit time per second of viewing. */
 export const SPEEDS = [0.5e-3, 2e-3, 5e-3, 20e-3, 100e-3, 500e-3];
-const paletteFor = (p: Project) => (p.schematic ? 'parts' : 'blocks');
+/** One file holds one circuit, as JSON. */
+export const EXTENSION = '.acsim';
 const HISTORY = 100, KEY = 'analogcompsim.project';
 
 export type State = {
@@ -37,8 +39,10 @@ export type State = {
   redo: Project[];
   /** Whether a drag anywhere in a circuit draws a wire. */
   wiring: boolean;
-  /** Which list is shown on the left. */
-  palette: 'blocks' | 'parts';
+  /** The kept circuit that Save replaces, or null for one that was never saved. */
+  doc: string | null;
+  /** The project as it was last saved. */
+  saved: Project | null;
   /** Why the diagram cannot run. */
   problem: string | null;
   /** Something to tell the user, such as a file that could not be opened. */
@@ -63,8 +67,10 @@ export class Editor {
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], wiring: false, palette: paletteFor(project), problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, doc: null, saved: null, problem: this.run.error, notice: null, fit: 0,
     };
+    const kept = keptCircuits().find((k) => k.id === currentId());
+    if (kept) this.state = { ...this.state, doc: kept.id, saved: kept.text === serialise(project) ? project : null };
     this.run.advance(0.015); // so there is something to see before the first frame
   }
 
@@ -203,16 +209,17 @@ export class Editor {
   /** Works a logic input or a switch. That is using the circuit, not changing its design, so it adds no undo step. */
   operate(id: string) {
     const p = this.part(id);
-    if (p?.type === 'input') this.#show(this.#withPart(id, { on: !p.on }), {});
-    if (p?.type === 'switch' && !p.momentary) this.#show(this.#withPart(id, { closed: !p.closed }), {});
+    if (p?.type === 'input') this.#use(id, { on: !p.on });
+    if (p?.type === 'switch' && !p.momentary) this.#use(id, { closed: !p.closed });
   }
+  #use(id: string, values: object) { const project = this.#withPart(id, values); this.#show(project, this.edited ? {} : { saved: project }); }
   #pressed: { id: string; time: number } | null = null;
   /** Holds a push button down until `release`. */
   press(id: string) {
     const p = this.part(id);
     if (p?.type !== 'switch' || !p.momentary || this.#pressed) return;
     this.#pressed = { id, time: this.run.time };
-    this.#show(this.#withPart(id, { closed: true }), {});
+    this.#use(id, { closed: true });
   }
   release() {
     const p = this.#pressed;
@@ -220,7 +227,7 @@ export class Editor {
     this.#pressed = null;
     // A quick click still has to reach the circuit.
     if (this.run.time < p.time + 2 * SAMPLE) this.run.advance(2 * SAMPLE);
-    if (this.part(p.id)) this.#show(this.#withPart(p.id, { closed: false }), {});
+    if (this.part(p.id)) this.#use(p.id, { closed: false });
   }
   /** The net a part is probed at: its output if it has one, or else its first end that is not grounded. */
   netOf(id: string): string | undefined {
@@ -231,7 +238,7 @@ export class Editor {
   // ---- whole projects
   /** Whether the project that is open chose its own speed and window. */
   #ownView = false;
-  load(project: Project) {
+  load(project: Project, doc: string | null = null) {
     this.hold(false);
     this.#pressed = null;
     // Reflex pulses last milliseconds, so circuits run faster than block diagrams.
@@ -240,7 +247,8 @@ export class Editor {
     // The view that a slow circuit starts with is too long for the others.
     const view = { speed, window: left ? 0.04 : this.state.window, xy: !left && !own && this.state.xy, compare: left || own ? 'both' : this.state.compare, ...own };
     this.#ownView = !!own;
-    this.change(project, { selection: null, open: null, wiring: false, palette: paletteFor(project), notice: null, ...view, fit: this.state.fit + 1 });
+    this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, doc, saved: doc ? project : null, fit: this.state.fit + 1 });
+    setCurrentId(doc);
     this.restart();
   }
   clear() { this.load(emptyProject()); }
@@ -251,9 +259,21 @@ export class Editor {
       this.load(looksLikeFalstad(text) ? openFalstad(text, file.name.replace(/(\.circuitjs)?\.txt$/i, '').replaceAll('_', ' ')) : parseProject(text));
     } catch (error) { this.set({ notice: (error as Error).message }); }
   }
-  async save() {
-    const { project } = this.state;
-    try { await saveFile(`${fileName(project)}.acs.json`, new Blob([serialise(project)], { type: 'application/json' })); } catch { this.set({ notice: 'The project was not saved.' }); }
+  get edited() { return this.state.project !== this.state.saved; }
+  /** Keeps the circuit in this browser. A copy gets a name and a place of its own. */
+  save(copy = false) {
+    const project = copy ? { ...this.state.project, name: `${this.state.project.name.slice(0, 35)} copy` } : this.state.project;
+    try {
+      const doc = keep(project, copy ? null : this.state.doc);
+      setCurrentId(doc);
+      if (copy) this.change(project);
+      this.set({ doc, saved: project, notice: null });
+    } catch { this.set({ notice: 'This browser has no room to keep the circuit. Use File, Save as file.' }); }
+  }
+  /** Saves a file that anyone can open. Returns its name, or null if it was not saved. */
+  async download(): Promise<string | null> {
+    const { project } = this.state, name = `${fileName(project)}${EXTENSION}`;
+    try { await saveFile(name, new Blob([serialise(project)], { type: 'application/json' })); return name; } catch { this.set({ notice: 'The file was not saved.' }); return null; }
   }
 
   // ---- running and viewing

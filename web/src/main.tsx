@@ -4,7 +4,12 @@ import { loadEngine } from '../../engine/js/engine.mjs';
 import { App } from './App';
 import { Editor, savedProject } from './editor';
 import { EXAMPLES } from './project';
+import { preference } from './store';
+import '@fontsource-variable/ibm-plex-sans/wght.css';
 import './styles.css';
+
+const { theme } = preference('look', { theme: '' });
+if (theme) document.documentElement.dataset.theme = theme;
 
 const root = createRoot(document.getElementById('root')!);
 try {
