@@ -661,6 +661,7 @@ test('shares a circuit as a file that opens again', async ({ page }) => {
 });
 
 test('the about box links to the maker, the book, the source and the privacy policy', async ({ page }) => {
+  await expect(page.getByRole('banner').getByText('Preview', { exact: true })).toBeVisible();
   await menu(page, 'Help', 'About AnalogCompSim');
   await expect(page.getByRole('dialog', { name: 'About AnalogCompSim' })).toContainText('Reefwing Software is a trading name of Kintarla Pty Ltd.');
   const links = await page.getByRole('dialog', { name: 'About AnalogCompSim' }).getByRole('link').evaluateAll((list) => list.map((a) => (a as HTMLAnchorElement).href));

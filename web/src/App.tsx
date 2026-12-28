@@ -224,7 +224,7 @@ export function App({ editor }: { editor: Editor }) {
       onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) void editor.openFile(f); }}
     >
       <header>
-        <button className="quiet brand" aria-label="About AnalogCompSim" title="About AnalogCompSim" onClick={() => setDialog('about')}><Mark /><h1>AnalogCompSim</h1></button>
+        <button className="quiet brand" aria-label={desktop ? 'About AnalogCompSim' : 'About AnalogCompSim, Preview'} title="About AnalogCompSim" onClick={() => setDialog('about')}><Mark /><h1>AnalogCompSim</h1>{!desktop && <span className="preview">Preview</span>}</button>
         {!desktop && <MenuBar menus={menus} />}
         <Title editor={editor} />
         <div className="tail">

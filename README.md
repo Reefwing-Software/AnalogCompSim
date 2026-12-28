@@ -4,11 +4,13 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
+> **Status:** early prototype, with no release yet. A [preview runs in your browser](https://reefwing-software.github.io/AnalogCompSim/). The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
 
 ## Try it
 
-You need Node.js 22.12 or later and [Emscripten](https://emscripten.org/) for the simulation engine.
+Open the [web preview](https://reefwing-software.github.io/AnalogCompSim/). There is nothing to install, and your circuits stay in your browser. GitHub Pages hosts it, and each change merged to `main` updates it once the web tests pass.
+
+To run it from the source, you need Node.js 22.12 or later and [Emscripten](https://emscripten.org/) for the simulation engine.
 
 ```sh
 npm ci
