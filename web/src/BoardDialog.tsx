@@ -20,7 +20,7 @@ export function BoardDialog({ editor, onClose }: { editor: Editor; onClose: () =
   const save = async (name: string, text: () => string, type: string) => {
     let blob: Blob;
     try { blob = new Blob([text()], { type }); } catch (error) { setStatus((error as Error).message); return; }
-    try { await saveFile(name, blob); setStatus(`Saved ${name}.`); } catch { setStatus('The file was not saved.'); }
+    try { const saved = await saveFile(name, blob); if (saved) setStatus(`Saved ${saved}.`); } catch { setStatus('The file was not saved.'); }
   };
   return (
     <dialog className="parts" ref={dialog} aria-label="Export to EasyEDA" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>

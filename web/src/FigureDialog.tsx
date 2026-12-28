@@ -33,7 +33,7 @@ export function FigureDialog({ editor, onClose }: { editor: Editor; onClose: () 
     setBusy(false);
   };
   const save = async (f: Figure) => {
-    try { await saveFile(f.name, f.blob); setStatus(`Saved ${f.name}.`); } catch { setStatus('The figure was not saved.'); }
+    try { const saved = await saveFile(f.name, f.blob); if (saved) setStatus(`Saved ${saved}.`); } catch { setStatus('The figure was not saved.'); }
   };
   return (
     <dialog id="figure" ref={dialog} aria-label="Create figure" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>

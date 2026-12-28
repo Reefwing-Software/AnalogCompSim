@@ -4,11 +4,11 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. Desktop packages are still to come.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
 
 ## Try it
 
-You need Node.js 20 or later and [Emscripten](https://emscripten.org/) for the simulation engine.
+You need Node.js 22.12 or later and [Emscripten](https://emscripten.org/) for the simulation engine.
 
 ```sh
 npm ci
@@ -20,9 +20,25 @@ npm run dev
 
 `node tools/update-parts.mjs` refreshes the part numbers and stock in `web/src/stock.json`. EasyEDA limits how fast it can be asked, so this takes a few minutes. Exported schematics name footprints from the JLCEDA/EasyEDA Official Library (https://lceda.cn/ and https://easyeda.com).
 
+## Desktop app
+
+The same editor runs as an app on macOS, Windows and Linux, with native menus and its own files. There is no release yet. To try it from the source, build the engine as above, then:
+
+```sh
+npm run build
+npm run desktop    # run it
+npm run package    # make the installers for this system, in build/desktop
+```
+
+- Double-clicking an `.acsim` file opens it in the installed app, and **Save** then writes to that file. A circuit without a file is kept in the app, under **File**, **Open**.
+- The app loads nothing from the network and has no update check. Links open in your usual browser. `npm run test:package` starts the packaged app and fails if it tries to reach a server.
+- Packages made this way carry no developer's signature, so macOS and Windows warn before the first start. On a Mac, try to open the app once, then choose **Open Anyway** in **System Settings**, **Privacy & Security**. On Windows, choose **More info**, **Run anyway**.
+
+`npm run test:desktop` tests the app. Its code is in `desktop/`, with the steps for [signing the Mac version](desktop/SIGNING.md).
+
 ## Saving and sharing
 
-- **Save** (Ctrl+S or ⌘S) keeps the circuit in the browser. **File**, **Open** shows your circuits and the examples in a gallery.
+- **Save** (Ctrl+S or ⌘S) keeps the circuit in the browser, or in the desktop app writes to the file it came from. **File**, **Open** shows your circuits and the examples in a gallery.
 - **Share** makes one `.acsim` file that holds the whole circuit as JSON. To open it, drop it on the window or choose **File**, **Open a file**. Project files saved earlier as `.json` still open. Nothing is uploaded.
 - **Export** makes pictures and animations, the EasyEDA schematic and the bill of materials.
 
@@ -218,10 +234,6 @@ The references are those of the EasyEDA schematic. The stock is a snapshot from 
 The live engine is within 0.5 mV of ngspice on the component circuits of the Damped oscillator, FitzHugh-Nagumo and Lorenz examples. Both use the same equations for each part, so this checks the engine and not the models. A real board will differ by more: with parts in their tolerances, the simulated oscillator is up to 5.5% off in frequency. Nothing has been measured on a real board yet.
 
 **Help > How it works and how accurate it is** has the method, the other test limits, what is left out, and the credits and references. `web/test/accuracy.test.ts` holds its figures.
-
-## Planned features
-
-- **Platforms:** desktop packages for macOS, Linux and Windows.
 
 ## Example: the integrator block
 

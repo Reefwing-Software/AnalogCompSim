@@ -1,6 +1,7 @@
 // The editor's state and every action on it. React components read `state`; canvases read `run` on each frame.
 import { useSyncExternalStore } from 'react';
 import type { Engine } from '../../engine/js/engine.mjs';
+import { HERE, baseName, desktop } from './desktop';
 import { Flow, type Selection } from './draw';
 import { advanceSchematic } from './drawSchematic';
 import { looksLikeFalstad, openFalstad } from './falstad';
@@ -13,7 +14,7 @@ import { VIEWS } from './examples';
 import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
-import { currentId, keep, keptCircuits, openKept, setCurrentId } from './store';
+import { currentFile, currentId, keep, keptCircuits, openKept, setCurrentId, setCurrentFile } from './store';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1, 2];
@@ -41,6 +42,8 @@ export type State = {
   wiring: boolean;
   /** The kept circuit that Save replaces, or null for one that was never saved. */
   doc: string | null;
+  /** In the desktop app, the file that Save replaces. */
+  file: string | null;
   /** The project as it was last saved. */
   saved: Project | null;
   /** Why the diagram cannot run. */
@@ -50,6 +53,8 @@ export type State = {
   /** Changes when the view should be fitted to the diagram. */
   fit: number;
 };
+
+type Home = Pick<State, 'doc' | 'file' | 'saved'>;
 
 export class Editor {
   state: State;
@@ -61,13 +66,15 @@ export class Editor {
   #listeners = new Set<() => void>();
   #lastKey: string | null = null;
   #lastTime = 0;
+  /** Where Save went before and after each circuit was opened, so that undoing the opening cannot save one circuit over another. */
+  #opened: { from: Project; to: Project; before: Home; after: Home }[] = [];
 
   constructor(engine: Engine, project: Project, playing: boolean) {
     this.engine = engine;
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], wiring: false, doc: null, saved: null, problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, doc: null, file: null, saved: null, problem: this.run.error, notice: null, fit: 0,
     };
     const kept = keptCircuits().find((k) => k.id === currentId());
     if (kept) {
@@ -121,7 +128,14 @@ export class Editor {
     const project = this.state[from].at(-1);
     if (!project) return;
     this.#lastKey = null;
-    this.#show(project, { [from]: this.state[from].slice(0, -1), [to]: [...this.state[to], this.state.project] });
+    const now = this.state.project, back = from === 'undo', opened = this.#opened.findLast((o) => (back ? o.to === now && o.from === project : o.from === now && o.to === project));
+    if (opened) {
+      const { doc, file, saved } = this.state;
+      opened[back ? 'after' : 'before'] = { doc, file, saved };
+    }
+    const home = opened?.[back ? 'before' : 'after'];
+    this.#show(project, { [from]: this.state[from].slice(0, -1), [to]: [...this.state[to], now], ...home });
+    if (home) setHome(home);
   }
 
   /** A block of the diagram or of the circuit. */
@@ -243,7 +257,7 @@ export class Editor {
   // ---- whole projects
   /** Whether the project that is open chose its own speed and window. */
   #ownView = false;
-  load(project: Project, doc: string | null = null) {
+  load(project: Project, doc: string | null = null, file: string | null = null) {
     this.hold(false);
     this.#pressed = null;
     // Reflex pulses last milliseconds, so circuits run faster than block diagrams.
@@ -252,33 +266,65 @@ export class Editor {
     // The view that a slow circuit starts with is too long for the others.
     const view = { speed, window: left ? 0.04 : this.state.window, xy: !left && !own && this.state.xy, compare: left || own ? 'both' : this.state.compare, ...own };
     this.#ownView = !!own;
-    this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, doc, saved: doc ? project : null, fit: this.state.fit + 1 });
-    setCurrentId(doc);
+    const { project: from, doc: d, file: f, saved } = this.state, after = { doc, file, saved: doc || file ? project : null };
+    this.#opened = [...this.#opened, { from, to: project, before: { doc: d, file: f, saved }, after }].slice(-HISTORY);
+    this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, ...after, fit: this.state.fit + 1 });
+    setHome(after);
     this.restart();
   }
   clear() { this.load(emptyProject()); }
   clearCircuit() { this.load(emptyCircuit()); }
   async openFile(file: File) {
+    const path = desktop?.pathOf(file) || null;
+    try { this.openText(await file.text(), file.name, path); } catch (error) { this.set({ notice: (error as Error).message }); }
+  }
+  /** Opens the text of a file. Save goes back to `path`, except for a Falstad file, which it would turn into another kind. */
+  openText(text: string, name: string, path: string | null = null) {
     try {
-      const text = await file.text();
-      this.load(looksLikeFalstad(text) ? openFalstad(text, file.name.replace(/(\.circuitjs)?\.txt$/i, '').replaceAll('_', ' ')) : parseProject(text));
+      if (looksLikeFalstad(text)) this.load(openFalstad(text, name.replace(/(\.circuitjs)?\.txt$/i, '').replaceAll('_', ' ')));
+      else this.load(parseProject(text), null, path);
     } catch (error) { this.set({ notice: (error as Error).message }); }
   }
+  /** Finds the file that was open when the desktop app closed. */
+  async findFile() {
+    const path = currentFile();
+    if (!desktop || !path) return;
+    try {
+      const { project } = this.state, same = serialise(parseProject(await desktop.read(path))) === serialise(project);
+      this.set({ file: path, saved: same ? project : null });
+    } catch { setCurrentFile(null); /* it was moved or deleted, so the circuit counts as not saved */ }
+  }
   get edited() { return this.state.project !== this.state.saved; }
-  /** Keeps the circuit in this browser. A copy gets a name and a place of its own. */
+  /** Saves to the file the circuit came from, or else keeps it in this browser or app. A copy gets a name and a place of its own. */
   save(copy = false) {
+    const { file, project: current } = this.state;
+    if (file && !copy) {
+      desktop!.write(file, serialise(current)).then(
+        () => { if (this.state.file === file) this.set({ saved: current, notice: null }); },
+        () => this.set({ notice: `${baseName(file)} could not be saved. Use File, Save as file.` }),
+      );
+      return;
+    }
     const project = copy ? { ...this.state.project, name: `${this.state.project.name.slice(0, 35)} copy` } : this.state.project;
     try {
       const doc = keep(project, copy ? null : this.state.doc);
-      setCurrentId(doc);
       if (copy) this.change(project);
-      this.set({ doc, saved: project, notice: null });
-    } catch { this.set({ notice: 'This browser has no room to keep the circuit. Use File, Save as file.' }); }
+      this.set({ doc, file: null, saved: project, notice: null });
+      setHome({ doc, file: null });
+    } catch { this.set({ notice: `There is no room to keep the circuit ${HERE}. Use File, Save as file.` }); }
   }
-  /** Saves a file that anyone can open. Returns its name, or null if it was not saved. */
-  async download(): Promise<string | null> {
-    const { project } = this.state, name = `${fileName(project)}${EXTENSION}`;
-    try { await saveFile(name, new Blob([serialise(project)], { type: 'application/json' })); return name; } catch { this.set({ notice: 'The file was not saved.' }); return null; }
+  /** Saves a file that anyone can open. Returns its name, or null if it was not saved. In the desktop app, Save goes to that file from then on, unless it is a file to share. */
+  async download(follow = true): Promise<string | null> {
+    const { project } = this.state, name = `${fileName(project)}${EXTENSION}`, text = serialise(project);
+    try {
+      if (!desktop) return await saveFile(name, new Blob([text], { type: 'application/json' }));
+      const path = await desktop.save(name, new TextEncoder().encode(text));
+      if (path && follow) {
+        this.set({ doc: null, file: path, saved: project, notice: null });
+        setHome({ doc: null, file: path });
+      }
+      return path && baseName(path);
+    } catch { this.set({ notice: 'The file was not saved.' }); return null; }
   }
 
   // ---- running and viewing
@@ -300,6 +346,9 @@ export class Editor {
     if (this.run.error !== this.state.problem) this.set({ problem: this.run.error });
   }
 }
+
+/** Remembers where Save goes, for the next start. */
+const setHome = ({ doc, file }: Pick<Home, 'doc' | 'file'>) => { setCurrentId(doc); setCurrentFile(file); };
 
 export function savedProject(): Project | null {
   try { const text = localStorage.getItem(KEY); return text ? parseProject(text) : null; } catch { return null; }

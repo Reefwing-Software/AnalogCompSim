@@ -1,7 +1,7 @@
 // Circuits kept in this browser. Nothing here leaves the computer.
 import { type Project, parseProject, serialise } from './project';
 
-const KEY = 'analogcompsim.library', CURRENT = 'analogcompsim.current';
+const KEY = 'analogcompsim.library', CURRENT = 'analogcompsim.current', FILE = 'analogcompsim.file';
 export type Kept = { id: string; name: string; saved: number; text: string };
 
 export function keptCircuits(): Kept[] {
@@ -24,6 +24,10 @@ export const openKept = (k: Kept) => parseProject(k.text);
 /** Which kept circuit was open when the page closed. */
 export const currentId = () => { try { return localStorage.getItem(CURRENT); } catch { return null; } };
 export function setCurrentId(id: string | null) { try { if (id) localStorage.setItem(CURRENT, id); else localStorage.removeItem(CURRENT); } catch { /* it opens as a new circuit next time */ } }
+
+/** The file that was open when the desktop app closed. */
+export const currentFile = () => { try { return localStorage.getItem(FILE); } catch { return null; } };
+export function setCurrentFile(path: string | null) { try { if (path) localStorage.setItem(FILE, path); else localStorage.removeItem(FILE); } catch { /* it opens as a new circuit next time */ } }
 
 /** A preference of this browser, such as which panels are open. */
 export function preference<T extends object>(name: string, usual: T): T {

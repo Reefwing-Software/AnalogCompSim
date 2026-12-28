@@ -13,7 +13,7 @@ export function TruthDialog({ editor, schematic, onClose }: { editor: Editor; sc
   const close = <button onClick={() => dialog.current!.close()}>Close</button>;
   const save = async (t: TruthTable) => {
     const name = `${fileName(editor.state.project)}-truth-table.csv`;
-    try { await saveFile(name, new Blob([truthCsv(t)], { type: 'text/csv' })); setStatus(`Saved ${name}.`); } catch { setStatus('The table was not saved.'); }
+    try { const saved = await saveFile(name, new Blob([truthCsv(t)], { type: 'text/csv' })); if (saved) setStatus(`Saved ${saved}.`); } catch { setStatus('The table was not saved.'); }
   };
   const cell = (v: Level, key: string, className = '') => <td key={key} className={`${className}${v ? ' one' : ''}`}>{v ?? '?'}</td>;
   return (

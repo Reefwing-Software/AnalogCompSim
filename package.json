@@ -1,10 +1,18 @@
 {
   "name": "analogcompsim",
-  "version": "0.0.0",
+  "productName": "AnalogCompSim",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "license": "MIT",
   "description": "Open-source analog computer simulator",
+  "author": "Reefwing Software <reefwing@users.noreply.github.com>",
+  "homepage": "https://github.com/Reefwing-Software/AnalogCompSim",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Reefwing-Software/AnalogCompSim.git"
+  },
+  "main": "desktop/main.mjs",
   "scripts": {
     "dev": "vite --config vite.config.ts",
     "build:engine": "sh engine/build-wasm.sh",
@@ -12,7 +20,11 @@
     "build": "tsc && vite build --config vite.config.ts",
     "test": "node --test engine/test/*.test.mjs && vitest run --config vite.config.ts",
     "test:e2e": "playwright test",
-    "bench": "node engine/test/bench.mjs"
+    "bench": "node engine/test/bench.mjs",
+    "desktop": "electron .",
+    "package": "electron-builder --config desktop/builder.mjs --publish never",
+    "test:desktop": "playwright test --config desktop/playwright.config.ts",
+    "test:package": "node desktop/test/packaged.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",
@@ -21,6 +33,8 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "eecircuit-engine": "1.9.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
@@ -30,5 +44,6 @@
     "gifenc": "^1.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
-  }
+  },
+  "desktopName": "analogcompsim.desktop"
 }

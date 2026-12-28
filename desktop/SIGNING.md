@@ -1,0 +1,32 @@
+# Signing the Mac version
+
+A signed and notarized app opens on any Mac without the **Open Anyway** step. It needs a paid Apple Developer Program membership. The repository is public, so never commit the certificate, the key or their passwords.
+
+## Once: make the credentials
+
+1. **Certificate.** In Xcode, open **Settings**, **Accounts**, your team, **Manage Certificates**, and add a **Developer ID Application** certificate. Only the account holder can make one. The *Apple Development* and *Apple Distribution* certificates used for the App Store do not work here.
+2. **Certificate file.** In **Keychain Access**, under **My Certificates**, right-click that certificate, choose **Export**, and save a `.p12` file with a strong password.
+3. **Notarization key.** In [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api), under **Users and Access**, **Integrations**, make a team key with the **Developer** role. Download the `.p8` file, which Apple offers only once, and note the key ID and the issuer ID.
+
+## On GitHub
+
+In the repository, open **Settings**, **Secrets and variables**, **Actions**, and add these repository secrets. GitHub encrypts them and never shows them again.
+
+| Secret | Value |
+| --- | --- |
+| `MAC_CERTIFICATE` | The `.p12` file as text. `base64 -i certificate.p12 \| pbcopy` puts it on the clipboard. |
+| `MAC_CERTIFICATE_PASSWORD` | The password of the `.p12` file |
+| `APPLE_API_KEY_TEXT` | The whole content of the `.p8` file |
+| `APPLE_API_KEY_ID` | The key ID |
+| `APPLE_API_ISSUER` | The issuer ID |
+
+Then open **Actions**, **Signed Mac version**, **Run workflow**. The signed disk images are attached to the finished run. Delete the `.p12` file afterwards.
+
+## On your own Mac
+
+The certificate stays in the keychain, so step 2 and the secrets are not needed. Build the page as the README describes, then:
+
+```sh
+xcrun notarytool store-credentials analogcompsim --key AuthKey.p8 --key-id KEY_ID --issuer ISSUER_ID   # once
+SIGN_MAC=true APPLE_KEYCHAIN_PROFILE=analogcompsim npm run package
+```

@@ -1,6 +1,7 @@
 // Exports figures. A figure always replays the project from t = 0, so the same project gives the same picture.
 import { GIFEncoder, applyPalette, quantize } from 'gifenc';
 import type { Engine } from '../../engine/js/engine.mjs';
+import { baseName, desktop } from './desktop';
 import { Flow, type Pen, drawDiagram, drawParts } from './draw';
 import { advanceSchematic, drawSchematic } from './drawSchematic';
 import { diagramBox, frame, partsBox } from './geometry';
@@ -137,11 +138,14 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
 declare global {
   interface Window { /** A host page can take over saving, for example where links cannot start a download. */ acsSaveFile?: (name: string, blob: Blob) => Promise<void> }
 }
-export async function saveFile(name: string, blob: Blob) {
-  if (window.acsSaveFile) return window.acsSaveFile(name, blob);
+/** Saves a file. Gives the name it got, or null if the user cancelled. */
+export async function saveFile(name: string, blob: Blob): Promise<string | null> {
+  if (desktop) { const path = await desktop.save(name, new Uint8Array(await blob.arrayBuffer())); return path && baseName(path); }
+  if (window.acsSaveFile) { await window.acsSaveFile(name, blob); return name; }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  return name;
 }

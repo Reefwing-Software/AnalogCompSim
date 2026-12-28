@@ -245,6 +245,7 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 .about .top h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .about .top button { color: #e9ecee; } .about .top button:hover { background: #ffffff1f; }
 .hero { position: relative; height: 236px; background: #0b0d0f; color: #e9ecee; overflow: hidden; }
+.splash .hero { height: 100vh; }
 .hero canvas { position: absolute; inset: 0; }
 .hero > div { position: absolute; left: 22px; bottom: 16px; display: grid; }
 .hero .mark { width: 40px; height: 40px; margin-bottom: 8px; }
@@ -292,7 +293,7 @@ dialog h2 { font-size: 17px; font-weight: 600; }
   .shelves { grid-template-columns: 170px minmax(0, 1fr); }
   footer { gap: 12px; }
 }
-@media (max-height: 600px) and (min-width: 641px) { #app { --scope: 36%; grid-template-rows: 44px minmax(0, 1fr) auto var(--scope) 0; } #app.no-scope { grid-template-rows: 44px minmax(0, 1fr) 0 0 0; } footer { display: none; } .hero { height: 150px; } }
+@media (max-height: 600px) and (min-width: 641px) { #app { --scope: 36%; grid-template-rows: 44px minmax(0, 1fr) auto var(--scope) 0; } #app.no-scope { grid-template-rows: 44px minmax(0, 1fr) 0 0 0; } footer { display: none; } .hero { height: 150px; } .splash .hero { height: 100vh; } }
 @media (max-width: 640px) {
   .splitter { display: none; }
   html, body, #root { height: auto; }

@@ -1,6 +1,7 @@
 // Opens a circuit: one kept in this browser, an example or a file.
 import { useEffect, useRef, useState } from 'react';
 import { CROSSBARS } from './crossbar';
+import { HERE } from './desktop';
 import { Dialog } from './Dialog';
 import type { Editor } from './editor';
 import { thumbnail } from './figure';
@@ -71,10 +72,10 @@ export function Library({ editor, onFile, onClose }: { editor: Editor; onFile: (
                 <button onClick={() => { close(); editor.load(c.project, c.kept ?? null); }}>
                   <Picture editor={editor} project={c.project} id={c.kept ? `${c.key}/${c.note}` : c.key} /><b>{c.name}</b><small>{c.note}</small>
                 </button>
-                {c.kept && <button className="icon quiet" aria-label={`Delete ${c.name}`} title="Delete from this browser" onClick={() => { if (editor.state.doc === c.kept) editor.set({ doc: null, saved: null }); forget(c.kept!); setOwn(mine()); }}><Icon name="trash" /></button>}
+                {c.kept && <button className="icon quiet" aria-label={`Delete ${c.name}`} title={`Delete the circuit kept ${HERE}`} onClick={() => { if (editor.state.doc === c.kept) editor.set({ doc: null, saved: null }); forget(c.kept!); setOwn(mine()); }}><Icon name="trash" /></button>}
               </div>
             ))}
-            {!shown.length && <p>{q ? 'No circuit has that name.' : 'Circuits that you save appear here. They stay in this browser, so save a file as well if you want a backup.'}</p>}
+            {!shown.length && <p>{q ? 'No circuit has that name.' : `Circuits that you save appear here. They stay ${HERE}, so save a file as well if you want a backup.`}</p>}
           </div>
         </div>
       )}
