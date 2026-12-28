@@ -38,5 +38,5 @@ function Attractor({ engine }: { engine: Engine }) {
   return <canvas ref={canvas} aria-hidden="true" />;
 }
 
-/** The name over the curve. The About box shows it, and it fills whatever box it is given, so a desktop version can use it as its splash screen. */
-export const Hero = ({ engine }: { engine: Engine }) => <div className="hero"><Attractor engine={engine} /><div><Mark /><strong>AnalogCompSim</strong><span>Open-source analog computer simulator</span></div></div>;
+/** The name over the curve. The About box shows it, and it fills whatever box it is given, so a desktop version can use it as its splash screen. `note` is a last line of small text. */
+export const Hero = ({ engine, note }: { engine: Engine; note?: string }) => <div className="hero"><Attractor engine={engine} /><div><Mark /><strong>AnalogCompSim</strong><span>Open-source analog computer simulator</span>{note && <small>{note}</small>}</div></div>;

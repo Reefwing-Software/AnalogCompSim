@@ -260,6 +260,7 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 .hero .tile { fill: #252c31; }
 .hero strong { font-size: 24px; font-weight: 600; line-height: 1.15; letter-spacing: -0.01em; }
 .hero span { color: #b4bcc2; }
+.hero small { margin-top: 4px; color: #b4bcc2; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 18px 22px; }
 .columns h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .columns a { display: inline-flex; align-items: center; gap: 3px; margin-top: 8px; font-weight: 500; }

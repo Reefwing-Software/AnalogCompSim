@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import { Dialog, Out } from './Dialog';
 import type { Editor } from './editor';
 import { Hero } from './Hero';
@@ -8,7 +9,7 @@ export function AboutDialog({ editor, onClose, onHelp }: { editor: Editor; onClo
     <Dialog title="About AnalogCompSim" className="about" onClose={onClose}>
       {(close) => (
         <>
-          <Hero engine={editor.engine} />
+          <Hero engine={editor.engine} note={`Version ${version}`} />
           <div className="columns">
             <section>
               <h3>Reefwing Software</h3>

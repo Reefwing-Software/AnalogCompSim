@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { type Page, expect, test } from '@playwright/test';
+import app from '../../package.json' with { type: 'json' };
 
 const failures: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -685,6 +686,7 @@ test('the about box links to the maker, the book, the source and the privacy pol
   await expect(page.getByRole('banner').getByText('Preview', { exact: true })).toBeVisible();
   await menu(page, 'Help', 'About AnalogCompSim');
   await expect(page.getByRole('dialog', { name: 'About AnalogCompSim' })).toContainText('Reefwing Software is a trading name of Kintarla Pty Ltd.');
+  await expect(page.locator('.about .hero')).toContainText(`Version ${app.version}`);
   const links = await page.getByRole('dialog', { name: 'About AnalogCompSim' }).getByRole('link').evaluateAll((list) => list.map((a) => (a as HTMLAnchorElement).href));
   expect(links).toEqual(expect.arrayContaining(['https://www.reefwing.com.au/', 'https://nostarch.com/embedded-ai', 'https://github.com/Reefwing-Software/AnalogCompSim', 'https://www.reefwing.com.au/?page_id=1497']));
 });
