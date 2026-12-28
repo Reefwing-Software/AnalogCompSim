@@ -21,6 +21,27 @@ export function forget(id: string) {
 }
 export const openKept = (k: Kept) => parseProject(k.text);
 
+/** A circuit that was opened: an example by its name, a kept circuit by its id, or a file of the desktop app by its path. */
+export type Recent = { kind: 'example' | 'kept' | 'file'; id: string; name: string };
+const RECENT = 'analogcompsim.recent', RECENTS = 10;
+const sameCircuit = (a: Recent, b: Recent) => a.kind === b.kind && a.id === b.id;
+
+/** The circuits opened last, newest first. */
+export function recentCircuits(): Recent[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(RECENT) ?? '[]');
+    return Array.isArray(list) ? (list as Recent[]).filter((r) => ['example', 'kept', 'file'].includes(r?.kind) && typeof r.id === 'string' && typeof r.name === 'string').slice(0, RECENTS) : [];
+  } catch { return []; }
+}
+function setRecent(list: Recent[]) {
+  try { localStorage.setItem(RECENT, JSON.stringify(list)); } catch { /* the list lasts until the page closes */ }
+  return list;
+}
+/** Each of these gives the new list. */
+export const addRecent = (r: Recent) => setRecent([r, ...recentCircuits().filter((o) => !sameCircuit(o, r))].slice(0, RECENTS));
+export const dropRecent = (r: Recent) => setRecent(recentCircuits().filter((o) => !sameCircuit(o, r)));
+export const clearRecent = () => setRecent([]);
+
 /** Which kept circuit was open when the page closed. */
 export const currentId = () => { try { return localStorage.getItem(CURRENT); } catch { return null; } };
 export function setCurrentId(id: string | null) { try { if (id) localStorage.setItem(CURRENT, id); else localStorage.removeItem(CURRENT); } catch { /* it opens as a new circuit next time */ } }

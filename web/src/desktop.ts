@@ -8,6 +8,10 @@ export type Desktop = {
   /** Writes or reads a file that the user opened or saved before. */
   write(path: string, text: string): Promise<void>;
   read(path: string): Promise<string>;
+  /** Opens such a file again, as a double click would. Gives false if it cannot be read. */
+  open(path: string): Promise<boolean>;
+  /** Empties the system's own list of recent files. */
+  clearRecent(): void;
   /** Where a file that the user chose or dropped is, or ''. */
   pathOf(file: File): string;
   title(name: string, edited: boolean, path: string | null): void;

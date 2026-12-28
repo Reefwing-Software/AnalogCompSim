@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -109,6 +109,35 @@ test('saves a file where the user says, and nothing when they cancel', async () 
   await page.getByRole('dialog', { name: 'Export BOM' }).getByRole('button', { name: 'CSV' }).click();
   await expect(page.getByRole('dialog', { name: 'Export BOM' })).toContainText('Saved parts.csv.');
   expect(await readFile(join(folder, 'parts.csv'), 'utf8')).toContain('TL072CDR');
+});
+
+test('lists supplied circuits and files under Open recent, and opens them from there', async () => {
+  const recent = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.find((i) => i.label === 'File')!.submenu!.items.find((i) => i.label === 'Open recent')!.submenu!.items.filter((i) => i.type !== 'separator').map((i) => i.label));
+  const path = await circuit('A && B', 'R&D.acsim');
+  await start(path);
+  await expect(name()).toHaveValue('A && B');
+  await menu('File', 'Open…');
+  const gallery = page.getByRole('dialog', { name: 'Open a circuit' });
+  await gallery.getByLabel('Search circuits').fill('Lorenz attractor');
+  await gallery.locator('.card button').first().click();
+  await expect(name()).toHaveValue('Lorenz attractor');
+  // A doubled & is how a menu shows one.
+  await expect.poll(recent).toEqual(['Lorenz attractor', 'R&&D.acsim', 'Clear menu']);
+
+  await menu('File', 'Open recent', 'R&&D.acsim');
+  await expect(name()).toHaveValue('A && B');
+  await expect(state()).toHaveText('Saved');
+  await expect.poll(recent).toEqual(['R&&D.acsim', 'Lorenz attractor', 'Clear menu']);
+  await menu('File', 'Open recent', 'Lorenz attractor');
+  await expect(name()).toHaveValue('Lorenz attractor');
+
+  // A file that has gone leaves the list.
+  await rm(path);
+  await app.evaluate(({ dialog }) => { dialog.showErrorBox = () => {}; });
+  await menu('File', 'Open recent', 'R&&D.acsim');
+  await expect.poll(recent).toEqual(['Lorenz attractor', 'Clear menu']);
+  await menu('File', 'Open recent', 'Clear menu');
+  await expect.poll(recent).toEqual(['Clear menu']);
 });
 
 test('makes a figure, and a second start opens its file in the same window', async () => {

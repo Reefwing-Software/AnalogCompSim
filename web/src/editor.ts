@@ -10,11 +10,11 @@ import { diagramBox } from './geometry';
 import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
 import { type Conditions, USUAL } from './conditions';
 import { asCircuit } from './convert';
-import { VIEWS } from './examples';
+import { SUPPLIED, VIEWS } from './examples';
 import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
-import { currentFile, currentId, keep, keptCircuits, openKept, setCurrentId, setCurrentFile } from './store';
+import { type Recent, addRecent, clearRecent, currentFile, currentId, dropRecent, forget, keep, keptCircuits, openKept, recentCircuits, setCurrentId, setCurrentFile } from './store';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1, 2];
@@ -46,6 +46,8 @@ export type State = {
   file: string | null;
   /** The project as it was last saved. */
   saved: Project | null;
+  /** The circuits opened last, newest first. */
+  recent: Recent[];
   /** Why the diagram cannot run. */
   problem: string | null;
   /** Something to tell the user, such as a file that could not be opened. */
@@ -74,7 +76,7 @@ export class Editor {
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], wiring: false, doc: null, file: null, saved: null, problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, doc: null, file: null, saved: null, recent: recentCircuits(), problem: this.run.error, notice: null, fit: 0,
     };
     const kept = keptCircuits().find((k) => k.id === currentId());
     if (kept) {
@@ -270,7 +272,27 @@ export class Editor {
     this.#opened = [...this.#opened, { from, to: project, before: { doc: d, file: f, saved }, after }].slice(-HISTORY);
     this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, ...after, fit: this.state.fit + 1 });
     setHome(after);
+    const example = Object.keys(SUPPLIED).find((name) => SUPPLIED[name] === project);
+    if (doc) this.#remember('kept', doc, project.name);
+    else if (example) this.#remember('example', example, example);
     this.restart();
+  }
+  #remember(kind: Recent['kind'], id: string, name: string) { this.set({ recent: addRecent({ kind, id, name }) }); }
+  async openRecent(r: Recent) {
+    try {
+      if (r.kind === 'example' && SUPPLIED[r.id]) return this.load(SUPPLIED[r.id]);
+      const kept = r.kind === 'kept' && keptCircuits().find((k) => k.id === r.id);
+      if (kept) return this.load(openKept(kept), kept.id);
+      // The desktop app sends the file to `openText`, or says itself why it cannot.
+      if (r.kind === 'file' && desktop) { if (!await desktop.open(r.id)) this.set({ recent: dropRecent(r) }); return; }
+    } catch { /* it is no longer there */ }
+    this.set({ recent: dropRecent(r), notice: `${r.name} could not be opened.` });
+  }
+  clearRecent() { desktop?.clearRecent(); this.set({ recent: clearRecent() }); }
+  /** Deletes a kept circuit. If it is open, it stays open and counts as not saved. */
+  forget(id: string) {
+    forget(id);
+    this.set({ recent: dropRecent({ kind: 'kept', id, name: '' }), ...(this.state.doc === id ? { doc: null, saved: null } : {}) });
   }
   clear() { this.load(emptyProject()); }
   clearCircuit() { this.load(emptyCircuit()); }
@@ -283,6 +305,7 @@ export class Editor {
     try {
       if (looksLikeFalstad(text)) this.load(openFalstad(text, name.replace(/(\.circuitjs)?\.txt$/i, '').replaceAll('_', ' ')));
       else this.load(parseProject(text), null, path);
+      if (path) this.#remember('file', path, baseName(path));
     } catch (error) { this.set({ notice: (error as Error).message }); }
   }
   /** Finds the file that was open when the desktop app closed. */
@@ -311,6 +334,7 @@ export class Editor {
       if (copy) this.change(project);
       this.set({ doc, file: null, saved: project, notice: null });
       setHome({ doc, file: null });
+      this.#remember('kept', doc, project.name);
     } catch { this.set({ notice: `There is no room to keep the circuit ${HERE}. Use File, Save as file.` }); }
   }
   /** Saves a file that anyone can open. Returns its name, or null if it was not saved. In the desktop app, Save goes to that file from then on, unless it is a file to share. */
@@ -323,6 +347,7 @@ export class Editor {
         this.set({ doc: null, file: path, saved: project, notice: null });
         setHome({ doc: null, file: path });
       }
+      if (path) this.#remember('file', path, baseName(path));
       return path && baseName(path);
     } catch { this.set({ notice: 'The file was not saved.' }); return null; }
   }
