@@ -60,7 +60,7 @@ export function AboutDialog({ editor, onClose }: { editor: Editor; onClose: () =
             </section>
           </div>
           <div className="small">
-            <p>Prototype, not yet released. <Out to="https://github.com/Reefwing-Software/AnalogCompSim">Source code</Out> under the MIT licence. Your circuits stay on your computer. The privacy policy will be linked here.</p>
+            <p>Prototype, not yet released. <Out to="https://github.com/Reefwing-Software/AnalogCompSim">Source code</Out> under the MIT licence. Your circuits stay on your device: see the <Out to="https://github.com/Reefwing-Software/AnalogCompSim/blob/main/PRIVACY.md">privacy policy</Out>.</p>
             <p>Footprints: JLCEDA/EasyEDA Official Library (<Out to="https://lceda.cn/">lceda.cn</Out>, <Out to="https://easyeda.com">easyeda.com</Out>). Typeface: IBM Plex Sans, SIL Open Font License. The curve above is the Lorenz attractor, running on the simulator.</p>
           </div>
         </>

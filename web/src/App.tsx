@@ -3,7 +3,7 @@ import { AboutDialog } from './AboutDialog';
 import { boardProblem } from './circuitBoard';
 import { BoardDialog } from './BoardDialog';
 import { BomDialog } from './BomDialog';
-import { type Pick } from './details';
+import type { Pick } from './details';
 import { DetailsDialog } from './DetailsDialog';
 import { Dialog } from './Dialog';
 import { type Editor, useEditor } from './editor';
@@ -65,10 +65,42 @@ function StatusBar({ editor }: { editor: Editor }) {
   );
 }
 
+const within = (v: number, low: number, high: number) => Math.round(Math.max(low, Math.min(high, v)));
+/** The parts list holds icons with names, or is a narrow strip of icons. There is no width between. */
+const ICONS = 52, NAMES = 150;
+const leftWidth = (w: number) => (w < (ICONS + NAMES) / 2 ? ICONS : within(w, NAMES, 560));
+
+/** A line between two panels. Dragging it or the arrow keys change the size of the panel `of`, and a double click brings back the usual size. */
+function Splitter({ id, of, label, at, onSize }: { id: string; of: string; label: string; at: (x: number, y: number) => number; onSize: (size: number) => void }) {
+  const upright = id !== 'split', grab = useRef(0);
+  const size = () => { const r = document.querySelector(`#app > ${of}`)!.getBoundingClientRect(); return upright ? r.width : r.height; };
+  const [now, setNow] = useState<number>();
+  useEffect(() => {
+    const observer = new ResizeObserver(() => setNow(Math.round(size())));
+    observer.observe(document.querySelector(`#app > ${of}`)!);
+    return () => observer.disconnect();
+  }, [of]);
+  const grows = { split: 'ArrowUp', 'split-left': 'ArrowRight', 'split-right': 'ArrowLeft' }[id], shrinks = { split: 'ArrowDown', 'split-left': 'ArrowLeft', 'split-right': 'ArrowRight' }[id];
+  return (
+    <div
+      id={id} className="splitter" role="separator" tabIndex={0} aria-orientation={upright ? 'vertical' : 'horizontal'} aria-label={label} aria-valuenow={now} title="Drag to resize. Double-click for the usual size."
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab.current = size() - at(e.clientX, e.clientY); }}
+      onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onSize(at(e.clientX, e.clientY) + grab.current); }}
+      onKeyDown={(e) => {
+        if (e.key !== grows && e.key !== shrinks) return;
+        e.preventDefault();
+        // From the strip of icons the next size up has names.
+        onSize(id === 'split-left' && e.key === grows && size() < NAMES ? NAMES : size() + (e.key === grows ? 20 : -20));
+      }}
+      onDoubleClick={() => onSize(0)}
+    />
+  );
+}
+
 export function App({ editor }: { editor: Editor }) {
   const s = useEditor(editor), { project } = s;
   const [dialog, setDialog] = useState<Shown | null>(null), [pick, setPick] = useState<Pick | null>(null);
-  const [look, setLook] = useState(() => preference('look', { left: true, right: true, scope: true, height: 0, theme: '' as '' | 'light' | 'dark' }));
+  const [look, setLook] = useState(() => preference('look', { left: true, right: true, scope: true, height: 0, leftWidth: 0, rightWidth: 0, theme: '' as '' | 'light' | 'dark' }));
   const change = (values: Partial<typeof look>) => setLook((l) => { const next = { ...l, ...values }; setPreference('look', next); return next; });
   const file = useRef<HTMLInputElement>(null), app = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
@@ -135,9 +167,11 @@ export function App({ editor }: { editor: Editor }) {
     { text: 'EasyEDA schematic…', ...board, note: board.note ?? 'For a PCB, with parts stocked by LCSC', run: () => setDialog('board') },
     { text: 'Bill of materials…', ...board, note: board.note ?? 'CSV, text or PDF', run: () => setDialog('bom') },
   ];
-  /** Dragging or the arrow keys on the line between the diagram and the scope change the height of the scope. */
-  const height = (h: number) => change({ height: Math.round(Math.max(150, Math.min(app.current!.clientHeight - 300, h))) });
-  const style = { ...(look.height ? { '--scope': `min(${look.height}px, 60%)` } : {}) } as CSSProperties;
+  /** Sizes that were dragged. The style sheet keeps them from crowding out the diagram in a small window. */
+  const style = {
+    ...(look.height ? { '--scope': `min(${look.height}px, 60%)` } : {}), ...(look.leftWidth ? { '--left': `${look.leftWidth}px` } : {}), ...(look.rightWidth ? { '--right': `${look.rightWidth}px` } : {}),
+  } as CSSProperties;
+  const edge = () => app.current!.getBoundingClientRect();
 
   return (
     <div
@@ -153,7 +187,7 @@ export function App({ editor }: { editor: Editor }) {
           <button className="icon quiet" aria-label="Undo" title={`Undo (${keys('Ctrl+Z')})`} onClick={editor.undo} disabled={!s.undo.length}><Icon name="undo" /></button>
           <button className="icon quiet" aria-label="Redo" title={`Redo (${keys('Ctrl+Shift+Z')})`} onClick={editor.redo} disabled={!s.redo.length}><Icon name="redo" /></button>
           <button className="icon quiet" aria-label="Search" title={`Search commands (${keys('Ctrl+K')})`} onClick={() => setDialog('search')}><Icon name="search" /></button>
-          <button className="share-button" onClick={() => setDialog('share')}><Icon name="share" /><span>Share</span></button>
+          <button className="share-button" aria-label="Share" title="Share this circuit" onClick={() => setDialog('share')}><Icon name="share" /><span>Share</span></button>
           <MenuBar className="end" menus={[{ name: 'Export', label: <>Export<Icon name="down" /></>, className: 'main', items: exports }]} />
         </div>
         <input
@@ -163,15 +197,9 @@ export function App({ editor }: { editor: Editor }) {
       </header>
       {look.left && <Palette editor={editor} />}
       <Stage editor={editor} />
-      {look.scope && (
-        <div
-          id="split" role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Height of the scope" aria-valuenow={look.height || undefined}
-          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-          onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) height(document.getElementById('scope')!.getBoundingClientRect().bottom - e.clientY); }}
-          onKeyDown={(e) => { const by = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (by) { e.preventDefault(); height(document.getElementById('scope')!.clientHeight + by); } }}
-          onDoubleClick={() => change({ height: 0 })}
-        />
-      )}
+      {look.left && <Splitter id="split-left" of="nav" label="Width of the parts list" at={(x) => x - edge().left} onSize={(w) => change({ leftWidth: w && leftWidth(w) })} />}
+      {look.right && <Splitter key={project.schematic ? 'circuit' : 'blocks'} id="split-right" of="aside" label="Width of the inspector" at={(x) => edge().right - x} onSize={(w) => change({ rightWidth: w && within(w, 220, 560) })} />}
+      {look.scope && <Splitter id="split" of="#scope" label="Height of the scope" at={(_, y) => document.getElementById('scope')!.getBoundingClientRect().bottom - y} onSize={(h) => change({ height: h && within(h, 150, edge().height - 300) })} />}
       {look.scope && <Scope editor={editor} />}
       {look.right && (project.schematic ? <SchematicInspector editor={editor} onDetails={setPick} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} onDetails={setPick} />)}
       <StatusBar editor={editor} />

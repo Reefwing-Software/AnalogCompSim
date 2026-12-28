@@ -7,7 +7,7 @@
   --accent: light-dark(#0a7d70, #45d3bb); --on-accent: light-dark(#ffffff, #06201c); --tint: light-dark(#dff1ee, #16312d);
   --focus: var(--accent); --warn: light-dark(#b3261e, #ff8a7a);
   --shadow: 0 1px 2px light-dark(#1018201a, #0006), 0 8px 24px light-dark(#10182018, #0007);
-  --scope: 32%; --chevron: light-dark(#59636b, #98a1a9);
+  --scope: 32%; --left: 184px; --right: 280px; --chevron: light-dark(#59636b, #98a1a9);
 }
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
@@ -42,13 +42,13 @@ canvas { display: block; width: 100%; height: 100%; }
 
 /* One screen from 640 px up: only the panels scroll. */
 #app {
+  --l: min(var(--left), 30%); --r: min(var(--right), 36%);
   height: 100%; min-height: 460px; display: grid; overflow: hidden;
-  grid-template: 48px minmax(0, 1fr) auto var(--scope) 26px / 184px minmax(0, 1fr) 280px;
+  grid-template: 48px minmax(0, 1fr) auto var(--scope) 26px / var(--l) minmax(0, 1fr) var(--r);
   grid-template-areas: 'head head head' 'rail stage side' 'rail split side' 'rail scope side' 'foot foot foot';
 }
-#app.no-left { --left: 0; grid-template-columns: 0 minmax(0, 1fr) 280px; }
-#app.no-right { grid-template-columns: 184px minmax(0, 1fr) 0; }
-#app.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
+#app.no-left { --l: 0px; }
+#app.no-right { --r: 0px; }
 #app.no-scope { grid-template-rows: 48px minmax(0, 1fr) 0 0 26px; }
 
 header { grid-area: head; display: flex; gap: 6px; align-items: center; padding: 0 10px 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -78,21 +78,25 @@ h1 { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -0.005em; }
 .tail { display: flex; gap: 4px; align-items: center; flex: none; }
 .share-button { padding: 0 11px 0 8px; margin-left: 4px; }
 
-nav { grid-area: rail; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+nav { grid-area: rail; container-type: inline-size; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
 nav > input { margin: 10px 10px 6px; flex: none; }
 nav .list { overflow: auto; padding: 0 6px 12px; }
-nav h3 { font-size: 12px; font-weight: 500; color: var(--dim); margin: 12px 8px 3px; }
+/* As the list widens, more fit on each row. */
+nav section { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+nav h3 { grid-column: 1 / -1; font-size: 12px; font-weight: 500; color: var(--dim); margin: 12px 8px 3px; }
 nav section:first-of-type h3 { margin-top: 6px; }
 nav p { color: var(--dim); padding: 0 8px; }
 nav button { position: relative; width: 100%; justify-content: flex-start; gap: 10px; padding: 0 8px; border-color: transparent; background: none; }
 nav svg { width: 28px; height: 21px; flex: none; fill: none; stroke: var(--dim); stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
 nav button:hover svg, nav [aria-pressed='true'] svg { stroke: var(--accent); }
 
-#stage { grid-area: stage; position: relative; overflow: hidden; }
+#stage { grid-area: stage; container-type: inline-size; position: relative; overflow: hidden; }
 #stage canvas { touch-action: none; }
 #stage canvas:focus-visible { outline-offset: -3px; }
 #bar { position: absolute; inset: auto 12px 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
 .pill { pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--raised); border: 1px solid var(--edge); border-radius: 11px; box-shadow: var(--shadow); }
+.pill > * { flex: none; }
+@container (max-width: 350px) { .clock { display: none; } }
 .pill button, .pill select { border-color: transparent; background-color: transparent; height: 32px; }
 .pill button.icon { width: 32px; }
 .pill button.play { width: 44px; padding: 0; background: var(--accent); color: var(--on-accent); border-radius: 7px; margin: 0 2px; }
@@ -104,9 +108,13 @@ nav button:hover svg, nav [aria-pressed='true'] svg { stroke: var(--accent); }
 #messages p { margin: 0 0 6px; background: var(--raised); border: 1px solid var(--edge); padding: 7px 11px; border-radius: 7px; box-shadow: var(--shadow); text-align: left; }
 #messages button { pointer-events: auto; }
 
-#split { grid-area: split; height: 5px; margin: -2px 0; z-index: 2; cursor: ns-resize; touch-action: none; }
-#split:hover, #split:active { background: var(--accent); opacity: 0.7; }
-#scope { grid-area: scope; border-top: 1px solid var(--line); background: var(--panel); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
+.splitter { z-index: 3; touch-action: none; }
+.splitter:hover, .splitter:active, .splitter:focus-visible { background: linear-gradient(var(--accent), var(--accent)) center / var(--thick) no-repeat; outline: 0; }
+#split { grid-area: split; height: 9px; margin: -4px 0; cursor: ns-resize; --thick: 100% 3px; }
+#split-left, #split-right { width: 9px; cursor: ew-resize; --thick: 3px 100%; }
+#split-left { grid-area: rail; justify-self: end; margin-right: -4px; }
+#split-right { grid-area: side; justify-self: start; margin-left: -4px; }
+#scope { grid-area: scope; container-type: inline-size; border-top: 1px solid var(--line); background: var(--panel); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; }
 .tools { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 2px; align-items: center; }
 .tools button, .tools select { height: 28px; }
 .segment { display: flex; background: light-dark(#e6e9ea, #0f1113); border-radius: 7px; padding: 2px; }
@@ -119,7 +127,7 @@ nav button:hover svg, nav [aria-pressed='true'] svg { stroke: var(--accent); }
 .measures td { padding-left: 6px; white-space: nowrap; }
 .measures i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 7px; }
 
-aside { grid-area: side; border-left: 1px solid var(--line); background: var(--panel); padding: 14px; overflow: auto; }
+aside { grid-area: side; container-type: inline-size; border-left: 1px solid var(--line); background: var(--panel); padding: 14px; overflow: auto; }
 aside h2 { font-size: 16px; line-height: 1.25; margin: 0 0 4px; font-weight: 600; overflow-wrap: anywhere; }
 aside h3 { font-size: 13px; margin: 16px -14px 6px; padding: 14px 14px 0; font-weight: 600; border-top: 1px solid var(--line); }
 aside p { margin: 0 0 10px; color: var(--dim); }
@@ -250,17 +258,18 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 .keys dl { margin: 0; padding: 0 20px 16px; }
 .keys dl div { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: 7px 0; }
 .keys dd { margin: 0; }
+@container (max-width: 740px) { .measures { display: none; } }
+/* A wide inspector puts its switches, buttons and fields side by side. */
+@container (min-width: 400px) { .switches { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } .switches .field { grid-column: 1 / -1; } .actions { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } .field input:not([type='range']), .field select { width: 180px; } .field.wide input { width: 100%; } }
 @media (max-width: 1100px) {
-  .measures { display: none; }
   .brand h1, .share-button span { display: none; }
   .share-button { width: 30px; padding: 0; }
-  #app, #app.no-right { grid-template-columns: 52px minmax(0, 1fr) 246px; }
-  #app.no-left { grid-template-columns: 0 minmax(0, 1fr) 246px; }
-  #app.no-right { grid-template-columns: 52px minmax(0, 1fr) 0; }
-  #app.no-left.no-right { grid-template-columns: 0 minmax(0, 1fr) 0; }
+  :root { --left: 52px; --right: 246px; }
+}
+@container (max-width: 100px) {
   nav > input, nav h3 { display: none; }
   nav .list { padding: 6px; scrollbar-width: none; }
-  nav section { border-top: 1px solid var(--line); padding: 5px 0; } nav section:first-of-type { border: 0; }
+  nav section { grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--line); padding: 5px 0; } nav section:first-of-type { border: 0; }
   nav button { padding: 0; justify-content: center; height: 34px; }
   nav button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
@@ -274,12 +283,13 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 }
 @media (max-height: 600px) and (min-width: 641px) { #app { --scope: 36%; grid-template-rows: 44px minmax(0, 1fr) auto var(--scope) 0; } #app.no-scope { grid-template-rows: 44px minmax(0, 1fr) 0 0 0; } footer { display: none; } .hero { height: 150px; } }
 @media (max-width: 640px) {
+  .splitter { display: none; }
   html, body, #root { height: auto; }
-  #app.no-left.no-right, #app.no-left, #app.no-right, #app { height: auto; overflow: visible; grid-template: auto auto min(56vh, 460px) 0 320px auto auto / minmax(0, 1fr); grid-template-areas: 'head' 'rail' 'stage' 'split' 'scope' 'side' 'foot'; }
+  #app { height: auto; overflow: visible; grid-template: auto auto min(56vh, 460px) 0 320px auto auto / minmax(0, 1fr); grid-template-areas: 'head' 'rail' 'stage' 'split' 'scope' 'side' 'foot'; }
   #app.no-scope { grid-template-rows: auto auto min(76vh, 600px) 0 0 auto auto; }
   header { flex-wrap: wrap; padding: 6px 8px; } .doc { order: 3; flex-basis: 100%; height: 34px; } .tail { margin-left: auto; } .tail [aria-label='Search'], .tail [aria-label='Redo'] { display: none; }
   .menu { max-width: calc(100vw - 24px); }
-  nav { border: 0; border-bottom: 1px solid var(--line); } nav .list, nav section { display: flex; overflow-x: auto; padding: 4px; } nav section, nav button { flex: none; } nav section { overflow: visible; border: 0; padding: 0; } nav button { width: 44px; height: 44px; }
+  nav { border: 0; border-bottom: 1px solid var(--line); } nav > input, nav h3 { display: none; } nav button { justify-content: center; padding: 0; } nav button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } nav .list, nav section { display: flex; overflow-x: auto; padding: 4px; } nav section, nav button { flex: none; } nav section { overflow: visible; border: 0; padding: 0; } nav button { width: 44px; height: 44px; }
   aside { border: 0; border-top: 1px solid var(--line); }
   footer { padding: 8px 12px; }
   .shelves { grid-template-columns: minmax(0, 1fr); height: auto; } .groups { border: 0; } .columns { grid-template-columns: 1fr; gap: 16px; } .filecard { grid-template-columns: 80px minmax(0, 1fr); } .filecard button { grid-column: 1 / -1; }

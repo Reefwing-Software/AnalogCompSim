@@ -13,7 +13,7 @@ import { VIEWS } from './examples';
 import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
-import { currentId, keep, keptCircuits, setCurrentId } from './store';
+import { currentId, keep, keptCircuits, openKept, setCurrentId } from './store';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1, 2];
@@ -70,7 +70,12 @@ export class Editor {
       undo: [], redo: [], wiring: false, doc: null, saved: null, problem: this.run.error, notice: null, fit: 0,
     };
     const kept = keptCircuits().find((k) => k.id === currentId());
-    if (kept) this.state = { ...this.state, doc: kept.id, saved: kept.text === serialise(project) ? project : null };
+    if (kept) {
+      // Reading a file puts its values in a fixed order, so both sides are compared after reading.
+      let same = false;
+      try { same = serialise(openKept(kept)) === serialise(project); } catch { /* it cannot be read, so it is not the same */ }
+      this.state = { ...this.state, doc: kept.id, saved: same ? project : null };
+    }
     this.run.advance(0.015); // so there is something to see before the first frame
   }
 
