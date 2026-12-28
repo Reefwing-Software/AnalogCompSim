@@ -10,6 +10,8 @@ AnalogCompSim is an open-source analog computer simulator. It treats each functi
 
 Open the [web preview](https://reefwing-software.github.io/AnalogCompSim/). There is nothing to install, and your circuits stay in your browser. GitHub Pages hosts it, and each change merged to `main` updates it once the web tests pass.
 
+New to the app? **Help**, **Getting started tutorial** builds a first circuit with you in ten short steps.
+
 To run it from the source, you need Node.js 22.12 or later and [Emscripten](https://emscripten.org/) for the simulation engine.
 
 ```sh

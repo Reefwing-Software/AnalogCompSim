@@ -96,7 +96,21 @@ nav button { position: relative; width: 100%; justify-content: flex-start; gap: 
 nav svg { width: 28px; height: 21px; flex: none; fill: none; stroke: var(--dim); stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
 nav button:hover svg, nav [aria-pressed='true'] svg { stroke: var(--accent); }
 
-#stage { grid-area: stage; container-type: inline-size; position: relative; overflow: hidden; }
+/* The tutorial takes room from the diagram and covers nothing. */
+.middle { grid-area: stage; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; }
+#tutorial { flex: none; display: flex; align-items: center; gap: 8px 14px; padding: 10px 44px 10px 16px; position: relative; max-height: 60%; overflow: auto; background: var(--tint); border-bottom: 1px solid var(--line); }
+#tutorial .says { flex: 1; }
+#tutorial h2 { margin: 0; font-size: 14px; font-weight: 600; }
+#tutorial h2 small { margin-left: 9px; font-size: 12px; font-weight: 400; color: var(--dim); white-space: nowrap; }
+#tutorial .tick { color: var(--accent); margin-right: 6px; }
+#tutorial p { margin: 2px 0 0; max-width: 76ch; }
+#tutorial .row { flex: none; }
+#tutorial > .icon { position: absolute; right: 8px; top: 6px; }
+@container (max-width: 620px) { #tutorial { flex-direction: column; align-items: stretch; } #tutorial .says { flex: none; } }
+/* What the tutorial asks for. */
+[data-guide] { outline: 2px solid var(--accent) !important; outline-offset: 2px; border-radius: 6px; }
+nav [data-guide] { outline-offset: -2px; }
+#stage { flex: 1; min-height: 0; container-type: inline-size; position: relative; overflow: hidden; }
 #stage canvas { touch-action: none; }
 #stage canvas:focus-visible { outline-offset: -3px; }
 #bar { position: absolute; inset: auto 12px 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
@@ -305,8 +319,9 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 @media (max-width: 640px) {
   .splitter { display: none; }
   html, body, #root { height: auto; }
-  #app { height: auto; overflow: visible; grid-template: auto auto min(56vh, 460px) 0 320px auto auto / minmax(0, 1fr); grid-template-areas: 'head' 'rail' 'stage' 'split' 'scope' 'side' 'foot'; }
-  #app.no-scope { grid-template-rows: auto auto min(76vh, 600px) 0 0 auto auto; }
+  #app { height: auto; overflow: visible; grid-template: auto auto auto 0 320px auto auto / minmax(0, 1fr); grid-template-areas: 'head' 'rail' 'stage' 'split' 'scope' 'side' 'foot'; }
+  #app.no-scope { grid-template-rows: auto auto auto 0 0 auto auto; }
+  #stage { flex: none; height: min(56vh, 460px); } #app.no-scope #stage { height: min(76vh, 600px); } #tutorial { max-height: none; }
   header { position: relative; flex-wrap: wrap; padding: 6px 8px; } .doc { order: 3; flex-basis: 100%; height: 34px; }
   .preview { position: absolute; right: 8px; bottom: 14px; } header:has(.preview) .doc { padding-right: 64px; } .tail { margin-left: auto; } .tail [aria-label='Search'], .tail [aria-label='Redo'] { display: none; }
   .menu { max-width: calc(100vw - 24px); }

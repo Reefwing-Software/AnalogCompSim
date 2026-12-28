@@ -58,6 +58,14 @@ test('has native menus that follow the circuit and rest while a dialog is open',
   await expect.poll(() => enabled('File', 'Save')).toBe(false);
 });
 
+test('starts the tutorial from the native Help menu', async () => {
+  await start();
+  await menu('Help', 'Getting started tutorial');
+  const guide = page.getByRole('region', { name: 'Tutorial' });
+  await guide.getByRole('button', { name: 'Start' }).click();
+  await expect(guide).toContainText('Step 1 of 10');
+});
+
 test('opens the file it was started with, and Save writes to it', async () => {
   const path = await circuit('From a file', 'one.acsim');
   await start(path);

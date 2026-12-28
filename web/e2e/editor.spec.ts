@@ -707,6 +707,120 @@ test('the help page explains the simulation, its accuracy and its sources', asyn
   await expect(help).toBeVisible();
 });
 
+const tutorial = (page: Page) => page.getByRole('region', { name: 'Tutorial' });
+const next = (page: Page) => tutorial(page).getByRole('button', { name: 'Next' }).click();
+
+test('the tutorial follows a new user through a first circuit', async ({ page }) => {
+  await menu(page, 'Help', 'Getting started tutorial');
+  const guide = tutorial(page), canvas = page.getByLabel(/^Circuit diagram/);
+  await expect(guide).toContainText('You can go back to Damped oscillator');
+  await guide.getByRole('button', { name: 'Start' }).click();
+  /** Where a point of the diagram is on the screen, once the view is fitted. The camera is worked out the same way the page does. */
+  const view = async () => {
+    const { blocks } = await saved(page) as { blocks: { x: number; y: number }[] };
+    await page.getByRole('button', { name: 'Fit to screen' }).click();
+    const box = (await canvas.boundingBox())!, bar = (await page.locator('#bar').boundingBox())!.height, xs = blocks.map((b) => b.x), ys = blocks.map((b) => b.y);
+    const [l, r, t, b] = [Math.min(...xs) - 60, Math.max(...xs) + 60, Math.min(...ys) - 40, Math.max(...ys) + 82];
+    const zoom = Math.min((box.width - 48) / (r - l), (box.height - 52 - bar) / (b - t), 1.9), cx = (l + r) / 2, cy = (t + b) / 2 - (24 - bar - 28) / 2 / zoom;
+    return { blocks, at: (x: number, y: number) => [box.x + box.width / 2 + (x - cx) * zoom, box.y + box.height / 2 + (y - cy) * zoom] as [number, number] };
+  };
+  const drag = async (from: [number, number], to: [number, number]) => { await page.mouse.move(...from); await page.mouse.down(); await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2); await page.mouse.move(...to); await page.mouse.up(); };
+  const done = async (step: number) => { await expect(guide).toContainText(`Step ${step} of 10`); await expect(guide.getByLabel('Done')).toBeVisible(); };
+
+  await expect(page.locator('[data-guide]')).toHaveAttribute('title', 'Add source');
+  await expect(guide.getByRole('button', { name: 'Next' })).toHaveCount(0);
+  await page.getByTitle('Add source').click();
+  await done(1);
+  await expect(page.locator('[data-guide]')).toHaveCount(0);
+  await next(page);
+  await expect(page.locator('[data-guide]')).toContainText('Shape');
+  await inspector(page).getByLabel('Shape').selectOption('Sine');
+  await done(2);
+  await next(page);
+  await page.getByTitle('Add integrator').click();
+  await done(3);
+  await next(page);
+  let v = await view(), [s, i] = v.blocks;
+  await drag(v.at(i.x, i.y), v.at(s.x + 200, s.y));
+  await done(4);
+  await next(page);
+  v = await view(); [s, i] = v.blocks;
+  await drag(v.at(s.x + 44, s.y), v.at(i.x - 44, i.y));
+  await done(5);
+  await next(page);
+  v = await view(); [s, i] = v.blocks;
+  for (const b of [s, i]) {
+    await page.mouse.click(...v.at(b.x, b.y));
+    await inspector(page).getByRole('button', { name: 'Show in scope' }).click();
+  }
+  await done(6);
+  await next(page);
+  await page.getByLabel('Gain (per second)').fill('314');
+  await page.keyboard.press('Enter');
+  await done(7);
+  await next(page);
+  await page.getByLabel('Start value (V)').fill('5');
+  await page.keyboard.press('Enter');
+  await done(8);
+  // The text says that the output is a wave of 5 V around zero. At 20 ms a second, two cycles take 2 s.
+  const row = page.locator('.measures tr').filter({ hasText: 'Integrator 1' });
+  await expect(row).toContainText('50 Hz', { timeout: 10_000 });
+  await expect(row).toContainText(/10(\.\d)? V/);
+  await next(page);
+  await page.getByRole('button', { name: 'Vary parts' }).click();
+  await done(9);
+  await next(page);
+  v = await view(); i = v.blocks[1];
+  await page.mouse.dblclick(...v.at(i.x, i.y));
+  await done(10);
+  await next(page);
+  await expect(guide).toContainText('You have built and tested a circuit');
+  await guide.getByRole('button', { name: 'Keep this circuit' }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByLabel('Circuit name')).toHaveValue('Tutorial');
+});
+
+test('the tutorial can do its steps itself, and gives back the circuit from before', async ({ page }) => {
+  await page.keyboard.press('Control+s');
+  await page.getByLabel('Circuit name').fill('Mine');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.state')).toHaveText('Edited');
+  const before = await saved(page), guide = tutorial(page);
+  await command(page, 'tutorial');
+  await guide.getByRole('button', { name: 'Start' }).press('Enter');
+  for (let n = 0; n < 10; ++n) {
+    await guide.getByRole('button', { name: 'Do it for me' }).press('Enter');
+    await guide.getByRole('button', { name: 'Next' }).press('Enter');
+  }
+  await guide.getByRole('button', { name: 'Go back' }).click();
+  await expect(guide).toHaveCount(0);
+  // Its unsaved change still counts as unsaved, and Save still replaces the same circuit.
+  await expect(page.locator('.state')).toHaveText('Edited');
+  expect(await saved(page)).toEqual(before);
+  await page.keyboard.press('Control+s');
+  await page.keyboard.press('Control+o');
+  await expect(page.getByRole('dialog', { name: 'Open a circuit' }).locator('.card').filter({ hasText: 'Mine' })).toHaveCount(1);
+});
+
+test('the tutorial can be left early, and says so when its circuit is gone', async ({ page }) => {
+  await menu(page, 'Help', 'Getting started tutorial');
+  const guide = tutorial(page), auto = guide.getByRole('button', { name: 'Do it for me' });
+  await guide.getByRole('button', { name: 'Start' }).click();
+  await auto.click();
+  await next(page);
+  await example(page, 'Lorenz attractor');
+  await expect(guide).toContainText('no longer on the diagram');
+  await guide.getByRole('button', { name: 'Start again' }).click();
+  await expect(guide).toContainText('Step 1 of 10');
+  await auto.click();
+  await guide.getByRole('button', { name: 'Close the tutorial' }).click();
+  await guide.getByRole('button', { name: 'Continue the tutorial' }).click();
+  await expect(guide).toContainText('Step 2 of 10');
+  await guide.getByRole('button', { name: 'Close the tutorial' }).click();
+  await guide.getByRole('button', { name: 'Go back' }).click();
+  await expect(page.getByLabel('Circuit name')).toHaveValue('Damped oscillator');
+});
+
 test('the side panels can be dragged wider, and the parts list then has more on each row', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const list = page.getByRole('navigation', { name: 'Add' }), left = page.getByRole('separator', { name: 'Width of the parts list' }), right = page.getByRole('separator', { name: 'Width of the inspector' });

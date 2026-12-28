@@ -25,6 +25,7 @@ import { Search } from './Search';
 import { ShareDialog } from './ShareDialog';
 import { Stage } from './Stage';
 import { type Recent, preference, setPreference } from './store';
+import { Tutorial } from './Tutorial';
 import { TruthDialog } from './TruthDialog';
 import { noTable } from './truth';
 import { canTurn } from './wiring';
@@ -115,7 +116,7 @@ function Splitter({ id, of, label, at, onSize }: { id: string; of: string; label
 
 export function App({ editor }: { editor: Editor }) {
   const s = useEditor(editor), { project } = s;
-  const [dialog, setDialog] = useState<Shown | null>(null), [pick, setPick] = useState<Pick | null>(null);
+  const [dialog, setDialog] = useState<Shown | null>(null), [pick, setPick] = useState<Pick | null>(null), [tutorial, setTutorial] = useState(0); // counts up, so that asking again starts again
   const [look, setLook] = useState(() => preference('look', { left: true, right: true, scope: true, height: 0, leftWidth: 0, rightWidth: 0, theme: '' as '' | 'light' | 'dark' }));
   const change = (values: Partial<typeof look>) => setLook((l) => { const next = { ...l, ...values }; setPreference('look', next); return next; });
   const file = useRef<HTMLInputElement>(null), app = useRef<HTMLDivElement>(null);
@@ -156,6 +157,7 @@ export function App({ editor }: { editor: Editor }) {
     return () => removeEventListener('keydown', onKey);
   });
 
+  const learn = () => setTutorial((n) => Math.abs(n) + 1);
   const setTheme = (theme: typeof look.theme) => { if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme; change({ theme }); };
   const stopped = !!s.problem || isEmpty(project), noBoard = isEmpty(project) ? 'The circuit is empty.' : s.problem ? 'The circuit cannot run.' : boardProblem(project);
   const board = { disabled: !!noBoard, note: noBoard || undefined }, selected = s.selection !== null && !s.open, part = editor.selectedPart;
@@ -176,7 +178,7 @@ export function App({ editor }: { editor: Editor }) {
       { text: 'Match the system', checked: !look.theme, run: () => setTheme('') }, { text: 'Light', checked: look.theme === 'light', run: () => setTheme('light') }, { text: 'Dark', checked: look.theme === 'dark', run: () => setTheme('dark') },
       ...(project.schematic && !noTable(project.schematic) ? ['-' as const, { text: 'Truth table…', run: () => setDialog('truth') }] : []),
     ] },
-    { label: 'Help', name: 'Help', items: [{ text: 'How it works and how accurate it is', run: () => setDialog('help') }, { text: 'Keyboard shortcuts', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
+    { label: 'Help', name: 'Help', items: [{ text: 'Getting started tutorial', run: learn }, { text: 'How it works and how accurate it is', run: () => setDialog('help') }, { text: 'Keyboard shortcuts', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
   ];
   const exports: Item[] = [
     { text: 'Picture or animation…', note: 'PNG or GIF for Medium, PNG for IEEE', disabled: stopped, run: () => setDialog('figure') },
@@ -240,14 +242,17 @@ export function App({ editor }: { editor: Editor }) {
         />
       </header>
       {look.left && <Palette editor={editor} />}
-      <Stage editor={editor} />
+      <div className="middle">
+        {tutorial > 0 && <Tutorial key={tutorial} editor={editor} onStart={() => change({ left: true, right: true, scope: true })} onClose={() => setTutorial((n) => -n)} />}
+        <Stage editor={editor} />
+      </div>
       {look.left && <Splitter id="split-left" of="nav" label="Width of the parts list" at={(x) => x - edge().left} onSize={(w) => change({ leftWidth: w && leftWidth(w) })} />}
       {look.right && <Splitter key={project.schematic ? 'circuit' : 'blocks'} id="split-right" of="aside" label="Width of the inspector" at={(x) => edge().right - x} onSize={(w) => change({ rightWidth: w && within(w, 220, 560) })} />}
       {look.scope && <Splitter id="split" of="#scope" label="Height of the scope" at={(_, y) => document.getElementById('scope')!.getBoundingClientRect().bottom - y} onSize={(h) => change({ height: h && within(h, 150, edge().height - 300) })} />}
       {look.scope && <Scope editor={editor} />}
       {look.right && (project.schematic ? <SchematicInspector editor={editor} onDetails={setPick} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} onDetails={setPick} />)}
       <StatusBar editor={editor} />
-      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onShare={() => setDialog('share')} onHelp={() => setDialog('help')} onAbout={() => setDialog('about')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onShare={() => setDialog('share')} onTutorial={learn} onHelp={() => setDialog('help')} onAbout={() => setDialog('about')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
       {dialog === 'open' && <Library editor={editor} onFile={() => file.current!.click()} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog editor={editor} onFigure={() => setDialog('figure')} onClose={() => setDialog((d) => (d === 'share' ? null : d))} />}
       {dialog === 'about' && <AboutDialog editor={editor} onHelp={() => setDialog('help')} onClose={() => setDialog((d) => (d === 'about' ? null : d))} />}
