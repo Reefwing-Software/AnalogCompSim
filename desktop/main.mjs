@@ -36,15 +36,18 @@ const waiting = [];
 const send = (channel, ...values) => { if (main && !main.isDestroyed()) main.webContents.send(channel, ...values); };
 
 async function openPath(path) {
-  if (!ready) { waiting.push(path); return; }
+  if (!ready) { waiting.push(path); return true; }
+  let opened = false;
   try {
     const text = await readFile(path, 'utf8');
     allow(path);
     app.addRecentDocument(path);
     send('open', path, basename(path), text);
+    opened = true;
   } catch (error) { dialog.showErrorBox('The file could not be opened', `${path}\n${error.message}`); }
   if (main?.isMinimized()) main.restore();
   main?.focus();
+  return opened;
 }
 /** Files named on a command line, which is how Windows and Linux pass on a double click. Linux can name them by URL. */
 const named = (args, folder) => args.map((a) => { try { return a.startsWith('file:') ? fileURLToPath(a) : a; } catch { return a; } }).filter((a) => !a.startsWith('-') && OPENS.includes(extname(a).toLowerCase())).map((a) => (isAbsolute(a) ? a : resolve(folder, a)));
@@ -98,6 +101,8 @@ handle('save', async (name, bytes) => {
 });
 handle('write', async (path, text) => { await replace(check(path), String(text)); });
 handle('read', async (path) => readFile(check(path), 'utf8'));
+handle('open', (path) => openPath(check(path)));
+ipcMain.on('clear-recent', (event) => { if (ours(event)) app.clearRecentDocuments(); });
 ipcMain.on('allow', (event, path) => { if (ours(event) && isAbsolute(path)) allow(path); });
 ipcMain.on('title', (event, name, edited, path) => {
   if (!ours(event)) return;
@@ -111,17 +116,18 @@ const key = (text) => ({ Del: 'Delete' }[text] ?? text.replace('Ctrl+', 'CmdOrCt
 /** The page describes its menus. It also handles the shortcuts, so most are only shown here. */
 const native = (item) => {
   if (item === '-') return { type: 'separator' };
-  if (item.items) return { label: item.text, submenu: item.items.map(native) };
+  // A single & would mark a letter instead of being shown.
+  const label = item.text.replaceAll('&', '&&');
+  if (item.items) return { label, submenu: item.items.map(native) };
   // macOS always acts on a shortcut in a menu, so a single letter there would get in the way of typing.
   const shortcut = item.key && !(MAC && !item.key.includes('+')) ? { accelerator: key(item.key), registerAccelerator: false } : {};
-  return { label: item.text, enabled: !item.disabled, ...(item.checked === undefined ? {} : { type: 'checkbox', checked: item.checked }), ...shortcut, click: choose(item.id) };
+  return { label, enabled: !item.disabled, ...(item.checked === undefined ? {} : { type: 'checkbox', checked: item.checked }), ...shortcut, click: choose(item.id) };
 };
 function setMenu(menus) {
   const about = menus.flatMap((m) => m.items).find((i) => i.text?.startsWith('About '));
   const list = menus.map(({ text, items }) => {
     const submenu = items.filter((i) => !(MAC && i === about)).map(native);
     if (text === 'File') {
-      if (MAC) submenu.splice(4, 0, { label: 'Open Recent', role: 'recentDocuments', submenu: [{ label: 'Clear Menu', role: 'clearRecentDocuments' }] });
       submenu.push({ type: 'separator' }, MAC ? { role: 'close' } : { role: 'quit' });
     }
     if (text === 'Edit') submenu.splice(3, 0, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });

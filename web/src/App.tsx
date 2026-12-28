@@ -24,7 +24,7 @@ import { Scope } from './ScopePanel';
 import { Search } from './Search';
 import { ShareDialog } from './ShareDialog';
 import { Stage } from './Stage';
-import { preference, setPreference } from './store';
+import { type Recent, preference, setPreference } from './store';
 import { TruthDialog } from './TruthDialog';
 import { noTable } from './truth';
 import { canTurn } from './wiring';
@@ -67,6 +67,18 @@ function StatusBar({ editor }: { editor: Editor }) {
       {over.length > 0 ? <span className="warn">Overload: {over.map((b) => b.name).join(', ')}</span> : run instanceof Runner && project.blocks.length > 0 && <span>All blocks within ±{FULL_SCALE} V</span>}
     </footer>
   );
+}
+
+/** The recent circuits as a menu. Those that share a name also say where they are. */
+function recentItems(editor: Editor): Item[] {
+  const { recent } = editor.state;
+  const place = (r: Recent) => (r.kind === 'example' ? 'example' : r.kind === 'kept' ? 'my circuits' : r.id.split(/[\\/]/).at(-2) || r.id);
+  return [
+    ...recent.map((r): Item => ({
+      id: `${r.kind}:${r.id}`, text: recent.some((o) => o !== r && o.name === r.name) ? `${r.name} (${place(r)})` : r.name, run: () => void editor.openRecent(r),
+    })),
+    ...(recent.length ? ['-' as const] : []), { text: 'Clear menu', disabled: !recent.length, run: () => editor.clearRecent() },
+  ];
 }
 
 const within = (v: number, low: number, high: number) => Math.round(Math.max(low, Math.min(high, v)));
@@ -149,7 +161,7 @@ export function App({ editor }: { editor: Editor }) {
   const board = { disabled: !!noBoard, note: noBoard || undefined }, selected = s.selection !== null && !s.open, part = editor.selectedPart;
   const menus: { label: string; name: string; items: Item[] }[] = [
     { label: 'File', name: 'File', items: [
-      { text: 'New block diagram', run: () => editor.clear() }, { text: 'New circuit', run: () => editor.clearCircuit() }, { text: 'Open…', key: 'Ctrl+O', run: () => setDialog('open') }, { text: 'Open a file…', run: () => file.current!.click() }, '-',
+      { text: 'New block diagram', run: () => editor.clear() }, { text: 'New circuit', run: () => editor.clearCircuit() }, { text: 'Open…', key: 'Ctrl+O', run: () => setDialog('open') }, { text: 'Open a file…', run: () => file.current!.click() }, { text: 'Open recent', items: recentItems(editor) }, '-',
       { text: 'Save', key: 'Ctrl+S', run: () => editor.save() }, { text: 'Save a copy', run: () => editor.save(true) }, { text: 'Save as file', key: 'Ctrl+Shift+S', run: () => void editor.download() }, '-',
       { text: 'Share…', run: () => setDialog('share') },
     ] },
@@ -175,7 +187,8 @@ export function App({ editor }: { editor: Editor }) {
   const inDialog = dialog !== null || pick !== null, actions = new Map<string, () => void>();
   const describe = (menu: string, items: Item[]): NativeItem[] => items.map((item) => {
     if (item === '-') return item;
-    const id = `${menu}/${item.text}`;
+    if ('items' in item) return { text: item.text, items: describe(`${menu}/${item.text}`, item.items) };
+    const id = `${menu}/${item.id ?? item.text}`;
     actions.set(id, item.run);
     return { id, text: item.text, key: item.key, checked: item.checked, disabled: inDialog || !!item.disabled };
   });

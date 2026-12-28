@@ -1,11 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardProblem } from './circuitBoard';
 import { type Editor, useEditor } from './editor';
-import { BLOCKS, BLOCK_TYPES, EXAMPLES, isEmpty } from './project';
-import { CROSSBARS } from './crossbar';
-import { MIXED } from './lamps';
-import { NEURAL } from './neurons';
-import { REFLEXES } from './reflexes';
+import { BLOCKS, BLOCK_TYPES, isEmpty } from './project';
+import { SUPPLIED } from './examples';
 import { PART_NAMES, type Part, blocksOf, endUsed, ends, netsOf, pinName, titleOf } from './schematic';
 import { noTable } from './truth';
 import { CHOICES, PALETTE, canTurn } from './wiring';
@@ -58,7 +55,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onS
       ['About AnalogCompSim', 'Help', onAbout],
       ['New empty project', 'File', () => editor.clear()],
       ['New empty circuit', 'File', () => editor.clearCircuit()],
-      ...Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...CROSSBARS }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
+      ...Object.entries(SUPPLIED).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
     ];
   }, [editor, onBoard, onBom, onFigure, onTruth, s]);
   const words = query.toLowerCase().split(/\s+/);
