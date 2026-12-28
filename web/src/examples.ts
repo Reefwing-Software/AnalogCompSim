@@ -6,6 +6,9 @@ import { EXAMPLES, type Project } from './project';
 import { REFLEXES } from './reflexes';
 import type { Compare } from './scope';
 
+/** Every circuit that comes with the app, by the name that the gallery shows. */
+export const SUPPLIED: Record<string, Project> = { ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...CROSSBARS };
+
 type View = { speed: number; window: number; xy?: boolean; compare?: Compare };
 /** Speed in seconds of circuit time per second of viewing, and the seconds that the scope shows. */
 export const VIEWS = new Map<Project, View>([

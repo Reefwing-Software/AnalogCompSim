@@ -10,7 +10,7 @@ import { MIXED } from './lamps';
 import { NEURAL } from './neurons';
 import { EXAMPLES, type Project, isEmpty } from './project';
 import { REFLEXES } from './reflexes';
-import { forget, keptCircuits, openKept } from './store';
+import { keptCircuits, openKept } from './store';
 import { pageTheme } from './theme';
 
 type Card = { key: string; name: string; note: string; project: Project; kept?: string };
@@ -72,7 +72,7 @@ export function Library({ editor, onFile, onClose }: { editor: Editor; onFile: (
                 <button onClick={() => { close(); editor.load(c.project, c.kept ?? null); }}>
                   <Picture editor={editor} project={c.project} id={c.kept ? `${c.key}/${c.note}` : c.key} /><b>{c.name}</b><small>{c.note}</small>
                 </button>
-                {c.kept && <button className="icon quiet" aria-label={`Delete ${c.name}`} title={`Delete the circuit kept ${HERE}`} onClick={() => { if (editor.state.doc === c.kept) editor.set({ doc: null, saved: null }); forget(c.kept!); setOwn(mine()); }}><Icon name="trash" /></button>}
+                {c.kept && <button className="icon quiet" aria-label={`Delete ${c.name}`} title={`Delete the circuit kept ${HERE}`} onClick={() => { editor.forget(c.kept!); setOwn(mine()); }}><Icon name="trash" /></button>}
               </div>
             ))}
             {!shown.length && <p>{q ? 'No circuit has that name.' : `Circuits that you save appear here. They stay ${HERE}, so save a file as well if you want a backup.`}</p>}

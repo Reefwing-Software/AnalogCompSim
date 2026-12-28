@@ -600,6 +600,51 @@ test('keeps circuits in the browser, and opens and deletes them', async ({ page 
   await expect(state).toHaveText('Saved');
 });
 
+test('lists the circuits opened last, the supplied ones included', async ({ page }) => {
+  const name = page.getByLabel('Circuit name'), list = page.getByRole('menu', { name: 'Open recent' });
+  const items = async () => { await menu(page, 'File', 'Open recent'); return list.getByRole('menuitem').allTextContents(); };
+  expect(await items()).toEqual(['Clear menu']);
+  await expect(list.getByRole('menuitem')).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await example(page, 'Leaky integrator');
+  await example(page, 'Reflex bus');
+  await example(page, 'Lorenz attractor');
+  await example(page, 'Leaky integrator');
+  await page.reload();
+  expect(await items()).toEqual(['Leaky integrator', 'Lorenz attractor', 'Reflex bus', 'Clear menu']);
+  await list.getByRole('menuitem', { name: 'Reflex bus' }).click();
+  await expect(name).toHaveValue('Reflex bus');
+  await expect(list).toHaveCount(0);
+
+  // A circuit that is kept under the name of an example can be told from it, and leaves the list when it is deleted.
+  await page.keyboard.press('Control+s');
+  expect(await items()).toEqual(['Reflex bus (my circuits)', 'Reflex bus (example)', 'Leaky integrator', 'Lorenz attractor', 'Clear menu']);
+  await list.getByRole('menuitem', { name: 'Reflex bus (my circuits)' }).click();
+  await expect(page.locator('.state')).toHaveText('Saved');
+  await page.keyboard.press('Control+o');
+  await page.getByRole('button', { name: 'Delete Reflex bus' }).click();
+  await page.getByRole('dialog', { name: 'Open a circuit' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.state')).toHaveText('Not saved');
+  expect(await items()).toEqual(['Reflex bus', 'Leaky integrator', 'Lorenz attractor', 'Clear menu']);
+  await page.keyboard.press('Escape');
+
+  // By keyboard: into the menu beside the item, out again, and in to clear it.
+  await page.getByRole('banner').getByRole('button', { name: 'File', exact: true }).press('Enter');
+  const item = page.getByRole('menuitem', { name: 'Open recent' });
+  while (!await item.evaluate((el) => el === document.activeElement)) await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await expect(list.getByRole('menuitem', { name: 'Reflex bus' })).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(item).toBeFocused();
+  await expect(list).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await expect(list.getByRole('menuitem', { name: 'Clear menu' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await items()).toEqual(['Clear menu']);
+});
+
 test('shares a circuit as a file that opens again', async ({ page }) => {
   const before = await saved(page);
   await page.getByRole('button', { name: 'Share' }).click();
