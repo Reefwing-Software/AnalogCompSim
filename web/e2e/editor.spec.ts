@@ -618,7 +618,7 @@ test('shares a circuit as a file that opens again', async ({ page }) => {
 test('the about box links to the maker, the book, the source and the privacy policy', async ({ page }) => {
   await menu(page, 'Help', 'About AnalogCompSim');
   const links = await page.getByRole('dialog', { name: 'About AnalogCompSim' }).getByRole('link').evaluateAll((list) => list.map((a) => (a as HTMLAnchorElement).href));
-  expect(links).toEqual(expect.arrayContaining(['https://www.reefwing.com.au/', 'https://nostarch.com/embedded-ai', 'https://github.com/Reefwing-Software/AnalogCompSim', expect.stringContaining('PRIVACY.md')]));
+  expect(links).toEqual(expect.arrayContaining(['https://www.reefwing.com.au/', 'https://nostarch.com/embedded-ai', 'https://github.com/Reefwing-Software/AnalogCompSim', 'https://www.reefwing.com.au/?page_id=1497']));
 });
 
 test('the help page explains the simulation, its accuracy and its sources', async ({ page }) => {
