@@ -251,6 +251,8 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 .about .top button { color: #e9ecee; } .about .top button:hover { background: #ffffff1f; }
 .hero { position: relative; height: 236px; background: #0b0d0f; color: #e9ecee; overflow: hidden; }
 .splash .hero { height: 100vh; }
+/* Half the size of the picture, so that it is sharp on a high-density screen. */
+.maker { position: absolute; left: 22px; top: 20px; width: 137px; height: 61px; }
 .hero canvas { position: absolute; inset: 0; }
 .hero > div { position: absolute; left: 22px; bottom: 16px; display: grid; }
 .hero .mark { width: 40px; height: 40px; margin-bottom: 8px; }
