@@ -68,7 +68,7 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
     case 'pot': return <>{name(p.name)}{scaled('Track', 'Ω', 'ohms', p.ohms, LIMITS.ohms)}</>;
     case 'label': return <><NameField value={p.name} longest={40} onChange={(name) => edit({ name })} /><p>Labels with the same name are joined.</p></>;
     case 'switch': return <>{name(p.name)}<Choice label="Works as" value={p.momentary ? 1 : 0} options={[[0, 'Switch'], [1, 'Push button']]} onChange={(v) => edit({ momentary: v === 1, closed: false })} /><Choice label="On the board" value={p.offBoard ? 1 : 0} options={[[0, 'The part'], [1, 'A connector']]} onChange={(v) => edit({ offBoard: v === 1 })} /></>;
-    case 'text': return <><NameField label="Words" value={p.text} longest={40} onChange={(text) => edit({ text })} /><NumberField label="Size" value={p.size} limits={[4, 200]} step={2} onChange={(size) => edit({ size })} /></>;
+    case 'text': return <><NameField label="Words" value={p.text} longest={120} onChange={(text) => edit({ text })} /><NumberField label="Size" value={p.size} limits={[4, 200]} step={2} onChange={(size) => edit({ size })} /></>;
     case 'input': return <NumberField label="High level (V)" value={p.high} limits={[-15, 15]} step={0.5} onChange={(high) => edit({ high })} />;
     case 'gate': {
       const kinds = ['AND', 'NAND', 'OR', 'NOR', 'XOR', 'XNOR'], kind = p.inputs === 1 ? 'NOT' : kinds[2 * ['and', 'or', 'xor'].indexOf(p.kind) + Number(p.invert)];
