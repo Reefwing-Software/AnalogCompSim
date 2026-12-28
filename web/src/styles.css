@@ -246,6 +246,8 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 .about .top button { color: #e9ecee; } .about .top button:hover { background: #ffffff1f; }
 .hero { position: relative; height: 236px; background: #0b0d0f; color: #e9ecee; overflow: hidden; }
 .splash .hero { height: 100vh; }
+.maker { position: absolute; left: 22px; top: 20px; display: flex; align-items: center; gap: 10px; color: #e9ecee; font-size: 13px; font-weight: 500; }
+.maker svg { width: 52px; }
 .hero canvas { position: absolute; inset: 0; }
 .hero > div { position: absolute; left: 22px; bottom: 16px; display: grid; }
 .hero .mark { width: 40px; height: 40px; margin-bottom: 8px; }
