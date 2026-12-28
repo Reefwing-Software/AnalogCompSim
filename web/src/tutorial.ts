@@ -72,7 +72,7 @@ export const STEPS: Step[] = [
   {
     title: 'Lower the gain',
     text: `Click Integrator 1. Set its Gain to ${GAIN} and press Enter.`,
-    result: 'The simulation started again. The output now swings by 10 V, the same as the input, but it is not centred on 0 V.',
+    result: 'The simulation started again. The output now swings by 10 V, the same as the input, but it runs from 0 V down to about −10 V. It should be centred on 0 V.',
     restarts: true, done: (e) => integrator(e)?.gain === GAIN, act: (e) => { select(e, INTEGRATOR); e.edit(INTEGRATOR, { gain: GAIN }); }, target: field(INTEGRATOR, 'Gain'),
   },
   {
