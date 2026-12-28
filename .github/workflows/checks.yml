@@ -70,7 +70,10 @@ jobs:
           name: desktop-failures-${{ runner.os }}
           path: test-results
           if-no-files-found: ignore
+      # electron-builder does not sign in a pull request, to protect certificates. There is none here, and a Mac calls an app with a broken signature damaged.
       - run: npm run package
+        env:
+          CSC_FOR_PULL_REQUEST: 'true'
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:package
       - if: runner.os == 'macOS'
         run: codesign --verify --deep --strict --verbose=2 build/desktop/mac-arm64/AnalogCompSim.app
