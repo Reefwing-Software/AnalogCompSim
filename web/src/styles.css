@@ -255,6 +255,17 @@ dialog h2 { font-size: 17px; font-weight: 600; }
 .columns h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
 .columns a { display: inline-flex; align-items: center; gap: 3px; margin-top: 8px; font-weight: 500; }
 .small { background: var(--panel); border-top: 1px solid var(--line); padding: 13px 22px 15px; font-size: 12px; display: grid; gap: 6px; }
+.link { height: auto; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; }
+.help { width: min(720px, calc(100vw - 24px)); }
+.reading { border-top: 1px solid var(--line); padding: 16px 22px 22px; overflow: auto; max-height: calc(100vh - 170px); line-height: 1.55; }
+.reading:focus-visible { outline-offset: -2px; }
+.reading p, .reading ul, .reading ol { margin: 0 0 10px; max-width: 68ch; } .reading ul, .reading ol { padding-left: 20px; } .reading li { margin-bottom: 5px; }
+.reading .lead { font-size: 15px; font-weight: 500; }
+.reading p { color: inherit; }
+.reading h3 { font-size: 15px; font-weight: 600; margin: 20px 0 6px; }
+.reading ol { font-size: 12px; overflow-wrap: anywhere; } .reading .ref { color: var(--dim); font-size: 11px; }
+.reading .scrolls { overflow-x: auto; margin: 0 0 12px; }
+.reading table { border-collapse: collapse; width: 100%; } .reading th, .reading td { text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); padding: 6px 12px 6px 0; } .reading th { font-weight: 600; color: var(--dim); }
 .keys dl { margin: 0; padding: 0 20px 16px; }
 .keys dl div { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding: 7px 0; }
 .keys dd { margin: 0; }

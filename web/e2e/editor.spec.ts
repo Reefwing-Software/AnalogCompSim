@@ -621,6 +621,24 @@ test('the about box links to the maker, the book, the source and the privacy pol
   expect(links).toEqual(expect.arrayContaining(['https://www.reefwing.com.au/', 'https://nostarch.com/embedded-ai', 'https://github.com/Reefwing-Software/AnalogCompSim', expect.stringContaining('PRIVACY.md')]));
 });
 
+test('the help page explains the simulation, its accuracy and its sources', async ({ page }) => {
+  await menu(page, 'Help', 'How it works and how accurate it is');
+  const help = page.getByRole('dialog', { name: 'How it works and how accurate it is' });
+  await expect(help.getByRole('heading', { level: 3 })).toHaveText(['How it works', 'How well the engine solves a circuit', 'What to expect from a real board', 'What is left out', 'Credits', 'References']);
+  await expect(help.getByRole('region', { name: 'Help text' })).toBeFocused();
+  const links = await help.getByRole('link').evaluateAll((list) => list.map((a) => (a as HTMLAnchorElement).href));
+  expect(links).toEqual(expect.arrayContaining(['https://ngspice.sourceforge.io/', 'https://www.falstad.com/circuit/']));
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  // The search and the about box lead to it too.
+  await command(page, 'how accurate');
+  await expect(help).toBeVisible();
+  await page.keyboard.press('Escape');
+  await menu(page, 'Help', 'About AnalogCompSim');
+  await page.getByRole('button', { name: 'How the simulation works' }).click();
+  await expect(help).toBeVisible();
+});
+
 test('the side panels can be dragged wider, and the parts list then has more on each row', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const list = page.getByRole('navigation', { name: 'Add' }), left = page.getByRole('separator', { name: 'Width of the parts list' }), right = page.getByRole('separator', { name: 'Width of the inspector' });

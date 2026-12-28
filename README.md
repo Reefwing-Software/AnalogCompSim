@@ -213,6 +213,12 @@ Click a line of a parts list in the side panel to see the components behind it: 
 
 The references are those of the EasyEDA schematic. The stock is a snapshot from the day that the list shows. The PDF uses the standard fonts, so letters outside the Latin alphabet in a project name become question marks.
 
+## Accuracy
+
+The live engine is within 0.5 mV of ngspice on the component circuits of the Damped oscillator, FitzHugh-Nagumo and Lorenz examples. Both use the same equations for each part, so this checks the engine and not the models. A real board will differ by more: with parts in their tolerances, the simulated oscillator is up to 5.5% off in frequency. Nothing has been measured on a real board yet.
+
+**Help > How it works and how accurate it is** has the method, the other test limits, what is left out, and the credits and references. `web/test/accuracy.test.ts` holds its figures.
+
 ## Planned features
 
 - **Platforms:** desktop packages for macOS, Linux and Windows.

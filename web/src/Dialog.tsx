@@ -17,3 +17,6 @@ export function Dialog({ title, className = '', onClose, children }: { title: st
     </dialog>
   );
 }
+
+/** A link that leaves the app. */
+export const Out = ({ to, children }: { to: string; children: ReactNode }) => <a href={to} target="_blank" rel="noreferrer">{children}</a>;

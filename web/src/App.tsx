@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { AboutDialog } from './AboutDialog';
+import { HelpDialog } from './HelpDialog';
 import { boardProblem } from './circuitBoard';
 import { BoardDialog } from './BoardDialog';
 import { BomDialog } from './BomDialog';
@@ -27,7 +28,7 @@ import { TruthDialog } from './TruthDialog';
 import { noTable } from './truth';
 import { canTurn } from './wiring';
 
-type Shown = 'search' | 'figure' | 'board' | 'bom' | 'truth' | 'open' | 'share' | 'about' | 'keys';
+type Shown = 'search' | 'figure' | 'board' | 'bom' | 'truth' | 'open' | 'share' | 'about' | 'help' | 'keys';
 const SHORTCUTS: [string, string][] = [
   ['Ctrl+K', 'Search every command'], ['Ctrl+S', 'Save'], ['Ctrl+O', 'Open a circuit'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'],
   ['Space', 'Run or pause'], ['F', 'Hide or show the panels'], ['W', 'Draw wires'], ['R', 'Turn the selected part'], ['Delete', 'Delete the selection'], ['Arrow keys', 'Move the selected part'], ['Esc', 'Leave a block or clear the selection'],
@@ -160,7 +161,7 @@ export function App({ editor }: { editor: Editor }) {
       { text: 'Match the system', checked: !look.theme, run: () => setTheme('') }, { text: 'Light', checked: look.theme === 'light', run: () => setTheme('light') }, { text: 'Dark', checked: look.theme === 'dark', run: () => setTheme('dark') },
       ...(project.schematic && !noTable(project.schematic) ? ['-' as const, { text: 'Truth table…', run: () => setDialog('truth') }] : []),
     ] },
-    { label: 'Help', name: 'Help', items: [{ text: 'Keyboard shortcuts', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
+    { label: 'Help', name: 'Help', items: [{ text: 'How it works and how accurate it is', run: () => setDialog('help') }, { text: 'Keyboard shortcuts', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
   ];
   const exports: Item[] = [
     { text: 'Picture or animation…', note: 'PNG or GIF for Medium, PNG for IEEE', disabled: stopped, run: () => setDialog('figure') },
@@ -203,10 +204,11 @@ export function App({ editor }: { editor: Editor }) {
       {look.scope && <Scope editor={editor} />}
       {look.right && (project.schematic ? <SchematicInspector editor={editor} onDetails={setPick} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} onDetails={setPick} />)}
       <StatusBar editor={editor} />
-      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onShare={() => setDialog('share')} onAbout={() => setDialog('about')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onShare={() => setDialog('share')} onHelp={() => setDialog('help')} onAbout={() => setDialog('about')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
       {dialog === 'open' && <Library editor={editor} onFile={() => file.current!.click()} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog editor={editor} onFigure={() => setDialog('figure')} onClose={() => setDialog((d) => (d === 'share' ? null : d))} />}
-      {dialog === 'about' && <AboutDialog editor={editor} onClose={() => setDialog(null)} />}
+      {dialog === 'about' && <AboutDialog editor={editor} onHelp={() => setDialog('help')} onClose={() => setDialog((d) => (d === 'about' ? null : d))} />}
+      {dialog === 'help' && <HelpDialog onClose={() => setDialog(null)} />}
       {dialog === 'keys' && <Dialog title="Keyboard shortcuts" className="keys" onClose={() => setDialog(null)}>{() => <dl>{SHORTCUTS.map(([k, does]) => <div key={k}><dt>{does}</dt><dd><kbd>{keys(k)}</kbd></dd></div>)}</dl>}</Dialog>}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
       {dialog === 'truth' && project.schematic && <TruthDialog editor={editor} schematic={project.schematic} onClose={() => setDialog(null)} />}
