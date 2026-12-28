@@ -54,6 +54,7 @@ canvas { display: block; width: 100%; height: 100%; }
 header { grid-area: head; display: flex; gap: 6px; align-items: center; padding: 0 10px 0 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { padding: 0 8px 0 4px; gap: 9px; height: 34px; flex: none; }
 h1 { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -0.005em; }
+.preview { font-size: 11px; font-weight: 500; line-height: 18px; padding: 0 6px; border-radius: 4px; background: var(--tint); color: var(--accent); }
 .menus { display: flex; flex: none; }
 .menu-holder { position: relative; }
 .menus > .menu-holder > button { padding: 0 9px; }
@@ -306,7 +307,8 @@ dialog h2 { font-size: 17px; font-weight: 600; }
   html, body, #root { height: auto; }
   #app { height: auto; overflow: visible; grid-template: auto auto min(56vh, 460px) 0 320px auto auto / minmax(0, 1fr); grid-template-areas: 'head' 'rail' 'stage' 'split' 'scope' 'side' 'foot'; }
   #app.no-scope { grid-template-rows: auto auto min(76vh, 600px) 0 0 auto auto; }
-  header { flex-wrap: wrap; padding: 6px 8px; } .doc { order: 3; flex-basis: 100%; height: 34px; } .tail { margin-left: auto; } .tail [aria-label='Search'], .tail [aria-label='Redo'] { display: none; }
+  header { position: relative; flex-wrap: wrap; padding: 6px 8px; } .doc { order: 3; flex-basis: 100%; height: 34px; }
+  .preview { position: absolute; right: 8px; bottom: 14px; } header:has(.preview) .doc { padding-right: 64px; } .tail { margin-left: auto; } .tail [aria-label='Search'], .tail [aria-label='Redo'] { display: none; }
   .menu { max-width: calc(100vw - 24px); }
   .submenu > .menu { position: static; width: auto; max-width: none; margin: 2px 0 2px 18px; box-shadow: none; }
   nav { border: 0; border-bottom: 1px solid var(--line); } nav > input, nav h3 { display: none; } nav button { justify-content: center; padding: 0; } nav button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } nav .list, nav section { display: flex; overflow-x: auto; padding: 4px; } nav section, nav button { flex: none; } nav section { overflow: visible; border: 0; padding: 0; } nav button { width: 44px; height: 44px; }

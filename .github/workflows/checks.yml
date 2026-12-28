@@ -43,6 +43,30 @@ jobs:
             dist
             build/demo.html
 
+  # Puts the page that the web job tested on GitHub Pages. In the repository settings, the source of Pages must be GitHub Actions.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: web
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - id: pages
+        uses: actions/deploy-pages@v5
+
   # The installers are for testing. They carry no developer's signature, and nothing is released from here.
   desktop:
     needs: web

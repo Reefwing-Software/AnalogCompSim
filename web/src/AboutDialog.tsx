@@ -22,7 +22,7 @@ export function AboutDialog({ editor, onClose, onHelp }: { editor: Editor; onClo
             </section>
           </div>
           <div className="small">
-            <p>Prototype, not yet released. <Out to="https://github.com/Reefwing-Software/AnalogCompSim">Source code</Out> under the MIT licence. Your circuits stay on your device: see the <Out to="https://www.reefwing.com.au/?page_id=1497">privacy policy</Out>.</p>
+            <p>This is a preview: a prototype, with no release yet. <Out to="https://github.com/Reefwing-Software/AnalogCompSim">Source code</Out> under the MIT licence. Your circuits stay on your device: see the <Out to="https://www.reefwing.com.au/?page_id=1497">privacy policy</Out>.</p>
             <p>Reefwing Software is a trading name of Kintarla Pty Ltd.</p>
             <p>Footprints: JLCEDA/EasyEDA Official Library (<Out to="https://lceda.cn/">lceda.cn</Out>, <Out to="https://easyeda.com">easyeda.com</Out>). Typeface: IBM Plex Sans, SIL Open Font License. The curve above is the Lorenz attractor, running on the simulator. <button className="link" onClick={() => { close(); onHelp(); }}>How the simulation works</button></p>
           </div>
