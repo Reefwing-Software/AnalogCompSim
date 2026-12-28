@@ -12,7 +12,7 @@ AnalogCompSim does not collect, send or sell personal information. It has no acc
 
 The simulator runs on your own device. Your circuits are not sent to Reefwing Software.
 
-- The app keeps a copy of your current work in local storage on your device, so that it is there when you return. You can remove it by clearing the app's data or the site data in your browser.
+- The app may keep your current work, circuits that you save in the app, and your view settings in local storage on your device, so that they are there when you return. You can remove them by clearing the app's data or the site data in your browser.
 - Files that you save or export are stored where you choose to put them.
 - If you share a file, the people who receive it can see everything in it, including the project name and any text that you added.
 
