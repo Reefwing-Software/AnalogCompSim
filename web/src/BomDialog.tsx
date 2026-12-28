@@ -14,7 +14,7 @@ export function BomDialog({ editor, onClose }: { editor: Editor; onClose: () => 
   useEffect(() => { dialog.current!.showModal(); }, []);
   const save = async (ending: string, type: string, content: () => BlobPart) => {
     const name = `${fileName(project)}-bom.${ending}`;
-    try { await saveFile(name, new Blob([content()], { type })); setStatus(`Saved ${name}.`); } catch { setStatus('The file was not saved.'); }
+    try { const saved = await saveFile(name, new Blob([content()], { type })); if (saved) setStatus(`Saved ${saved}.`); } catch { setStatus('The file was not saved.'); }
   };
   return (
     <dialog className="parts" ref={dialog} aria-label="Export BOM" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>

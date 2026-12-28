@@ -6,6 +6,7 @@ import { BoardDialog } from './BoardDialog';
 import { BomDialog } from './BomDialog';
 import type { Pick } from './details';
 import { DetailsDialog } from './DetailsDialog';
+import { type NativeItem, desktop } from './desktop';
 import { Dialog } from './Dialog';
 import { type Editor, useEditor } from './editor';
 import { FULL_SCALE } from './draw';
@@ -36,14 +37,16 @@ const SHORTCUTS: [string, string][] = [
 
 /** The name of the circuit, which can be changed in place. */
 function Title({ editor }: { editor: Editor }) {
-  const { project, open, doc } = useEditor(editor), [text, setText] = useState(project.name), block = editor.block(open);
+  const { project, open, doc, file } = useEditor(editor), [text, setText] = useState(project.name), block = editor.block(open);
   useEffect(() => setText(project.name), [project.name]);
   const apply = () => { const v = text.trim(); if (v && v !== project.name) editor.change({ ...project, name: v }); else setText(project.name); };
+  const { edited } = editor;
+  useEffect(() => desktop?.title(project.name, edited, file), [project.name, edited, file]);
   return (
     <div className="doc">
       <span className="name" data-text={text}><input aria-label="Circuit name" maxLength={40} size={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></span>
       {block && <span className="in">{block.name}</span>}
-      <span className="state">{editor.edited ? (doc ? 'Edited' : 'Not saved') : 'Saved'}</span>
+      <span className="state">{edited ? (doc || file ? 'Edited' : 'Not saved') : 'Saved'}</span>
     </div>
   );
 }
@@ -168,6 +171,33 @@ export function App({ editor }: { editor: Editor }) {
     { text: 'EasyEDA schematic…', ...board, note: board.note ?? 'For a PCB, with parts stocked by LCSC', run: () => setDialog('board') },
     { text: 'Bill of materials…', ...board, note: board.note ?? 'CSV, text or PDF', run: () => setDialog('bom') },
   ];
+  // The desktop app shows these menus as native ones. A dialog keeps them from acting, as it does in the page.
+  const inDialog = dialog !== null || pick !== null, actions = new Map<string, () => void>();
+  const describe = (menu: string, items: Item[]): NativeItem[] => items.map((item) => {
+    if (item === '-') return item;
+    const id = `${menu}/${item.text}`;
+    actions.set(id, item.run);
+    return { id, text: item.text, key: item.key, checked: item.checked, disabled: inDialog || !!item.disabled };
+  });
+  const described = desktop && menus.map(({ name, items }) => ({ text: name, items: [...describe(name, items), ...(name === 'File' ? [{ text: 'Export', items: describe('Export', exports) }] : [])] }));
+  const native = JSON.stringify(described), act = useRef(actions);
+  act.current = actions;
+  useEffect(() => { if (native) desktop?.menus(JSON.parse(native)); }, [native]);
+  useEffect(() => {
+    if (!desktop) return;
+    desktop.onMenu((id) => {
+      // In a text field, Undo and Redo are about the text.
+      const typing = document.activeElement?.matches('input:not([type=range]):not([type=checkbox]), textarea');
+      if (typing && (id === 'Edit/Undo' || id === 'Edit/Redo')) document.execCommand(id === 'Edit/Undo' ? 'undo' : 'redo');
+      else act.current.get(id)?.();
+    });
+    desktop.onOpen((path, name, text) => {
+      document.querySelectorAll('dialog').forEach((d) => d.close());
+      editor.openText(text, name, path);
+    });
+    void editor.findFile().then(desktop.ready);
+  }, [editor]);
+
   /** Sizes that were dragged. The style sheet keeps them from crowding out the diagram in a small window. */
   const style = {
     ...(look.height ? { '--scope': `min(${look.height}px, 60%)` } : {}), ...(look.leftWidth ? { '--left': `${look.leftWidth}px` } : {}), ...(look.rightWidth ? { '--right': `${look.rightWidth}px` } : {}),
@@ -182,7 +212,7 @@ export function App({ editor }: { editor: Editor }) {
     >
       <header>
         <button className="quiet brand" aria-label="About AnalogCompSim" title="About AnalogCompSim" onClick={() => setDialog('about')}><Mark /><h1>AnalogCompSim</h1></button>
-        <MenuBar menus={menus} />
+        {!desktop && <MenuBar menus={menus} />}
         <Title editor={editor} />
         <div className="tail">
           <button className="icon quiet" aria-label="Undo" title={`Undo (${keys('Ctrl+Z')})`} onClick={editor.undo} disabled={!s.undo.length}><Icon name="undo" /></button>

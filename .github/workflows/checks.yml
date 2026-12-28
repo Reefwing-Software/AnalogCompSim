@@ -42,3 +42,39 @@ jobs:
           path: |
             dist
             build/demo.html
+
+  # The installers are for testing. They carry no developer's signature, and nothing is released from here.
+  desktop:
+    needs: web
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+      # Ubuntu keeps programs that are not installed from using the sandbox of Chromium.
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:desktop -- --trace off
+      - run: npm run package
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:package
+      - if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict --verbose=2 build/desktop/mac-arm64/AnalogCompSim.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ runner.os }}
+          path: |
+            build/desktop/*.dmg
+            build/desktop/*.exe
+            build/desktop/*.AppImage
+            build/desktop/*.deb
+          if-no-files-found: error
+          compression-level: 0

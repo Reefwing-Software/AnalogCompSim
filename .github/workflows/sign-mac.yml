@@ -1,0 +1,62 @@
+# Builds a signed and notarized Mac version. Start it by hand under Actions. It releases nothing.
+# The secrets it needs are listed in desktop/SIGNING.md.
+name: Signed Mac version
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emscripten
+      - run: npm ci
+      - run: npm run build:engine
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: dist
+
+  mac:
+    needs: page
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: page
+          path: dist
+      # Only this step sees the secrets.
+      - name: Package, sign and notarize
+        env:
+          SIGN_MAC: 'true'
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_TEXT: ${{ secrets.APPLE_API_KEY_TEXT }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          export APPLE_API_KEY="$RUNNER_TEMP/key.p8"
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          (umask 077; printf '%s\n' "$APPLE_API_KEY_TEXT" > "$APPLE_API_KEY")
+          unset APPLE_API_KEY_TEXT
+          npm run package
+      - run: spctl --assess --type execute --verbose=2 build/desktop/mac-arm64/AnalogCompSim.app
+      - run: npm run test:package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-mac
+          path: build/desktop/*.dmg
+          if-no-files-found: error
+          compression-level: 0
