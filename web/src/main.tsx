@@ -5,7 +5,7 @@ import { App } from './App';
 import { Editor, savedProject } from './editor';
 import { Hero } from './Hero';
 import { EXAMPLES } from './project';
-import { Reefwing } from './Reefwing';
+import reefwing from './reefwing.png';
 import { preference } from './store';
 import '@fontsource-variable/ibm-plex-sans/wght.css';
 import './styles.css';
@@ -19,7 +19,7 @@ try {
   const bytes = Uint8Array.from(atob(wasmUrl.slice(wasmUrl.indexOf(',') + 1)), (c) => c.charCodeAt(0));
   const engine = await loadEngine(bytes);
   // The desktop app shows this first, in a small window of its own.
-  if (location.hash === '#splash') root.render(<div className="splash"><Hero engine={engine} /><Reefwing /></div>);
+  if (location.hash === '#splash') root.render(<div className="splash"><Hero engine={engine} /><img className="maker" src={reefwing} alt="Reefwing Software" /></div>);
   else {
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const editor = new Editor(engine, savedProject() ?? EXAMPLES['Damped oscillator'], !still);

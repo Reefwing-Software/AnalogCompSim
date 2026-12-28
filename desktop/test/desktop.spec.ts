@@ -40,7 +40,7 @@ test('shows the splash screen before the main window', async () => {
   await expect.poll(() => app.windows().some((w) => w.url().endsWith('#splash'))).toBe(true);
   const splash = app.windows().find((w) => w.url().endsWith('#splash'))!;
   await expect(splash.locator('.hero')).toContainText('AnalogCompSim');
-  await expect(splash.locator('.maker')).toContainText('Reefwing Software');
+  await expect.poll(() => splash.getByAltText('Reefwing Software').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(274);
   await expect.poll(() => app.windows().length, { timeout: 15_000 }).toBe(1);
   await expect(app.windows()[0].getByRole('button', { name: 'Pause' })).toBeVisible();
 });
