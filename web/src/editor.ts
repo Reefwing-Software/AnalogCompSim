@@ -277,6 +277,11 @@ export class Editor {
     else if (example) this.#remember('example', example, example);
     this.restart();
   }
+  /** Opens a circuit that was open before, with the place that Save had then. */
+  goBack(project: Project, { doc, file, saved }: Home) {
+    this.load(project, doc, file);
+    this.set({ saved });
+  }
   #remember(kind: Recent['kind'], id: string, name: string) { this.set({ recent: addRecent({ kind, id, name }) }); }
   async openRecent(r: Recent) {
     try {

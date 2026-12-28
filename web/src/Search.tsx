@@ -9,7 +9,7 @@ import { CHOICES, PALETTE, canTurn } from './wiring';
 
 type Command = [text: string, group: string, run: () => void];
 
-export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onShare, onHelp, onAbout }: { editor: Editor; onClose: () => void; onShare: () => void; onHelp: () => void; onAbout: () => void; onFigure: () => void; onBoard: () => void; onBom: () => void; onTruth: () => void }) {
+export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onShare, onTutorial, onHelp, onAbout }: { editor: Editor; onClose: () => void; onShare: () => void; onTutorial: () => void; onHelp: () => void; onAbout: () => void; onFigure: () => void; onBoard: () => void; onBom: () => void; onTruth: () => void }) {
   const s = useEditor(editor), dialog = useRef<HTMLDialogElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [active, setActive] = useState(0);
   useEffect(() => { dialog.current!.showModal(); }, []);
@@ -51,6 +51,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onS
       ['Save', 'File', () => editor.save()],
       ['Save as file', 'File', () => void editor.download()],
       ['Share', 'File', onShare],
+      ['Getting started tutorial', 'Help', onTutorial],
       ['How the simulation works and how accurate it is', 'Help', onHelp],
       ['About AnalogCompSim', 'Help', onAbout],
       ['New empty project', 'File', () => editor.clear()],
