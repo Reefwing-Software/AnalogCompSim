@@ -221,6 +221,10 @@ With $R = 10\ \text{k}\Omega$ and $C = 100\ \text{nF}$, the gain $1/(RC)$ is $10
 
 AnalogCompSim supports the modelling and design of circuits for [Primal Layers](https://github.com/Reefwing-Software/PrimalLayers), a biologically inspired framework for layered intelligent systems.
 
+## Privacy
+
+AnalogCompSim does not collect personal information. See the [privacy policy](PRIVACY.md).
+
 ## Licence
 
 Released under the [MIT License](LICENSE).
