@@ -1,7 +1,7 @@
 // Draws the scope: traces against time, or one block against another.
 import type { Level } from '../../engine/js/engine.mjs';
 import { engineering } from './circuit';
-import { FONT, FULL_SCALE, type Pen, label, line, volts } from './draw';
+import { FONT, FULL_SCALE, GLOW, type Pen, label, line, volts } from './draw';
 import type { Project } from './project';
 import type { Row, Run } from './runner';
 import { hasBlocks, netTitle, voltageRange } from './schematic';
@@ -67,6 +67,8 @@ export function drawScope(g: Pen, left: number, top: number, width: number, heig
       if (drawing) g.lineTo(a, b); else g.moveTo(a, b);
       drawing = true;
     }
+    // A wide faint line under each trace, like the glow of a tube.
+    if (t.glow) { const { lineWidth, globalAlpha } = g; for (const [wide, part] of GLOW) { g.lineWidth = wide; g.globalAlpha = t.glow * part * globalAlpha; g.stroke(); } g.lineWidth = lineWidth; g.globalAlpha = globalAlpha; }
     g.stroke();
     g.setLineDash([]);
   };

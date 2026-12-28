@@ -1,6 +1,5 @@
 // The side panel for a circuit drawn part by part.
 import { type ReactNode, useEffect, useId, useState } from 'react';
-import { boardProblem } from './circuitBoard';
 import { groupOf, partCounts } from './details';
 import { type Actions, BlockPanel, Choice, ConditionFields, NameField, NumberField, Table } from './Inspector';
 import { reading } from './drawSchematic';
@@ -143,7 +142,7 @@ function Reading({ editor, part }: { editor: Editor; part: Part }) {
   return editor.run instanceof SchematicRunner && !editor.run.error ? <p>{reading(part, editor.run)}</p> : null;
 }
 
-export function SchematicInspector({ editor, onTruth, onBoard, onBom, onDetails }: { editor: Editor; onTruth: () => void } & Actions) {
+export function SchematicInspector({ editor, onTruth, onDetails }: { editor: Editor; onTruth: () => void } & Actions) {
   const s = useEditor(editor), { project } = s, schematic = project.schematic!, p = editor.selectedPart;
   if (p?.type === 'block') return <aside aria-label="Inspector"><BlockPanel block={blockOf(p)} editor={editor} probe={editor.netOf(p.id) ?? 'gnd'} onDetails={onDetails} /></aside>;
   if (p) {
@@ -166,19 +165,16 @@ export function SchematicInspector({ editor, onTruth, onBoard, onBom, onDetails 
       </aside>
     );
   }
-  const reason = noTable(schematic), blocks = blocksOf(schematic), problem = boardProblem(project);
+  const reason = noTable(schematic), blocks = blocksOf(schematic);
   return (
     <aside aria-label="Inspector">
       <h2>{project.name}</h2>
-      <NameField value={project.name} longest={40} onChange={(v) => editor.change({ ...project, name: v })} />
       <Controls editor={editor} schematic={schematic} />
       {!reason && <div className="actions wide"><button disabled={!!s.problem} onClick={onTruth}>Truth table</button></div>}
       <ConditionFields editor={editor} temperature={blocks.length > 0} />
       <h3>Parts</h3>
       <Table rows={partCounts(schematic)} onOpen={(group) => onDetails({ title: group, group, inBlock: false })} />
       {blocks.length > 0 && <><h3>Inside the blocks</h3><Table rows={partTotals(blocks).filter(([, n]) => n)} onOpen={(group) => onDetails({ title: group, group, inBlock: true })} /></>}
-      <div className="actions wide"><button disabled={!!s.problem || !!problem} onClick={onBoard}>Export to EasyEDA</button><button disabled={!!s.problem || !!problem} onClick={onBom}>Export BOM</button></div>
-      {problem && <small>{problem}</small>}
       <small>Drag a part to move it. Its wires follow. Drag from the end of a part to draw a wire, or choose Wire to start anywhere.</small>
       {blocks.length > 0 && <small>Double-click a block to open it. The temperature and Vary parts change the parts inside blocks only.</small>}
       <small>Click an input or a switch to change it. Click any other part to see its values, or a line of the list for its components.</small>

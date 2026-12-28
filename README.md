@@ -20,9 +20,17 @@ npm run dev
 
 `node tools/update-parts.mjs` refreshes the part numbers and stock in `web/src/stock.json`. EasyEDA limits how fast it can be asked, so this takes a few minutes. Exported schematics name footprints from the JLCEDA/EasyEDA Official Library (https://lceda.cn/ and https://easyeda.com).
 
+## Saving and sharing
+
+- **Save** (Ctrl+S or ⌘S) keeps the circuit in the browser. **File**, **Open** shows your circuits and the examples in a gallery.
+- **Share** makes one `.acsim` file that holds the whole circuit as JSON. To open it, drop it on the window or choose **File**, **Open a file**. Project files saved earlier as `.json` still open. Nothing is uploaded.
+- **Export** makes pictures and animations, the EasyEDA schematic and the bill of materials.
+
+The side panels and the scope can be dragged to another size. As the parts list widens, more parts fit on each row, and dragged almost shut it becomes a strip of icons. A double click on an edge brings back the usual size, and **F** hides every panel. Beside the traces, the scope lists the peak-to-peak voltage, mean and frequency of each signal over the time shown.
+
 ## Multipliers
 
-A multiplier gives $A B / 10$ V, so two inputs of 10 V give 10 V. It makes nonlinear equations possible. Two block diagrams in the **New** menu use it:
+A multiplier gives $A B / 10$ V, so two inputs of 10 V give 10 V. It makes nonlinear equations possible. Two block diagrams in the gallery (**File**, **Open**) use it:
 
 | Example | Equations |
 | --- | --- |
@@ -44,7 +52,7 @@ A design can hold blocks and single parts, joined by the same wires. Add a part 
 - Temperature and **Vary parts** change the parts inside the blocks, not the single parts.
 - The export draws each block as an outline, with its op amp circuit below. It shares the ±12 V supplies with any 12 V supply in the drawing.
 
-The example **Drive level lamps** in the **New** menu is a leaky integrator with a time constant of 25 ms, as a model of a drive level. A red LED is lit while the drive is positive and a green one while it is negative. A transistor lights a yellow LED once the drive passes a threshold, which a potentiometer sets.
+The example **Drive level lamps** in the gallery is a leaky integrator with a time constant of 25 ms, as a model of a drive level. A red LED is lit while the drive is positive and a green one while it is negative. A transistor lights a yellow LED once the drive passes a threshold, which a potentiometer sets.
 
 **LEDs** come in red, yellow, green, blue and white. Their forward voltages at 5 mA are 2 V for red and yellow and 2.9 V for the others, which is about the middle of the maker's range. The shape of the curve is an estimate. A real LED can differ by a few tenths of a volt. The inspector warns when the current passes the limit of the part.
 
@@ -72,7 +80,7 @@ Limits:
 
 ## Reflex circuits
 
-Choose a reflex circuit from the **New** menu, or open a text file saved by the [Falstad simulator](https://www.falstad.com/circuit/).
+Choose a reflex circuit from the gallery (**File**, **Open**), or open a text file saved by the [Falstad simulator](https://www.falstad.com/circuit/).
 
 | Circuit | What it does |
 | --- | --- |
@@ -124,7 +132,7 @@ Before you build any of them:
 
 ## Neural circuits
 
-These are in the **New** menu too. They are drawn with the same parts as the reflexes and export to EasyEDA from one 5 V supply.
+These are in the gallery too. They are drawn with the same parts as the reflexes and export to EasyEDA from one 5 V supply.
 
 | Circuit | What it does |
 | --- | --- |
@@ -204,6 +212,12 @@ Click a line of a parts list in the side panel to see the components behind it: 
 | PDF | Printing, on A4 |
 
 The references are those of the EasyEDA schematic. The stock is a snapshot from the day that the list shows. The PDF uses the standard fonts, so letters outside the Latin alphabet in a project name become question marks.
+
+## Accuracy
+
+The live engine is within 0.5 mV of ngspice on the component circuits of the Damped oscillator, FitzHugh-Nagumo and Lorenz examples. Both use the same equations for each part, so this checks the engine and not the models. A real board will differ by more: with parts in their tolerances, the simulated oscillator is up to 5.5% off in frequency. Nothing has been measured on a real board yet.
+
+**Help > How it works and how accurate it is** has the method, the other test limits, what is left out, and the credits and references. `web/test/accuracy.test.ts` holds its figures.
 
 ## Planned features
 

@@ -4,14 +4,16 @@ export type Theme = {
   /** Wire colours: at 0 V, and at strong positive and negative voltages. */
   zero: number[]; positive: number[]; negative: number[];
   traces: string[];
+  /** Strength of the light around live wires and traces. */
+  glow: number;
 };
 export const LIGHT: Theme = {
-  bg: '#ffffff', grid: '#e3e3df', ink: '#17181a', dim: '#5a5d61', fill: '#ffffff', select: '#1761c2', over: '#c62828',
-  zero: [150, 153, 156], positive: [214, 84, 10], negative: [20, 98, 190], traces: ['#c24a00', '#1462be', '#6d3fa8', '#5b5f1c'],
+  bg: '#ffffff', grid: '#e3e3df', ink: '#17181a', dim: '#5a5d61', fill: '#ffffff', select: '#0a7d70', over: '#c62828',
+  zero: [150, 153, 156], positive: [214, 84, 10], negative: [20, 98, 190], traces: ['#c24a00', '#1462be', '#6d3fa8', '#5b5f1c'], glow: 0,
 };
 export const DARK: Theme = {
-  bg: '#161719', grid: '#2d3032', ink: '#f0f0ec', dim: '#a6aaae', fill: '#222527', select: '#7db4ff', over: '#ff7b6b',
-  zero: [122, 126, 130], positive: [255, 142, 66], negative: [98, 170, 255], traces: ['#ff9a4d', '#74b3ff', '#c6a0f5', '#c9cd72'],
+  bg: '#0f1113', grid: '#262b2f', ink: '#e9ecee', dim: '#98a1a9', fill: '#1b1f23', select: '#45d3bb', over: '#ff7b6b',
+  zero: [122, 126, 130], positive: [255, 142, 66], negative: [98, 170, 255], traces: ['#ff9a4d', '#74b3ff', '#c6a0f5', '#c9cd72'], glow: 0.16,
 };
 /** Greyscale, for print. Traces also differ by dash pattern. */
 export const PRINT: Theme = {

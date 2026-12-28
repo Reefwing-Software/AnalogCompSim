@@ -16,17 +16,39 @@ const command = async (page: Page, text: string) => {
   await page.getByRole('combobox', { name: 'Search commands' }).fill(text);
   await page.keyboard.press('Enter');
 };
+/** Opens an example from the gallery. */
+const example = async (page: Page, name: string) => {
+  await page.keyboard.press('Control+o');
+  const gallery = page.getByRole('dialog', { name: 'Open a circuit' });
+  await gallery.getByLabel('Search circuits').fill(name);
+  await gallery.locator('.card').filter({ has: page.getByText(name, { exact: true }) }).getByRole('button').first().click();
+  await expect(gallery).toHaveCount(0);
+};
+const menu = async (page: Page, name: string, item: string | RegExp) => {
+  await page.getByRole('banner').getByRole('button', { name, exact: true }).click();
+  await page.getByRole('menu', { name }).getByRole('menuitem', { name: item }).click();
+};
+const startNew = (page: Page, what: 'block diagram' | 'circuit') => menu(page, 'File', `New ${what}`);
+const exportAs = (page: Page, what: string) => menu(page, 'Export', new RegExp(`^${what}`));
+const expectNoExport = async (page: Page, what: string, why = '') => {
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const item = page.getByRole('menuitem', { name: new RegExp(`^${what}`) });
+  await expect(item).toBeDisabled();
+  await expect(item).toContainText(why);
+  await page.keyboard.press('Escape');
+};
 const inspector = (page: Page) => page.getByRole('complementary', { name: 'Inspector' });
 
-/** Saves through the interface and returns the file's contents. */
+/** Saves a file and returns its contents. */
 const saved = async (page: Page) => {
+  await expect(page.getByRole('toolbar', { name: 'Simulation' })).toBeVisible(); // after a reload
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.keyboard.press('Control+Shift+s');
   return JSON.parse(await readFile(await (await download).path(), 'utf8'));
 };
 
 test('builds a circuit from an empty project and keeps it after a reload', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Empty project');
+  await startNew(page, 'block diagram');
   await page.getByTitle('Add source').click();
   await page.getByTitle('Add integrator').click();
   await command(page, 'select source 1');
@@ -45,7 +67,7 @@ test('builds a circuit from an empty project and keeps it after a reload', async
 });
 
 test('moves, wires and deletes with the mouse, and undoes it', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Empty project');
+  await startNew(page, 'block diagram');
   await page.getByTitle('Add source').click();
   const canvas = page.getByLabel(/^Circuit diagram/), box = (await canvas.boundingBox())!;
   // One block, fitted: find it by clicking where the view is centred.
@@ -102,14 +124,14 @@ test('opens a block and shows its parts', async ({ page }) => {
 });
 
 test('explains a diagram that cannot run, and recovers', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Empty project');
+  await startNew(page, 'block diagram');
   await page.getByTitle('Add inverter').click();
   await page.getByTitle('Add inverter').click();
   await command(page, 'connect inverter 2 to inverter 1');
   await command(page, 'select inverter 1');
   await command(page, 'connect inverter 1 to inverter 2');
   await expect(page.getByRole('alert')).toContainText('A loop with no integrator');
-  await expect(page.getByRole('button', { name: 'Create figure' })).toBeDisabled();
+  await expectNoExport(page, 'Picture or animation');
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -123,7 +145,7 @@ test('refuses a bad file without losing the project', async ({ page }) => {
 
 for (const [preset, size, type] of [['png', [1400, 1120], '\x89PNG'], ['ieee', [2100, 1800], '\x89PNG'], ['gif', [800, 640], 'GIF89a']] as const)
   test(`exports a ${preset} figure`, async ({ page }) => {
-    await page.getByRole('button', { name: 'Create figure' }).click();
+    await exportAs(page, 'Picture or animation');
     const dialog = page.getByRole('dialog', { name: 'Create figure' });
     await dialog.getByLabel('Figure preset').selectOption(preset);
     await dialog.getByRole('button', { name: 'Render' }).click();
@@ -150,7 +172,7 @@ for (const [width, height] of [[1360, 860], [1000, 620], [760, 560], [660, 520]]
     await page.setViewportSize({ width, height });
     const size = await page.evaluate(() => [document.documentElement.scrollHeight, document.documentElement.scrollWidth]);
     expect(size).toEqual([height, width]);
-    for (const name of ['Restart', 'Fit', 'Create figure', 'Components', 'Source']) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+    for (const name of ['Restart', 'Fit to screen', 'Share', 'Export', 'Components', 'Source']) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
     expect((await page.getByRole('banner').boundingBox())!.height).toBeLessThan(70); // one row of buttons
     expect((await page.getByLabel('Scope traces').boundingBox())!.height).toBeGreaterThan(80);
   });
@@ -161,9 +183,9 @@ test('a phone-sized window scrolls down but not sideways', async ({ page }) => {
 });
 
 test('shows that a slow figure is being made, and makes it even if a font never loads', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Reflex shield');
+  await example(page, 'Reflex shield');
   await page.evaluate(() => Object.defineProperty(document.fonts, 'ready', { value: new Promise(() => {}) }));
-  await page.getByRole('button', { name: 'Create figure' }).click();
+  await exportAs(page, 'Picture or animation');
   const dialog = page.getByRole('dialog', { name: 'Create figure' });
   await dialog.getByRole('button', { name: 'Render' }).click();
   await expect(dialog.getByRole('button', { name: 'Rendering…' })).toBeDisabled();
@@ -179,7 +201,7 @@ test('shows that a slow figure is being made, and makes it even if a font never 
 });
 
 test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
-  await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await exportAs(page, 'EasyEDA schematic');
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
   await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('Hold the reset button');
   await expect(dialog.getByRole('region', { name: 'Parts list' })).toContainText('TL072CDR');
@@ -205,13 +227,12 @@ test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
   await expect(reset).toHaveAttribute('aria-pressed', 'false');
 
   // A design with nothing to build cannot be exported.
-  await page.getByLabel('New project or example').selectOption('Empty project');
-  await expect(page.getByRole('button', { name: 'Export to EasyEDA' })).toBeDisabled();
+  await startNew(page, 'block diagram');
+  await expectNoExport(page, 'EasyEDA schematic');
 });
 
 test('runs a reflex circuit, works its button and changes a value', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Reflex monostable');
-  await expect(page.getByRole('navigation', { name: 'Add' }).getByRole('button', { name: 'Parts' })).toHaveAttribute('aria-pressed', 'true');
+  await example(page, 'Reflex monostable');
   const button = inspector(page).getByRole('button', { name: 'Push button' });
   await button.dispatchEvent('pointerdown', { pointerId: 1 });
   await expect(button).toHaveAttribute('aria-pressed', 'true');
@@ -228,7 +249,7 @@ test('runs a reflex circuit, works its button and changes a value', async ({ pag
 });
 
 test('clicking a logic input in the drawing changes it', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Reflex bus');
+  await example(page, 'Reflex bus');
   const freeze = inspector(page).getByRole('switch', { name: 'FREEZE' }), before = await freeze.getAttribute('aria-checked');
   // The drawing is centred, so look down its left side for the last of the six inputs.
   const box = (await page.getByLabel(/^Circuit diagram/).boundingBox())!;
@@ -241,7 +262,7 @@ test('clicking a logic input in the drawing changes it', async ({ page }) => {
 });
 
 test('shows and saves a truth table', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Reflex classification');
+  await example(page, 'Reflex classification');
   await page.getByRole('button', { name: 'Truth table' }).click();
   const dialog = page.getByRole('dialog', { name: 'Truth table' });
   await expect(dialog.getByRole('row')).toHaveCount(17);
@@ -259,23 +280,23 @@ test('opens a Falstad file, and names a part it does not have', async ({ page })
   await open(`${divider}l 0 64 64 64 0 1 0\n`);
   await expect(page.getByRole('alert')).toContainText('does not have yet: inductor');
   await expect(inspector(page).getByRole('heading', { name: 'my divider' })).toBeVisible();
-  await page.getByLabel('New project or example').selectOption('Leaky integrator');
+  await example(page, 'Leaky integrator');
   await expect(page.getByTitle('Add integrator')).toBeVisible();
 });
 
 test('a reflex circuit fits a small window and exports a figure', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('H-bridge driver');
+  await example(page, 'H-bridge driver');
   await page.setViewportSize({ width: 660, height: 520 });
   expect(await page.evaluate(() => [document.documentElement.scrollHeight, document.documentElement.scrollWidth])).toEqual([520, 660]);
-  await page.getByRole('button', { name: 'Create figure' }).click();
+  await exportAs(page, 'Picture or animation');
   const dialog = page.getByRole('dialog', { name: 'Create figure' });
   await dialog.getByRole('button', { name: 'Render' }).click();
   await expect(dialog.getByRole('status')).toContainText('1400 × 1120 px', { timeout: 30_000 });
 });
 
 test('exports a reflex circuit for EasyEDA, or says why it cannot', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('PWM generator');
-  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await example(page, 'PWM generator');
+  await exportAs(page, 'EasyEDA schematic');
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
   await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('Replace it with a MOSFET');
   await expect(dialog.getByRole('region', { name: 'Parts list' })).toContainText('TLC555CDR');
@@ -287,15 +308,14 @@ test('exports a reflex circuit for EasyEDA, or says why it cannot', async ({ pag
   await dialog.getByRole('button', { name: 'Close' }).click();
 
   await page.getByLabel('Project file').setInputFiles({ name: 'twelve.txt', mimeType: 'text/plain', buffer: Buffer.from('$ 1 0.000005 10 50 5 43\nR 0 0 0 -32 0 0 40 12 0 0 0.5\nr 0 0 0 64 0 1000\ng 0 64 0 80 0 0\n') });
-  await expect(inspector(page).getByRole('button', { name: 'Export to EasyEDA' })).toBeDisabled();
-  await expect(inspector(page)).toContainText('needs one supply from 3 V to 6 V. This circuit uses 12 V');
+  await expectNoExport(page, 'EasyEDA schematic', 'needs one supply from 3 V to 6 V. This circuit uses 12 V');
 });
 
 type SavedPart = { id: string; type: string; from: [number, number]; to: [number, number]; [key: string]: unknown };
 const savedParts = async (page: Page): Promise<SavedPart[]> => (await saved(page)).schematic.parts;
 
 test('draws a circuit from an empty one with the mouse, and undoes it', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Empty circuit');
+  await startNew(page, 'circuit');
   await expect(page.getByText('Choose a block or a part on the left to begin.')).toBeVisible();
   // A new part goes to the middle of the view.
   await page.getByTitle('Add resistor').click();
@@ -347,19 +367,19 @@ test('builds and runs a circuit from the keyboard', async ({ page }) => {
 });
 
 test('replaces the transistor of the PWM generator with a MOSFET and exports it', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('PWM generator');
+  await example(page, 'PWM generator');
   await command(page, 'select q1');
   await inspector(page).getByRole('button', { name: 'Use a MOSFET' }).click();
   await expect(inspector(page).getByLabel('Threshold (V)')).toHaveValue('1.05');
   await expect(page.getByRole('alert')).toHaveCount(0);
   expect((await savedParts(page)).find((p) => p.id === 'Q1')).toMatchObject({ type: 'mosfet', pChannel: false });
   await inspector(page).getByRole('button', { name: 'Whole circuit' }).click();
-  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await exportAs(page, 'EasyEDA schematic');
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' }).getByRole('region', { name: 'Parts list' })).toContainText('AO3400A');
 });
 
 test('changes the timing parts of the one-shot', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Reflex monostable');
+  await example(page, 'Reflex monostable');
   const parts = await savedParts(page), id = (test: (p: SavedPart) => boolean) => parts.find(test)!.id;
   await command(page, `select ${id((p) => p.type === 'capacitor' && (p.farads as number) > 5e-6)}`);
   await inspector(page).getByLabel('Capacitance (µF)').fill('0.1');
@@ -369,12 +389,12 @@ test('changes the timing parts of the one-shot', async ({ page }) => {
   await inspector(page).getByLabel('Resistance (kΩ)').fill('100');
   await page.keyboard.press('Enter');
   await inspector(page).getByRole('button', { name: 'Whole circuit' }).click();
-  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await exportAs(page, 'EasyEDA schematic');
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).not.toContainText('150 mA');
 });
 
 for (const shield of ['Reflex shield', 'Compact reflex shield', 'Reflex shield with motor drivers']) test(`works a sensor of the ${shield.toLowerCase()} and exports it as one board`, async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption(shield);
+  await example(page, shield);
   // A reflex lasts half a second, so the view starts faster and longer than for the other circuits.
   await expect(page.getByLabel('Time shown')).toHaveValue('1');
   const canvas = page.getByLabel(/^Circuit diagram/), sensor = inspector(page).getByRole('button', { name: 'SENSOR_2' });
@@ -386,7 +406,7 @@ for (const shield of ['Reflex shield', 'Compact reflex shield', 'Reflex shield w
   await expect(canvas).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
-  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await exportAs(page, 'EasyEDA schematic');
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' });
   await expect(dialog.getByRole('list', { name: 'Before you order' })).toContainText('SENSOR_1, SENSOR_2, SENSOR_3 and SENSOR_4 connect to the headers J1, J2, J3 and J4.');
   const download = page.waitForEvent('download');
@@ -394,12 +414,12 @@ for (const shield of ['Reflex shield', 'Compact reflex shield', 'Reflex shield w
   expect((await download).suggestedFilename()).toBe(`${shield.toLowerCase().replaceAll(' ', '-')}-easyeda.json`);
 
   await page.keyboard.press('Escape');
-  await page.getByLabel('New project or example').selectOption('Reflex monostable');
+  await example(page, 'Reflex monostable');
   await expect(page.getByLabel('Time shown')).toHaveValue('0.04');
 });
 
 test('puts words on a drawing and moves a switch off the board', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Empty circuit');
+  await startNew(page, 'circuit');
   await page.getByTitle('Add text', { exact: true }).click();
   await inspector(page).getByLabel('Words').fill('Whisker input');
   await page.keyboard.press('Enter');
@@ -416,23 +436,23 @@ test('puts words on a drawing and moves a switch off the board', async ({ page }
 });
 
 test('runs the rhythm generator slowly enough to see, and exports it', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Rhythm generator');
+  await example(page, 'Rhythm generator');
   await expect(page.getByLabel('Time shown')).toHaveValue('2');
   await expect(page.getByLabel('Simulation speed')).toHaveValue('0.5');
   await expect(inspector(page).getByLabel('Balance')).toBeVisible();
-  await inspector(page).getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await exportAs(page, 'EasyEDA schematic');
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' }), download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Save schematic' }).click();
   expect((await download).suggestedFilename()).toBe('rhythm-generator-easyeda.json');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('alert')).toHaveCount(0);
   // The view of a slow circuit does not stay for the next one.
-  await page.getByLabel('New project or example').selectOption('Reflex monostable');
+  await example(page, 'Reflex monostable');
   await expect(page.getByLabel('Time shown')).toHaveValue('0.04');
 });
 
 test('adds an op amp and exchanges its inputs', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Spiking neuron');
+  await example(page, 'Spiking neuron');
   await page.getByTitle('Add op amp').click();
   await expect(inspector(page).getByRole('heading', { name: 'U3' })).toBeVisible();
   await inspector(page).getByRole('button', { name: 'Flip' }).click();
@@ -441,18 +461,18 @@ test('adds an op amp and exchanges its inputs', async ({ page }) => {
 });
 
 test('reads another letter after a click on its pixels', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Letter reader');
+  await example(page, 'Letter reader');
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(inspector(page)).toContainText('Op amp');
-  await page.getByLabel('New project or example').selectOption('Steering crossbar');
+  await example(page, 'Steering crossbar');
   await inspector(page).getByLabel('Wall left').fill('1');
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await exportAs(page, 'EasyEDA schematic');
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).toContainText('MCP6002');
 });
 
 test('shows the Lorenz attractor in the X-Y view and opens a multiplier', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Lorenz attractor');
+  await example(page, 'Lorenz attractor');
   await expect(page.getByRole('button', { name: 'X-Y' })).toHaveAttribute('aria-pressed', 'true');
   await expect(inspector(page)).toContainText('The multipliers are AD633.');
   await page.getByTitle('Add multiplier').click();
@@ -461,7 +481,7 @@ test('shows the Lorenz attractor in the X-Y view and opens a multiplier', async 
   await expect(inspector(page)).toContainText('AD633 multiplier');
   await expect(page.getByRole('alert')).toHaveCount(0);
   // The view of this example does not stay for the next one.
-  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await example(page, 'Damped oscillator');
   await expect(page.getByRole('button', { name: 'X-Y' })).toHaveAttribute('aria-pressed', 'false');
 });
 
@@ -476,21 +496,20 @@ test('changes the temperature and noise, and shows the error they cause', async 
   await expect(inspector(page).getByLabel('Noise')).toHaveValue('0');
   await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveValue('60');
   // The example opens in the error view, and the next one does not.
-  await page.getByLabel('New project or example').selectOption('Integrator drift');
+  await example(page, 'Integrator drift');
   await expect(page.getByRole('button', { name: 'Error', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveValue('45');
-  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await example(page, 'Damped oscillator');
   await expect(page.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
   // A drawn circuit has noise but no temperature.
-  await page.getByLabel('New project or example').selectOption('Spiking neuron');
+  await example(page, 'Spiking neuron');
   await expect(inspector(page).getByLabel('Noise')).toBeVisible();
   await expect(inspector(page).getByLabel('Temperature (°C)')).toHaveCount(0);
 });
 
 test('mixes blocks and components in one design', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Damped oscillator');
+  await example(page, 'Damped oscillator');
   const add = page.getByRole('navigation', { name: 'Add' }), before = (await saved(page)).blocks.length;
-  await add.getByRole('button', { name: 'Parts' }).click();
   await add.getByRole('button', { name: 'LED' }).click();
   // The diagram is now a drawn circuit with the same blocks and one LED.
   const parts = await savedParts(page);
@@ -500,17 +519,16 @@ test('mixes blocks and components in one design', async ({ page }) => {
   expect((await savedParts(page)).find((p) => p.type === 'led')).toMatchObject({ colour: 'blue' });
   await add.getByRole('button', { name: 'PNP' }).click();
   expect((await savedParts(page)).find((p) => p.type === 'transistor')).toMatchObject({ pnp: true });
-  await add.getByRole('button', { name: 'Blocks' }).click();
   await add.getByRole('button', { name: 'Inverter' }).click();
   expect((await savedParts(page)).filter((p) => p.type === 'block')).toHaveLength(before + 1);
   for (let i = 0; i < 4; ++i) await page.getByRole('button', { name: 'Undo' }).click();
   expect((await saved(page)).blocks).toHaveLength(before);
 
   // The example runs, compares both levels and exports.
-  await page.getByLabel('New project or example').selectOption('Drive level lamps');
+  await example(page, 'Drive level lamps');
   await page.getByRole('button', { name: 'Both' }).click();
   await expect(page.getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: 'Export to EasyEDA' }).click();
+  await exportAs(page, 'EasyEDA schematic');
   const dialog = page.getByRole('dialog', { name: 'Export to EasyEDA' }), file = page.waitForEvent('download');
   await expect(dialog.getByRole('row', { name: /Yellow LED/ })).toContainText('C2287');
   await expect(dialog.getByRole('row', { name: /TL072CDR/ })).toBeVisible();
@@ -519,7 +537,7 @@ test('mixes blocks and components in one design', async ({ page }) => {
 });
 
 test('shows the components behind a line of the parts list', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Drive level lamps');
+  await example(page, 'Drive level lamps');
   await inspector(page).getByRole('button', { name: 'LED, details' }).click();
   const leds = page.getByRole('dialog', { name: 'LED' });
   await expect(leds.getByRole('region')).toHaveCount(3);
@@ -533,7 +551,7 @@ test('shows the components behind a line of the parts list', async ({ page }) =>
   await page.keyboard.press('Escape');
 
   // The lists of a block diagram and of one block.
-  await page.getByLabel('New project or example').selectOption('Lorenz attractor');
+  await example(page, 'Lorenz attractor');
   await inspector(page).getByRole('button', { name: 'Multiplier chips, details' }).click();
   const chips = page.getByRole('dialog', { name: 'Multiplier chips' });
   await expect(chips).toContainText('AD633JRZ-R7');
@@ -543,8 +561,8 @@ test('shows the components behind a line of the parts list', async ({ page }) =>
 });
 
 test('exports the bill of materials as CSV, text and PDF', async ({ page }) => {
-  await page.getByLabel('New project or example').selectOption('Damped oscillator');
-  await inspector(page).getByRole('button', { name: 'Export BOM' }).click();
+  await example(page, 'Damped oscillator');
+  await exportAs(page, 'Bill of materials');
   const dialog = page.getByRole('dialog', { name: 'Export BOM' });
   const save = async (kind: string) => { const file = page.waitForEvent('download'); await dialog.getByRole('button', { name: `Save ${kind}` }).click(); const f = await file; return [f.suggestedFilename(), await readFile(await f.path(), 'utf8')]; };
   const [csvName, csv] = await save('CSV'), [textName, text] = await save('text'), [pdfName, pdf] = await save('PDF');
@@ -552,4 +570,104 @@ test('exports the bill of materials as CSV, text and PDF', async ({ page }) => {
   for (const content of [csv, text, pdf]) expect(content).toContain('C67473');
   expect(pdf.startsWith('%PDF-1.4')).toBe(true);
   await expect(dialog.getByRole('status')).toHaveText(`Saved ${pdfName}.`);
+});
+
+test('keeps circuits in the browser, and opens and deletes them', async ({ page }) => {
+  const state = page.locator('.state'), gallery = page.getByRole('dialog', { name: 'Open a circuit' });
+  await expect(state).toHaveText('Not saved');
+  await page.getByLabel('Circuit name').fill('My oscillator');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+s');
+  await expect(state).toHaveText('Saved');
+  await page.reload();
+  await expect(state).toHaveText('Saved');
+  await command(page, 'select damping');
+  await page.getByRole('slider', { name: 'Value' }).press('ArrowRight');
+  await expect(state).toHaveText('Edited');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(state).toHaveText('Saved');
+  await menu(page, 'File', 'Save a copy');
+  await expect(page.getByLabel('Circuit name')).toHaveValue('My oscillator copy');
+
+  await example(page, 'Reflex bus');
+  await expect(state).toHaveText('Not saved');
+  await page.keyboard.press('Control+o');
+  await expect(gallery.locator('.card')).toHaveCount(2);
+  await gallery.getByRole('button', { name: 'Delete My oscillator copy' }).click();
+  await expect(gallery.locator('.card')).toHaveCount(1);
+  await gallery.locator('.card button').first().click();
+  await expect(page.getByLabel('Circuit name')).toHaveValue('My oscillator');
+  await expect(state).toHaveText('Saved');
+});
+
+test('shares a circuit as a file that opens again', async ({ page }) => {
+  const before = await saved(page);
+  await page.getByRole('button', { name: 'Share' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Share this circuit' }), download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save file' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('damped-oscillator.acsim');
+  await expect(dialog.getByRole('status')).toHaveText('Saved damped-oscillator.acsim.');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await startNew(page, 'circuit');
+  await page.getByLabel('Project file').setInputFiles({ name: file.suggestedFilename(), mimeType: '', buffer: await readFile(await file.path()) });
+  await expect(page.getByLabel('Circuit name')).toHaveValue('Damped oscillator');
+  expect(await saved(page)).toEqual(before);
+});
+
+test('the about box links to the maker, the book, the source and the privacy policy', async ({ page }) => {
+  await menu(page, 'Help', 'About AnalogCompSim');
+  const links = await page.getByRole('dialog', { name: 'About AnalogCompSim' }).getByRole('link').evaluateAll((list) => list.map((a) => (a as HTMLAnchorElement).href));
+  expect(links).toEqual(expect.arrayContaining(['https://www.reefwing.com.au/', 'https://nostarch.com/embedded-ai', 'https://github.com/Reefwing-Software/AnalogCompSim', expect.stringContaining('PRIVACY.md')]));
+});
+
+test('the help page explains the simulation, its accuracy and its sources', async ({ page }) => {
+  await menu(page, 'Help', 'How it works and how accurate it is');
+  const help = page.getByRole('dialog', { name: 'How it works and how accurate it is' });
+  await expect(help.getByRole('heading', { level: 3 })).toHaveText(['How it works', 'How well the engine solves a circuit', 'What to expect from a real board', 'What is left out', 'Credits', 'References']);
+  await expect(help.getByRole('region', { name: 'Help text' })).toBeFocused();
+  const links = await help.getByRole('link').evaluateAll((list) => list.map((a) => (a as HTMLAnchorElement).href));
+  expect(links).toEqual(expect.arrayContaining(['https://ngspice.sourceforge.io/', 'https://www.falstad.com/circuit/']));
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  // The search and the about box lead to it too.
+  await command(page, 'how accurate');
+  await expect(help).toBeVisible();
+  await page.keyboard.press('Escape');
+  await menu(page, 'Help', 'About AnalogCompSim');
+  await page.getByRole('button', { name: 'How the simulation works' }).click();
+  await expect(help).toBeVisible();
+});
+
+test('the side panels can be dragged wider, and the parts list then has more on each row', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const list = page.getByRole('navigation', { name: 'Add' }), left = page.getByRole('separator', { name: 'Width of the parts list' }), right = page.getByRole('separator', { name: 'Width of the inspector' });
+  const width = async (of: typeof list) => Math.round((await of.boundingBox())!.width);
+  const columns = async () => new Set(await list.getByRole('region', { name: 'Blocks' }).getByRole('button').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().left))).size;
+  const drag = async (line: typeof list, by: number) => {
+    const b = (await line.boundingBox())!, x = b.x + b.width / 2, y = b.y + 300;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + by / 2, y); await page.mouse.move(x + by, y); await page.mouse.up();
+  };
+  expect([await width(list), await columns()]).toEqual([184, 1]);
+  await drag(left, 120);
+  expect([await width(list), await columns()]).toEqual([304, 2]);
+  await drag(left, 120);
+  expect([await width(list), await columns()]).toEqual([424, 3]);
+  await drag(right, -100);
+  expect(await width(inspector(page))).toBe(380);
+  await page.reload();
+  expect([await width(list), await width(inspector(page))]).toEqual([424, 380]);
+  // Small windows keep room for the diagram, and wide ones get the chosen widths back.
+  await page.setViewportSize({ width: 720, height: 620 });
+  expect(await width(page.locator('#stage'))).toBeGreaterThan(230);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  // Dragged almost shut, the list becomes a strip of icons. The keyboard opens it again.
+  await drag(left, -400);
+  expect(await width(list)).toBe(52);
+  await expect(list.getByTitle('Add integrator').locator('svg')).toBeInViewport({ ratio: 1 });
+  await left.press('ArrowRight');
+  expect(await width(list)).toBe(150);
+  await left.dblclick();
+  await right.dblclick();
+  expect([await width(list), await width(inspector(page))]).toEqual([184, 280]);
 });

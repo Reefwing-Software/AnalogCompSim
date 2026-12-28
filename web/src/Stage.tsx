@@ -8,6 +8,7 @@ import { type Camera, type Point, blockAt, diagramBox, frame, inPort, inPortAt, 
 import { type Block, type Project, isEmpty } from './project';
 import { type Readings, SchematicRunner, previewOf } from './runner';
 import { type Part, blocksOf, partAt, schematicBox } from './schematic';
+import { Icon } from './Icon';
 import { pageTheme } from './theme';
 import { type At, GRID, drawWire, endAt, movePart, snap } from './wiring';
 
@@ -74,10 +75,10 @@ export function Stage({ editor }: { editor: Editor }) {
   usePaint(canvas, (g, width, height) => {
     const t = pageTheme(), c = camera.current, { compare, open, selection } = editor.state, project = shown();
     g.fillStyle = t.grid;
-    const step = 40 * c.zoom;
-    if (step > 16)
+    const step = (c.zoom < 0.55 ? 80 : c.zoom < 1.2 ? 40 : 20) * c.zoom;
+    if (step > 10)
       for (let x = (((width / 2 - c.x * c.zoom) % step) + step) % step; x < width; x += step)
-        for (let y = (((height / 2 - c.y * c.zoom) % step) + step) % step; y < height; y += step) g.fillRect(x - 1, y - 1, 2, 2);
+        for (let y = (((height / 2 - c.y * c.zoom) % step) + step) % step; y < height; y += step) g.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
     g.translate(width / 2, height / 2);
     g.scale(c.zoom, c.zoom);
     g.translate(-c.x, -c.y);
@@ -199,28 +200,48 @@ export function Stage({ editor }: { editor: Editor }) {
         onDoubleClick={(e) => { if (!s.open) { const { project } = editor.state; editor.enter(project.schematic ? partAt(project.schematic, world(e))?.id : blockAt(project, world(e))?.id); } }}
         onKeyDown={key}
       />
-      {s.open && <button id="back" onClick={editor.leave}>Back to diagram</button>}
+      {s.open && <button id="back" onClick={editor.leave}><Icon name="back" />Back to diagram</button>}
       <div id="messages">
         {s.problem && !isEmpty(s.project) && <p role="alert" className="warn">This {s.project.schematic ? 'circuit' : 'diagram'} cannot run. {s.project.schematic && !blocksOf(s.project.schematic).length ? s.problem : explain(s.problem)}</p>}
         {s.notice && <p role="alert" className="warn">{s.notice} <button onClick={() => editor.set({ notice: null })}>Close</button></p>}
         {isEmpty(s.project) && <p>Choose a block or a part on the left to begin.</p>}
       </div>
       <div id="bar" ref={bar}>
-        <button className="main" onClick={() => editor.set({ playing: !s.playing })}>{s.playing ? 'Pause' : 'Run'}</button>
-        <button onClick={editor.restart}>Restart</button>
-        {(s.held || [...s.project.blocks, ...blocksOf(s.project.schematic)].some((b) => b.type === 'integrator')) && (
-          <button aria-pressed={s.held} title="Hold every integrator at its start value" onClick={() => editor.hold(!s.held)}>Reset</button>
-        )}
-        <select aria-label="Simulation speed" value={s.speed} onChange={(e) => editor.set({ speed: Number(e.target.value) })}>
-          {SPEEDS.map((v) => <option key={v} value={v}>{v * 1000} ms/s</option>)}
-        </select>
         <span className="space" />
-        <button className="zoom" aria-label="Zoom out" onClick={() => zoomBy(0.8)}>−</button>
-        <button className="zoom" aria-label="Zoom in" onClick={() => zoomBy(1.25)}>+</button>
-        <button onClick={fit}>Fit</button>
+        <div className="pill" role="toolbar" aria-label="Simulation">
+          <button className="icon" aria-label="Restart" title="Restart from time zero" onClick={editor.restart}><Icon name="restart" /></button>
+          <button className="play" aria-label={s.playing ? 'Pause' : 'Run'} title={s.playing ? 'Pause (Space)' : 'Run (Space)'} onClick={() => editor.set({ playing: !s.playing })}><Icon name={s.playing ? 'pause' : 'play'} /></button>
+          {(s.held || [...s.project.blocks, ...blocksOf(s.project.schematic)].some((b) => b.type === 'integrator')) && (
+            <button aria-pressed={s.held} title="Hold every integrator at its start value" onClick={() => editor.hold(!s.held)}>Reset</button>
+          )}
+          <Clock editor={editor} />
+          <select aria-label="Simulation speed" title="Circuit time per second of viewing" value={s.speed} onChange={(e) => editor.set({ speed: Number(e.target.value) })}>
+            {SPEEDS.map((v) => <option key={v} value={v}>{v * 1000} ms/s</option>)}
+          </select>
+        </div>
+        <span className="space" />
+        <div className="pill" role="toolbar" aria-label="View">
+          <button className="icon zoom" aria-label="Zoom out" onClick={() => zoomBy(0.8)}><Icon name="minus" /></button>
+          <button className="icon zoom" aria-label="Zoom in" onClick={() => zoomBy(1.25)}><Icon name="plus" /></button>
+          <button className="icon" aria-label="Fit to screen" title="Fit to screen" onClick={fit}><Icon name="fit" /></button>
+        </div>
       </div>
     </section>
   );
+}
+
+/** The circuit's own time. It changes on every frame, so it is written straight to the page. */
+function Clock({ editor }: { editor: Editor }) {
+  const out = useRef<HTMLOutputElement>(null);
+  useEffect(() => {
+    let id = requestAnimationFrame(function tick() {
+      const ms = editor.run.time * 1e3;
+      if (out.current) out.current.textContent = ms < 1000 ? `${ms.toFixed(1)} ms` : `${(ms / 1e3).toFixed(3)} s`;
+      id = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [editor]);
+  return <output ref={out} className="clock" aria-label="Circuit time" aria-live="off" />;
 }
 
 const canOperate = (p: Part) => p.type === 'input' || p.type === 'switch';

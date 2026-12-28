@@ -7,7 +7,9 @@ import type { BlockReadings, Runner } from './runner';
 import type { Theme } from './theme';
 
 export type Pen = CanvasRenderingContext2D;
-export const FONT = '"IBM Plex Sans", system-ui, sans-serif';
+export const FONT = '"IBM Plex Sans Variable", "IBM Plex Sans", system-ui, sans-serif';
+/** Widths and strengths of the layers of a glow. */
+export const GLOW = [[14, 0.3], [9, 0.45], [5, 0.7]] as const;
 /** Outputs beyond this are marked as overloaded. The TL072 on ±12 V stops at 10.5 V. */
 export const FULL_SCALE = 10;
 
@@ -89,7 +91,9 @@ export function drawDiagram(g: Pen, p: Project, run: Runner, t: Theme, { level, 
       line(g, path);
       g.globalAlpha = 1;
     }
-    g.strokeStyle = colour; g.lineWidth = 2.6;
+    g.strokeStyle = colour;
+    if (t.glow && !print) { for (const [wide, part] of GLOW) { g.globalAlpha = t.glow * part; g.lineWidth = wide; line(g, path); } g.globalAlpha = 1; }
+    g.lineWidth = 2.4;
     line(g, path);
   }
   for (const { w, path, colour } of paths) dots(g, path, flow.get(w.from), colour);

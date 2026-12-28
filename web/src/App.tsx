@@ -1,64 +1,113 @@
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { AboutDialog } from './AboutDialog';
+import { HelpDialog } from './HelpDialog';
+import { boardProblem } from './circuitBoard';
 import { BoardDialog } from './BoardDialog';
 import { BomDialog } from './BomDialog';
 import type { Pick } from './details';
 import { DetailsDialog } from './DetailsDialog';
-import { FigureDialog } from './FigureDialog';
-import { Inspector } from './Inspector';
-import { Scope } from './ScopePanel';
-import { SchematicInspector } from './SchematicInspector';
-import { Search } from './Search';
-import { Stage } from './Stage';
-import { TruthDialog } from './TruthDialog';
+import { Dialog } from './Dialog';
 import { type Editor, useEditor } from './editor';
-import { BLOCKS, BLOCK_TYPES, type BlockType, EXAMPLES, isEmpty } from './project';
-import { CROSSBARS } from './crossbar';
-import { MIXED } from './lamps';
-import { NEURAL } from './neurons';
-import { REFLEXES } from './reflexes';
-import { CHOICES, type Choice, PALETTE } from './wiring';
+import { FULL_SCALE } from './draw';
+import { FigureDialog } from './FigureDialog';
+import { Icon, Mark } from './Icon';
+import { Inspector } from './Inspector';
+import { Library } from './Library';
+import { type Item, MenuBar, keys } from './Menu';
+import { Palette } from './Palette';
+import { isEmpty } from './project';
+import { Runner } from './runner';
+import { hasBlocks } from './schematic';
+import { SchematicInspector } from './SchematicInspector';
+import { Scope } from './ScopePanel';
+import { Search } from './Search';
+import { ShareDialog } from './ShareDialog';
+import { Stage } from './Stage';
+import { preference, setPreference } from './store';
+import { TruthDialog } from './TruthDialog';
+import { noTable } from './truth';
+import { canTurn } from './wiring';
 
-const ICONS: Record<BlockType, React.ReactNode> = {
-  integrator: <path d="M5 3h5v22H5zM10 3l24 11-24 11z" />,
-  summer: <path d="M7 3l27 11L7 25z" />,
-  coefficient: <circle cx="19" cy="14" r="10" />,
-  multiplier: <><rect x="8" y="3" width="22" height="22" rx="3" /><path d="M14 9l10 10M24 9l-10 10" /></>,
-  inverter: <><path d="M10 5l19 9-19 9z" /><circle cx="31" cy="14" r="2" /></>,
-  source: <><circle cx="19" cy="14" r="10" /><path d="M13 17v-6h6v6h6v-6" /></>,
-};
+type Shown = 'search' | 'figure' | 'board' | 'bom' | 'truth' | 'open' | 'share' | 'about' | 'help' | 'keys';
+const SHORTCUTS: [string, string][] = [
+  ['Ctrl+K', 'Search every command'], ['Ctrl+S', 'Save'], ['Ctrl+O', 'Open a circuit'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'],
+  ['Space', 'Run or pause'], ['F', 'Hide or show the panels'], ['W', 'Draw wires'], ['R', 'Turn the selected part'], ['Delete', 'Delete the selection'], ['Arrow keys', 'Move the selected part'], ['Esc', 'Leave a block or clear the selection'],
+];
 
-const PART_ICONS: Record<Choice, React.ReactNode> = {
-  resistor: <path d="M2 14h7l2-6 4 12 4-12 4 12 4-12 2 6h7" />,
-  capacitor: <path d="M2 14h14M16 4v20M22 4v20M22 14h14" />,
-  diode: <path d="M2 14h34M13 6l12 8-12 8zM25 6v16" />,
-  led: <path d="M2 17h34M13 10l12 7-12 7zM25 10v14M17 8l4-6M23 9l4-6M18 3l3-1v3M24 4l3-1v3" />,
-  npn: <path d="M5 14h11M16 5v18M16 11l12-8M16 17l12 8M28 25l-7-1M28 25l-3-6" />,
-  pnp: <path d="M5 14h11M16 5v18M16 11l12-8M16 17l12 8M18 9.5l3-6M18 9.5l7 0" />,
-  nmos: <path d="M4 14h9M13 7v14M18 5v18M18 8h12V2M18 20h12v6M30 20l-6-3M30 20l-6 3" />,
-  pot: <path d="M2 18h7l2-5 4 10 4-10 4 10 4-10 2 5h7M19 2v9M15 7l4 5 4-5" />,
-  switch: <><path d="M2 16h9M27 16h9M12 15L25 7" /><circle cx="12" cy="16" r="1.6" /><circle cx="26" cy="16" r="1.6" /></>,
-  button: <><path d="M2 18h9M27 18h9M9 11h20M19 11V4" /><circle cx="12" cy="18" r="1.6" /><circle cx="26" cy="18" r="1.6" /></>,
-  input: <><rect x="5" y="6" width="16" height="16" rx="3" /><path d="M21 14h14M11 11l2-1v8" /></>,
-  gate: <path d="M2 9h9M2 19h9M11 4h8a10 10 0 010 20h-8zM29 14h7" />,
-  opamp: <path d="M9 3l20 11L9 25zM3 9h6M3 19h6M29 14h6M12 9h4M12 19h4M14 17v4" />,
-  decoder: <path d="M11 3h16v22H11zM5 7h6M5 12h6M5 17h6M5 22h6M27 6h6M27 11h6M27 17h6M27 22h6" />,
-  driver: <path d="M11 4h16v20H11zM5 9h6M5 19h6M27 9h6M27 19h6M19 0v4M15 11h8l-2-2M23 17h-8l2 2" />,
-  timer: <path d="M10 3h18v22H10zM4 8h6M4 14h6M4 20h6M28 8h6M28 14h6M28 20h6" />,
-  motor: <><circle cx="19" cy="14" r="10" /><path d="M14 18v-8l5 6 5-6v8M2 14h7M29 14h7" /></>,
-  supply: <path d="M19 26V8M12 8h14M15 3h8M19 0v6" />,
-  ground: <path d="M19 3v11M9 14h20M13 19h12M17 24h4" />,
-  text: <path d="M9 8V4h20v4M19 4v20M14 24h10" />,
-  label: <path d="M2 14h8M10 14l6-7h18v14H16z" />,
-};
+/** The name of the circuit, which can be changed in place. */
+function Title({ editor }: { editor: Editor }) {
+  const { project, open, doc } = useEditor(editor), [text, setText] = useState(project.name), block = editor.block(open);
+  useEffect(() => setText(project.name), [project.name]);
+  const apply = () => { const v = text.trim(); if (v && v !== project.name) editor.change({ ...project, name: v }); else setText(project.name); };
+  return (
+    <div className="doc">
+      <span className="name" data-text={text}><input aria-label="Circuit name" maxLength={40} size={1} value={text} onChange={(e) => setText(e.target.value)} onBlur={apply} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></span>
+      {block && <span className="in">{block.name}</span>}
+      <span className="state">{editor.edited ? (doc ? 'Edited' : 'Not saved') : 'Saved'}</span>
+    </div>
+  );
+}
 
-const partName = (c: Choice) => ({ npn: 'NPN transistor', pnp: 'PNP transistor', nmos: 'MOSFET', timer: '555 timer', led: 'LED' } as Partial<Record<Choice, string>>)[c] ?? PALETTE[c].toLowerCase();
+function StatusBar({ editor }: { editor: Editor }) {
+  const s = useEditor(editor), [, tick] = useState(0), { project } = s;
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 300); return () => clearInterval(id); }, []);
+  const { run } = editor, over = run instanceof Runner ? project.blocks.filter((b) => Math.abs(run.output(b.id, 'component')) > FULL_SCALE) : [];
+  const parts = project.schematic?.parts.filter((p) => !['wire', 'ground', 'label', 'text'].includes(p.type)).length;
+  return (
+    <footer>
+      <span className={`lamp ${s.problem && !isEmpty(project) ? 'bad' : s.playing ? 'on' : ''}`}>{s.problem && !isEmpty(project) ? 'Cannot run' : s.held ? 'Held at start values' : s.playing ? 'Running' : 'Paused'}</span>
+      <span>{parts === undefined ? `${project.blocks.length} blocks, ${project.wires.length} connections` : `${parts} parts`}</span>
+      {(!project.schematic || hasBlocks(project.schematic)) && <span>{project.conditions?.celsius ?? 25} °C</span>}
+      {!!project.conditions?.noise && <span>Noise on</span>}
+      {project.partSet > 0 && <span>Varied parts, set {project.partSet}</span>}
+      <span className="space" />
+      {over.length > 0 ? <span className="warn">Overload: {over.map((b) => b.name).join(', ')}</span> : run instanceof Runner && project.blocks.length > 0 && <span>All blocks within ±{FULL_SCALE} V</span>}
+    </footer>
+  );
+}
+
+const within = (v: number, low: number, high: number) => Math.round(Math.max(low, Math.min(high, v)));
+/** The parts list holds icons with names, or is a narrow strip of icons. There is no width between. */
+const ICONS = 52, NAMES = 150;
+const leftWidth = (w: number) => (w < (ICONS + NAMES) / 2 ? ICONS : within(w, NAMES, 560));
+
+/** A line between two panels. Dragging it or the arrow keys change the size of the panel `of`, and a double click brings back the usual size. */
+function Splitter({ id, of, label, at, onSize }: { id: string; of: string; label: string; at: (x: number, y: number) => number; onSize: (size: number) => void }) {
+  const upright = id !== 'split', grab = useRef(0);
+  const size = () => { const r = document.querySelector(`#app > ${of}`)!.getBoundingClientRect(); return upright ? r.width : r.height; };
+  const [now, setNow] = useState<number>();
+  useEffect(() => {
+    const observer = new ResizeObserver(() => setNow(Math.round(size())));
+    observer.observe(document.querySelector(`#app > ${of}`)!);
+    return () => observer.disconnect();
+  }, [of]);
+  const grows = { split: 'ArrowUp', 'split-left': 'ArrowRight', 'split-right': 'ArrowLeft' }[id], shrinks = { split: 'ArrowDown', 'split-left': 'ArrowLeft', 'split-right': 'ArrowRight' }[id];
+  return (
+    <div
+      id={id} className="splitter" role="separator" tabIndex={0} aria-orientation={upright ? 'vertical' : 'horizontal'} aria-label={label} aria-valuenow={now} title="Drag to resize. Double-click for the usual size."
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); grab.current = size() - at(e.clientX, e.clientY); }}
+      onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onSize(at(e.clientX, e.clientY) + grab.current); }}
+      onKeyDown={(e) => {
+        if (e.key !== grows && e.key !== shrinks) return;
+        e.preventDefault();
+        // From the strip of icons the next size up has names.
+        onSize(id === 'split-left' && e.key === grows && size() < NAMES ? NAMES : size() + (e.key === grows ? 20 : -20));
+      }}
+      onDoubleClick={() => onSize(0)}
+    />
+  );
+}
 
 export function App({ editor }: { editor: Editor }) {
-  const s = useEditor(editor);
-  const [dialog, setDialog] = useState<'search' | 'figure' | 'board' | 'bom' | 'truth' | null>(null), [pick, setPick] = useState<Pick | null>(null);
-  const file = useRef<HTMLInputElement>(null);
+  const s = useEditor(editor), { project } = s;
+  const [dialog, setDialog] = useState<Shown | null>(null), [pick, setPick] = useState<Pick | null>(null);
+  const [look, setLook] = useState(() => preference('look', { left: true, right: true, scope: true, height: 0, leftWidth: 0, rightWidth: 0, theme: '' as '' | 'light' | 'dark' }));
+  const change = (values: Partial<typeof look>) => setLook((l) => { const next = { ...l, ...values }; setPreference('look', next); return next; });
+  const file = useRef<HTMLInputElement>(null), app = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
   busy.current = dialog === 'figure' || dialog === 'board' || dialog === 'truth';
+  const bare = !look.left && !look.right && !look.scope;
+  const focus = () => change({ left: bare, right: bare, scope: bare });
 
   useEffect(() => {
     let last = performance.now(), id = requestAnimationFrame(function tick(now) {
@@ -74,8 +123,9 @@ export function App({ editor }: { editor: Editor }) {
       const command = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), target = e.target as HTMLElement;
       if (document.querySelector('dialog[open]')) return;
       if (command && key === 'k') { e.preventDefault(); setDialog('search'); return; }
-      if (command && key === 's') { e.preventDefault(); void editor.save(); return; }
-      if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return;
+      if (command && key === 'o') { e.preventDefault(); setDialog('open'); return; }
+      if (command && key === 's') { e.preventDefault(); if (e.shiftKey) void editor.download(); else editor.save(); return; }
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName) || target.closest('.menu')) return;
       if (command && key === 'z') { e.preventDefault(); if (e.shiftKey) editor.redo(); else editor.undo(); }
       else if (command && key === 'y') { e.preventDefault(); editor.redo(); }
       else if (command || e.altKey) return;
@@ -84,70 +134,84 @@ export function App({ editor }: { editor: Editor }) {
       else if (key === 'escape') editor.set({ wiring: false, selection: null });
       else if (key === 'r' && editor.selectedPart && !editor.state.open) editor.turn();
       else if (key === 'w' && editor.state.project.schematic) editor.set({ wiring: !editor.state.wiring });
+      else if (key === 'f') focus();
       else if (key === ' ' && target.tagName !== 'BUTTON') { e.preventDefault(); editor.set({ playing: !editor.state.playing }); }
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [editor]);
+  });
 
-  const actions = { onBoard: () => setDialog('board'), onBom: () => setDialog('bom'), onDetails: setPick };
-  const openBlock = editor.block(s.open);
+  const setTheme = (theme: typeof look.theme) => { if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme; change({ theme }); };
+  const stopped = !!s.problem || isEmpty(project), noBoard = isEmpty(project) ? 'The circuit is empty.' : s.problem ? 'The circuit cannot run.' : boardProblem(project);
+  const board = { disabled: !!noBoard, note: noBoard || undefined }, selected = s.selection !== null && !s.open, part = editor.selectedPart;
+  const menus: { label: string; name: string; items: Item[] }[] = [
+    { label: 'File', name: 'File', items: [
+      { text: 'New block diagram', run: () => editor.clear() }, { text: 'New circuit', run: () => editor.clearCircuit() }, { text: 'Open…', key: 'Ctrl+O', run: () => setDialog('open') }, { text: 'Open a file…', run: () => file.current!.click() }, '-',
+      { text: 'Save', key: 'Ctrl+S', run: () => editor.save() }, { text: 'Save a copy', run: () => editor.save(true) }, { text: 'Save as file', key: 'Ctrl+Shift+S', run: () => void editor.download() }, '-',
+      { text: 'Share…', run: () => setDialog('share') },
+    ] },
+    { label: 'Edit', name: 'Edit', items: [
+      { text: 'Undo', key: 'Ctrl+Z', disabled: !s.undo.length, run: editor.undo }, { text: 'Redo', key: 'Ctrl+Shift+Z', disabled: !s.redo.length, run: editor.redo }, '-',
+      ...(project.schematic ? [{ text: 'Draw wires', key: 'W', checked: s.wiring, run: () => editor.set({ wiring: !s.wiring }) }, { text: 'Turn', key: 'R', disabled: !part || !canTurn(part) || !!s.open, run: () => editor.turn() }] : []),
+      { text: 'Delete', key: 'Del', disabled: !selected, run: () => editor.remove() }, '-', { text: 'Search commands…', key: 'Ctrl+K', run: () => setDialog('search') },
+    ] },
+    { label: 'View', name: 'View', items: [
+      { text: 'Parts list', checked: look.left, run: () => change({ left: !look.left }) }, { text: 'Inspector', checked: look.right, run: () => change({ right: !look.right }) }, { text: 'Scope', checked: look.scope, run: () => change({ scope: !look.scope }) },
+      { text: bare ? 'Show the panels' : 'Hide the panels', key: 'F', run: focus }, { text: 'Fit to screen', run: () => editor.set({ fit: s.fit + 1 }) }, '-',
+      { text: 'Match the system', checked: !look.theme, run: () => setTheme('') }, { text: 'Light', checked: look.theme === 'light', run: () => setTheme('light') }, { text: 'Dark', checked: look.theme === 'dark', run: () => setTheme('dark') },
+      ...(project.schematic && !noTable(project.schematic) ? ['-' as const, { text: 'Truth table…', run: () => setDialog('truth') }] : []),
+    ] },
+    { label: 'Help', name: 'Help', items: [{ text: 'How it works and how accurate it is', run: () => setDialog('help') }, { text: 'Keyboard shortcuts', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
+  ];
+  const exports: Item[] = [
+    { text: 'Picture or animation…', note: 'PNG or GIF for Medium, PNG for IEEE', disabled: stopped, run: () => setDialog('figure') },
+    { text: 'EasyEDA schematic…', ...board, note: board.note ?? 'For a PCB, with parts stocked by LCSC', run: () => setDialog('board') },
+    { text: 'Bill of materials…', ...board, note: board.note ?? 'CSV, text or PDF', run: () => setDialog('bom') },
+  ];
+  /** Sizes that were dragged. The style sheet keeps them from crowding out the diagram in a small window. */
+  const style = {
+    ...(look.height ? { '--scope': `min(${look.height}px, 60%)` } : {}), ...(look.leftWidth ? { '--left': `${look.leftWidth}px` } : {}), ...(look.rightWidth ? { '--right': `${look.rightWidth}px` } : {}),
+  } as CSSProperties;
+  const edge = () => app.current!.getBoundingClientRect();
+
   return (
     <div
-      id="app"
+      id="app" ref={app} style={style} className={[look.left ? '' : 'no-left', look.right ? '' : 'no-right', look.scope ? '' : 'no-scope'].join(' ')}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) void editor.openFile(f); }}
     >
       <header>
-        <h1>AnalogCompSim<span className="title">{openBlock ? `${s.project.name} / ${openBlock.name}` : s.project.name}</span></h1>
-        <span className="space" />
-        <select
-          aria-label="New project or example" value=""
-          onChange={(e) => { if (e.target.value === 'new') editor.clear(); else if (e.target.value === 'circuit') editor.clearCircuit(); else editor.load(EXAMPLES[e.target.value] ?? REFLEXES[e.target.value] ?? NEURAL[e.target.value] ?? MIXED[e.target.value] ?? CROSSBARS[e.target.value]); }}
-        >
-          <option value="" disabled>New</option>
-          <option value="new">Empty project</option>
-          <option value="circuit">Empty circuit</option>
-          <optgroup label="Block diagrams">{Object.keys(EXAMPLES).map((name) => <option key={name}>{name}</option>)}</optgroup>
-          <optgroup label="Blocks with components">{Object.keys(MIXED).map((name) => <option key={name}>{name}</option>)}</optgroup>
-          <optgroup label="Primal Layers reflexes">{Object.keys(REFLEXES).map((name) => <option key={name}>{name}</option>)}</optgroup>
-          <optgroup label="Neural circuits">{Object.keys({ ...NEURAL, ...CROSSBARS }).map((name) => <option key={name}>{name}</option>)}</optgroup>
-        </select>
-        <button onClick={() => file.current!.click()}>Open</button>
+        <button className="quiet brand" aria-label="About AnalogCompSim" title="About AnalogCompSim" onClick={() => setDialog('about')}><Mark /><h1>AnalogCompSim</h1></button>
+        <MenuBar menus={menus} />
+        <Title editor={editor} />
+        <div className="tail">
+          <button className="icon quiet" aria-label="Undo" title={`Undo (${keys('Ctrl+Z')})`} onClick={editor.undo} disabled={!s.undo.length}><Icon name="undo" /></button>
+          <button className="icon quiet" aria-label="Redo" title={`Redo (${keys('Ctrl+Shift+Z')})`} onClick={editor.redo} disabled={!s.redo.length}><Icon name="redo" /></button>
+          <button className="icon quiet" aria-label="Search" title={`Search commands (${keys('Ctrl+K')})`} onClick={() => setDialog('search')}><Icon name="search" /></button>
+          <button className="share-button" aria-label="Share" title="Share this circuit" onClick={() => setDialog('share')}><Icon name="share" /><span>Share</span></button>
+          <MenuBar className="end" menus={[{ name: 'Export', label: <>Export<Icon name="down" /></>, className: 'main', items: exports }]} />
+        </div>
         <input
-          ref={file} type="file" accept=".json,.txt,application/json,text/plain" hidden aria-label="Project file"
+          ref={file} type="file" accept=".acsim,.json,.txt,application/json,text/plain" hidden aria-label="Project file"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void editor.openFile(f); e.target.value = ''; }}
         />
-        <button onClick={() => void editor.save()}>Save</button>
-        <button onClick={() => setDialog('search')}>Search<kbd>Ctrl K</kbd></button>
-        <button onClick={editor.undo} disabled={!s.undo.length}>Undo</button>
-        <button onClick={editor.redo} disabled={!s.redo.length}>Redo</button>
-        <button className="main" onClick={() => setDialog('figure')} disabled={!!s.problem || isEmpty(s.project)}>Create figure</button>
       </header>
-      <nav aria-label="Add">
-        <div className="segment" role="group" aria-label="What to add">
-          <button aria-pressed={s.palette === 'blocks'} onClick={() => editor.set({ palette: 'blocks' })}>Blocks</button>
-          <button aria-pressed={s.palette === 'parts'} onClick={() => editor.set({ palette: 'parts' })}>Parts</button>
-        </div>
-        {s.project.schematic && <button aria-pressed={s.wiring} title="Draw wires (W)" onClick={() => editor.set({ wiring: !s.wiring })}>
-          <svg viewBox="0 0 38 28" aria-hidden="true"><path d="M4 22h15V6h15" /><circle cx="4" cy="22" r="2" /><circle cx="34" cy="6" r="2" /></svg>Wire
-        </button>}
-        {s.palette === 'blocks' ? BLOCK_TYPES.map((type) => (
-          <button key={type} title={`Add ${BLOCKS[type].label.toLowerCase()}`} onClick={() => editor.add(type)}>
-            <svg viewBox="0 0 38 28" aria-hidden="true">{ICONS[type]}</svg>{BLOCKS[type].label}
-          </button>
-        )) : CHOICES.map((c) => (
-          <button key={c} title={`Add ${partName(c)}`} onClick={() => editor.addPart(c)}>
-            <svg viewBox="0 0 38 28" aria-hidden="true">{PART_ICONS[c]}</svg>{PALETTE[c]}
-          </button>
-        ))}
-      </nav>
+      {look.left && <Palette editor={editor} />}
       <Stage editor={editor} />
-      <Scope editor={editor} />
-      {s.project.schematic ? <SchematicInspector editor={editor} {...actions} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} {...actions} />}
-      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      {look.left && <Splitter id="split-left" of="nav" label="Width of the parts list" at={(x) => x - edge().left} onSize={(w) => change({ leftWidth: w && leftWidth(w) })} />}
+      {look.right && <Splitter key={project.schematic ? 'circuit' : 'blocks'} id="split-right" of="aside" label="Width of the inspector" at={(x) => edge().right - x} onSize={(w) => change({ rightWidth: w && within(w, 220, 560) })} />}
+      {look.scope && <Splitter id="split" of="#scope" label="Height of the scope" at={(_, y) => document.getElementById('scope')!.getBoundingClientRect().bottom - y} onSize={(h) => change({ height: h && within(h, 150, edge().height - 300) })} />}
+      {look.scope && <Scope editor={editor} />}
+      {look.right && (project.schematic ? <SchematicInspector editor={editor} onDetails={setPick} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} onDetails={setPick} />)}
+      <StatusBar editor={editor} />
+      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onShare={() => setDialog('share')} onHelp={() => setDialog('help')} onAbout={() => setDialog('about')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      {dialog === 'open' && <Library editor={editor} onFile={() => file.current!.click()} onClose={() => setDialog(null)} />}
+      {dialog === 'share' && <ShareDialog editor={editor} onFigure={() => setDialog('figure')} onClose={() => setDialog((d) => (d === 'share' ? null : d))} />}
+      {dialog === 'about' && <AboutDialog editor={editor} onHelp={() => setDialog('help')} onClose={() => setDialog((d) => (d === 'about' ? null : d))} />}
+      {dialog === 'help' && <HelpDialog onClose={() => setDialog(null)} />}
+      {dialog === 'keys' && <Dialog title="Keyboard shortcuts" className="keys" onClose={() => setDialog(null)}>{() => <dl>{SHORTCUTS.map(([k, does]) => <div key={k}><dt>{does}</dt><dd><kbd>{keys(k)}</kbd></dd></div>)}</dl>}</Dialog>}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
-      {dialog === 'truth' && s.project.schematic && <TruthDialog editor={editor} schematic={s.project.schematic} onClose={() => setDialog(null)} />}
+      {dialog === 'truth' && project.schematic && <TruthDialog editor={editor} schematic={project.schematic} onClose={() => setDialog(null)} />}
       {dialog === 'bom' && <BomDialog editor={editor} onClose={() => setDialog(null)} />}
       {pick && <DetailsDialog editor={editor} pick={pick} onClose={() => setPick(null)} />}
       {dialog === 'board' && <BoardDialog editor={editor} onClose={() => setDialog(null)} />}

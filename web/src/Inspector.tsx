@@ -1,6 +1,5 @@
 import { useEffect, useId, useState } from 'react';
 import { engineering, integratorGain, integratorOhms, partTotals, partsOf, startVolts, summerOhms } from './circuit';
-import { hasBoard } from './board';
 import { volts } from './draw';
 import { NOISE, TEMPERATURES, USUAL } from './conditions';
 import type { Pick } from './details';
@@ -122,7 +121,7 @@ export function ConditionFields({ editor, temperature = false }: { editor: Edito
 export const Table = ({ rows, onOpen }: { rows: (readonly [string, string | number])[]; onOpen: (name: string) => void }) => (
   <table><tbody>{rows.map(([a, b]) => <tr key={a} className="opens"><th scope="row"><button aria-label={`${a}, details`} onClick={() => onOpen(a)}>{a}</button></th><td>{b}</td></tr>)}</tbody></table>
 );
-export type Actions = { onBoard: () => void; onBom: () => void; onDetails: (pick: Pick) => void };
+export type Actions = { onDetails: (pick: Pick) => void };
 
 /** A block of a diagram or of a circuit. `probe` is what the scope knows it by. */
 export function BlockPanel({ block: b, editor, probe, onDetails }: { block: Block; editor: Editor; probe: string; onDetails: Actions['onDetails'] }) {
@@ -146,7 +145,7 @@ export function BlockPanel({ block: b, editor, probe, onDetails }: { block: Bloc
   );
 }
 
-export function Inspector({ editor, onBoard, onBom, onDetails }: { editor: Editor } & Actions) {
+export function Inspector({ editor, onDetails }: { editor: Editor } & Actions) {
   const s = useEditor(editor), { project, selection } = s, b = editor.selected;
   const name = (id: string) => editor.block(id)?.name;
   let content;
@@ -164,12 +163,9 @@ export function Inspector({ editor, onBoard, onBom, onDetails }: { editor: Edito
     content = (
       <>
         <h2>{project.name}</h2>
-        <NameField value={project.name} longest={40} onChange={(v) => editor.change({ ...project, name: v })} />
-        <p>{project.blocks.length} blocks, {project.wires.length} connections.</p>
         <ConditionFields editor={editor} temperature />
         <h3>Parts needed</h3>
         <Table rows={partTotals(project.blocks).filter(([, n]) => n)} onOpen={(group) => onDetails({ title: group, group, inBlock: true })} />
-        <div className="actions wide"><button disabled={!!s.problem || !hasBoard(project)} onClick={onBoard}>Export to EasyEDA</button><button disabled={!!s.problem || !hasBoard(project)} onClick={onBom}>Export BOM</button></div>
         <small>Drag from an output to an input to connect. Double-click a block to open it.</small>
         <small>The op amps are TL072 on ±12 V supplies, simulated with typical data sheet values.{project.blocks.some((b) => b.type === 'multiplier') && ' The multipliers are AD633.'}</small>
       </>

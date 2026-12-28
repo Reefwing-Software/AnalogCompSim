@@ -12,7 +12,7 @@ import { CHOICES, PALETTE, canTurn } from './wiring';
 
 type Command = [text: string, group: string, run: () => void];
 
-export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth }: { editor: Editor; onClose: () => void; onFigure: () => void; onBoard: () => void; onBom: () => void; onTruth: () => void }) {
+export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onShare, onHelp, onAbout }: { editor: Editor; onClose: () => void; onShare: () => void; onHelp: () => void; onAbout: () => void; onFigure: () => void; onBoard: () => void; onBom: () => void; onTruth: () => void }) {
   const s = useEditor(editor), dialog = useRef<HTMLDialogElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [active, setActive] = useState(0);
   useEffect(() => { dialog.current!.showModal(); }, []);
@@ -51,7 +51,11 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth }: {
       ['Fit to screen', 'View', () => editor.set({ fit: s.fit + 1 })],
       ...(s.problem || isEmpty(s.project) ? [] : [['Create figure', 'Export', onFigure] as Command]),
       ...(s.problem || boardProblem(s.project) ? [] : [['Export to EasyEDA', 'Export', onBoard] as Command, ['Export BOM', 'Export', onBom] as Command]),
-      ['Save project', 'File', () => void editor.save()],
+      ['Save', 'File', () => editor.save()],
+      ['Save as file', 'File', () => void editor.download()],
+      ['Share', 'File', onShare],
+      ['How the simulation works and how accurate it is', 'Help', onHelp],
+      ['About AnalogCompSim', 'Help', onAbout],
       ['New empty project', 'File', () => editor.clear()],
       ['New empty circuit', 'File', () => editor.clearCircuit()],
       ...Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...CROSSBARS }).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
