@@ -12,6 +12,7 @@ constexpr double kGmin = 1e-12;          // siemens from every node to ground, s
 constexpr double kSwitchOn = 0.1;        // ohms
 constexpr double kSwitchOff = 1e9;       // ohms
 constexpr double kPinRate = 1e9;         // 1/s; holds capacitor voltages while the circuit settles
+constexpr double kStartRate = 1e10;      // 1/s; holds every state when a circuit starts without settling
 constexpr double kClampKnee = 0.05;      // volts past the clamp at which the clamp balances full slew
 constexpr double kVoltTol = 1e-8, kAmpTol = 1e-11, kRelTol = 1e-8;
 constexpr double kThermal = 0.025864186;  // volts, kT/q at 27 degrees C as in SPICE
@@ -621,7 +622,8 @@ bool Circuit::reset(double time) {
         // Op amps with positive feedback may have several settled states; start from zero output instead.
         std::fill(x_.begin(), x_.end(), 0.0);
         const std::string reason = error_;
-        rate_ = 1e15;
+        // Far quicker than any op amp, but not so quick that rounding in the current of a capacitor passes the tolerance.
+        rate_ = kStartRate;
         for (size_t i = 0; i < y_.size(); ++i) history_[i] = -rate_ * y_[i];
         if (!solve(Mode::Step)) { ready_ = false; return fail(reason); }
     }

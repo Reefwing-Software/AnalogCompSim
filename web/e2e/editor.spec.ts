@@ -471,6 +471,27 @@ test('reads another letter after a click on its pixels', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).toContainText('MCP6002');
 });
 
+test('opens the classic problems, and works a pump and a dial', async ({ page }) => {
+  for (const name of ['Falling object', 'Bouncing ball', 'Car suspension', 'Groundwater', 'Three-dial computer']) {
+    await example(page, name);
+    await expect(inspector(page).getByRole('heading', { name })).toBeVisible();
+    await expect(page.getByLabel('Time shown')).not.toHaveValue('');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    if (name === 'Groundwater') {
+      const pump = inspector(page).getByRole('switch', { name: 'Second pump' });
+      await pump.click();
+      await expect(pump).toBeChecked();
+    }
+    if (name === 'Car suspension') {
+      await exportAs(page, 'EasyEDA schematic');
+      await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).toContainText('two supplies: ±12 V for the blocks, and 5 V for the rest');
+      await page.keyboard.press('Escape');
+    }
+  }
+  await inspector(page).getByLabel('Answer').fill('0.3');
+  await expect(page.getByRole('row', { name: /^ANSWER/ })).toContainText('1.5 V');
+});
+
 test('shows the Lorenz attractor in the X-Y view and opens a multiplier', async ({ page }) => {
   await example(page, 'Lorenz attractor');
   await expect(page.getByRole('button', { name: 'X-Y' })).toHaveAttribute('aria-pressed', 'true');

@@ -130,7 +130,7 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
   const id = typeof q.id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(q.id) ? q.id : bad('a part has no valid id');
   const number = (name: string, low = -1e9, high = 1e9) => { const v = q[name]; return typeof v === 'number' && v >= low && v <= high ? v : bad(`${id} has no valid ${name}`); };
   const above = (name: string) => number(name, 1e-15);
-  const text = (name: string, from: Json = q) => { const v = from[name]; return typeof v === 'string' ? v.slice(0, 40) : bad(`${id} has no valid ${name}`); };
+  const text = (name: string, from: Json = q, most = 40) => { const v = from[name]; return typeof v === 'string' ? v.slice(0, most) : bad(`${id} has no valid ${name}`); };
   const flag = (name: string) => { const v = q[name]; return typeof v === 'boolean' ? v : bad(`${id} has no valid ${name}`); };
   const one = <T extends string | number>(name: string, ...options: T[]) => options.find((o) => o === q[name]) ?? bad(`${id} has no valid ${name}`);
   const point = (v: unknown): [number, number] => (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Math.abs(n) <= 1e5) ? [v[0], v[1]] : bad(`${id} has no valid position`));
@@ -138,7 +138,7 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
   switch (q.type) {
     case 'wire': case 'ground': case 'output': case 'diode': return { ...placed, type: q.type };
     case 'label': return { ...placed, type: q.type, name: text('name') || bad(`${id} has no name`) };
-    case 'text': return { ...placed, type: q.type, text: text('text') || bad(`${id} has no words`), size: number('size', 4, 200) };
+    case 'text': return { ...placed, type: q.type, text: text('text', q, 120) || bad(`${id} has no words`), size: number('size', 4, 200) };
     case 'rail': return { ...placed, type: q.type, shape: one('shape', 'constant', 'square', 'sine'), volts: number('volts'), amplitude: number('amplitude'), hertz: above('hertz'), duty: number('duty', 0, 1) };
     case 'input': return { ...placed, type: q.type, on: flag('on'), high: number('high'), low: number('low') };
     case 'led': return { ...placed, type: q.type, colour: one('colour', ...Object.keys(LEDS) as LedColour[]) };

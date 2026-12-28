@@ -4,7 +4,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
+> **Status:** early prototype, with no release yet. The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Five [classic problems](#classic-problems), such as a car on its suspension, show what analog computers were built for. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
 
 ## Try it
 
@@ -71,6 +71,24 @@ A design can hold blocks and single parts, joined by the same wires. Add a part 
 The example **Drive level lamps** in the gallery is a leaky integrator with a time constant of 25 ms, as a model of a drive level. A red LED is lit while the drive is positive and a green one while it is negative. A transistor lights a yellow LED once the drive passes a threshold, which a potentiometer sets.
 
 **LEDs** come in red, yellow, green, blue and white. Their forward voltages at 5 mA are 2 V for red and yellow and 2.9 V for the others, which is about the middle of the maker's range. The shape of the curve is an estimate. A real LED can differ by a few tenths of a volt. The inspector warns when the current passes the limit of the part.
+
+## Classic problems
+
+Five examples come from the circuits and machines in "Analog Computers" by Dr David Maddison (*Silicon Chip*, May and June 2026). They are in the gallery under **Classic problems**.
+
+| Example | What it shows |
+| --- | --- |
+| Falling object | Two integrators turn constant gravity into speed and height |
+| Bouncing ball | The same fall, onto a floor made of a diode |
+| Car suspension | One car, solved by equation and by analogy, on the same scope |
+| Groundwater | A grid of resistors and capacitors as wet soil, with two wells |
+| Three-dial computer | Multiplies and divides with three potentiometers and two lamps |
+
+- **Falling object:** 1 V is 1 m of height or 2 m/s of speed, and the circuit runs 50 times faster than the fall. Nothing in the equations stops the object at the ground, so it carries on until the op amps overload. Choose **Restart** to see the fall again.
+- **Bouncing ball:** the diode conducts when the height drops below zero by its forward voltage, and pushes back in proportion to the depth. That is why the ball rests near −0.5 V. **Bounce loss** sets the energy that each bounce takes.
+- **Car suspension:** both halves get the same force $F$. The upper one solves $\dot u = \omega(aF - 2\zeta u - x)$ and $\dot x = \omega u$ with two integrators. In the lower one voltage stands for velocity and current for force, so a 1 µF capacitor is the mass, a resistor the damper and an inductor the spring. The inductor would be 6.1 H, so a gyrator takes its place: an op amp with $L = R_1 R_2 C_1$. The two traces lie on each other to within 5% of their peak.
+- **Groundwater:** the voltage is the level of the water, a capacitor is what a square of soil stores, and a resistor is what holds the flow back. Coarse soil has large capacitors and small resistors, and fine soil the reverse. One pump turns itself on and off. Close **Second pump** to start the other.
+- **Three-dial computer:** after the Edmund Scientific kit of the 1960s, with two op amps and lamps in place of its meter. Set A and B, then turn Answer until the lamps change over. The second potentiometer loads the first, which makes the product up to 1.2% too small.
 
 ## Noise and drift
 

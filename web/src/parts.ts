@@ -76,6 +76,7 @@ export const POWER_DIODE = chosen({ lcsc: 'C7420365', mpn: 'SS34', maker: 'R+O',
 export const DIP_SWITCH = chosen({ lcsc: 'C40736', mpn: 'DSHP04TSGET', maker: 'YE', value: 'DIP switch x4', footprint: 'SW-SMD_8P-L6.7-W5.4-P1.27-LS8.4', footprintId: 'b0776b4650f543aa9cad9dca5f62a61d' });
 export const TERMINAL = chosen({ lcsc: 'C8465', mpn: 'WJ500V-5.08-2P', maker: 'KANGNEX', value: 'Screw terminal', footprint: 'CONN-TH_2P-P5.00_WJ500V-5.08-2P', footprintId: '2127145c93364200a59baa001c0fca39' });
 export const TRIMMERS: readonly (readonly [ohms: number, part: Part])[] = [
+  [500, chosen({ lcsc: 'C69564', mpn: '3296W-1-501LF', maker: 'Bourns', value: '500Ω', footprint: 'RES-ADJ-TH_3296W', footprintId: '5e404972447a403ca43a83aeb15e254e' })],
   [1e3, chosen({ lcsc: 'C57089', mpn: '3296W-1-102LF', maker: 'Bourns', value: '1kΩ', footprint: 'RES-ADJ-TH_3296W', footprintId: '5e404972447a403ca43a83aeb15e254e' })],
   [10e3, TRIMMER],
   [50e3, chosen({ lcsc: 'C83686', mpn: '3296W-1-503LF', maker: 'Bourns', value: '50kΩ', footprint: 'RES-ADJ-TH_3296W', footprintId: '5e404972447a403ca43a83aeb15e254e' })],

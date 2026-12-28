@@ -17,7 +17,7 @@ import type { Compare } from './scope';
 import { type Recent, addRecent, clearRecent, currentFile, currentId, dropRecent, forget, keep, keptCircuits, openKept, recentCircuits, setCurrentId, setCurrentFile } from './store';
 import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
 
-export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 1, 2];
+export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 0.5, 1, 2];
 /** Seconds of circuit time per second of viewing. */
 export const SPEEDS = [0.5e-3, 2e-3, 5e-3, 20e-3, 100e-3, 500e-3];
 /** One file holds one circuit, as JSON. */

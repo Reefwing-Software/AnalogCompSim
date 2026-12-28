@@ -1,5 +1,6 @@
 // Opens a circuit: one kept in this browser, an example or a file.
 import { useEffect, useRef, useState } from 'react';
+import { CLASSICS } from './classics';
 import { CROSSBARS } from './crossbar';
 import { HERE } from './desktop';
 import { Dialog } from './Dialog';
@@ -18,7 +19,7 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 const size = (p: Project) => (p.schematic ? count(p.schematic.parts.filter((q) => !['wire', 'ground', 'label', 'text'].includes(q.type)).length, 'part') : count(p.blocks.length, 'block'));
 const examples = (list: Record<string, Project>): Card[] => Object.entries(list).map(([name, project]) => ({ key: name, name, note: size(project), project }));
 const GROUPS: [string, Card[]][] = [
-  ['Block diagrams', examples(EXAMPLES)], ['Blocks with components', examples(MIXED)],
+  ['Block diagrams', examples(EXAMPLES)], ['Blocks with components', examples(MIXED)], ['Classic problems', examples(CLASSICS)],
   ['Primal Layers reflexes', examples(REFLEXES)], ['Neural circuits', examples({ ...NEURAL, ...CROSSBARS })],
 ];
 const MINE = 'My circuits';
