@@ -49,6 +49,7 @@ jobs:
     needs: web
     runs-on: ubuntu-24.04
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -58,14 +59,29 @@ jobs:
       group: pages
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v4
+      # After two merges close together, the older run can get here last. It must not replace the newer page.
+      - id: main
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$latest" = "$GITHUB_SHA" ]; then echo "current=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::Not published: main has moved on to $latest."; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.main.outputs.current
+        uses: actions/download-artifact@v4
         with:
           name: web
-      - uses: actions/upload-pages-artifact@v5
+      # The name differs in each attempt, because a second artifact of the same name makes a re-run fail.
+      - if: steps.main.outputs.current
+        uses: actions/upload-pages-artifact@v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: dist
-      - id: pages
+      - if: steps.main.outputs.current
+        id: pages
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
 
   # The installers are for testing. They carry no developer's signature, and nothing is released from here.
   desktop:
