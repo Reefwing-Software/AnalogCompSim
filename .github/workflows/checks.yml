@@ -64,6 +64,12 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:desktop -- --trace off
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-failures-${{ runner.os }}
+          path: test-results
+          if-no-files-found: ignore
       - run: npm run package
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} npm run test:package
       - if: runner.os == 'macOS'

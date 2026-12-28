@@ -12,6 +12,8 @@ async function start(...files: string[]) {
   app = await _electron.launch({ args: ['.', ...root, `--user-data-dir=${join(folder, 'settings')}`, ...files] });
   await expect.poll(() => app.windows().length).toBeGreaterThan(0);
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.isVisible())), { timeout: 15_000 }).toEqual([true]);
+  // The splash screen can stay in this list for a moment after it has gone.
+  await expect.poll(() => app.windows().map((w) => w.url())).toEqual(['app://analogcompsim/index.html']);
   page = app.windows()[0];
 }
 test.beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'acs-')); });
