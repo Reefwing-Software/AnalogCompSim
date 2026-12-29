@@ -39,7 +39,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onS
       [s.playing ? 'Pause' : 'Run', 'Simulation', () => editor.set({ playing: !s.playing })],
       ['Restart', 'Simulation', editor.restart],
       ...forBlocks([
-        [s.held ? 'Release reset' : 'Reset integrators', 'Simulation', () => editor.hold(!s.held)],
+        ['Reset integrators', 'Simulation', editor.reset],
         ['Show the error of the components', 'Scope', () => editor.set({ compare: 'error' })],
         ['Compare ideal with components', 'Scope', () => editor.set({ compare: 'both' })],
         ['X-Y view', 'Scope', () => editor.set({ xy: true })],

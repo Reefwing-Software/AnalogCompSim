@@ -7,10 +7,10 @@ import { boardProblem, makeCircuitBoard } from '../src/circuitBoard';
 import { BOUNCING, CAR, CLASSICS, DIALS, EQUATION, FALL, FALLING, GROUND, GROUNDWATER, SUSPENSION, THREE_DIALS } from '../src/classics';
 import { SPEEDS, WINDOWS } from '../src/editor';
 import { circuitToEasyEda } from '../src/easyedaCircuit';
-import { VIEWS } from '../src/examples';
+import { SUPPLIED, VIEWS } from '../src/examples';
 import { type Project, parseProject, serialise } from '../src/project';
 import { type Row, SchematicRunner, makeRun } from '../src/runner';
-import { type Part, ends, netsOf, schematicCircuit } from '../src/schematic';
+import { type Part, blocksOf, ends, netsOf, schematicCircuit } from '../src/schematic';
 import { readNetlist } from './netlist';
 
 const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-engine.wasm', import.meta.url)));
@@ -74,6 +74,30 @@ test('the ball falls as the object does, bounces lower every time and comes to r
     expect(rest.at(-1)).toBeGreaterThan(-0.7);
     expect(rest.at(-1)).toBeLessThan(-0.35);
   }
+});
+
+test('one quick press of Reset drops the ball again', () => {
+  const run = makeRun(engine, CLASSICS[BOUNCING]);
+  run.advance(0.1);
+  run.hold(true);
+  run.hold(false);
+  const from = run.time;
+  run.advance(0.02);
+  for (const level of LEVELS) {
+    const y = run.output('B4', level), fallen = (FALL.gravity * ((run.time - from) * FALL.faster) ** 2) / 2;
+    expect(Math.abs(y - (FALL.height - fallen)), level).toBeLessThan(0.05);
+  }
+  run.dispose();
+});
+
+const integrators = (p: Project) => [...p.blocks, ...blocksOf(p.schematic)].filter((b) => b.type === 'integrator').map((b) => b.id);
+test.each(Object.entries(SUPPLIED).filter(([, p]) => integrators(p).length))('%s: one quick press of Reset returns every integrator to its start', (_, project) => {
+  const run = makeRun(engine, project), read = () => LEVELS.flatMap((level) => integrators(project).map((id) => run.output(id, level))), start = read();
+  run.advance(0.05);
+  run.hold(true);
+  run.hold(false);
+  read().forEach((v, i) => expect(Math.abs(v - start[i])).toBeLessThan(0.1));
+  run.dispose();
 });
 
 describe('the car', () => {
