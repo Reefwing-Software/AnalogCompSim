@@ -102,13 +102,11 @@ describe('the Hindmarsh-Rose neuron', () => {
     expect(got.length).toBe(wanted.length);
     got.forEach((t, i) => expect(Math.abs(t - wanted[i]), `spike ${i}`).toBeLessThan(0.3e-3));
   });
-  test('the component circuit fires in bursts with parts anywhere in their tolerances, inside the range of the chips', () => {
-    for (let partSet = 0; partSet <= 5; ++partSet) {
-      const v = record(at(BURSTER.current, partSet), 'component', 0.8), sizes = bursts(spikes(v('x')));
-      expect(sizes.length, `set ${partSet}`).toBeGreaterThanOrEqual(2);
-      for (const n of sizes) expect(n, `set ${partSet}: ${sizes}`).toBeGreaterThanOrEqual(2);
-      for (const id of names) expect(v(id).reduce((a, b) => Math.max(a, Math.abs(b)), 0), id).toBeLessThan(9.5);
-    }
+  test.each([0, 1, 2, 3, 4, 5])('the component circuit fires in bursts inside the range of the chips, with part set %i', (partSet) => {
+    const v = record(at(BURSTER.current, partSet), 'component', 0.8), sizes = bursts(spikes(v('x')));
+    expect(sizes.length).toBeGreaterThanOrEqual(2);
+    for (const n of sizes) expect(n, `${sizes}`).toBeGreaterThanOrEqual(2);
+    for (const id of names) expect(v(id).reduce((a, b) => Math.max(a, Math.abs(b)), 0), id).toBeLessThan(9.5);
   });
   test('it is silent without a stimulus', () => { expect(spikes(record(at(1), 'component', 0.6)('x').slice(4000))).toEqual([]); });
   test('agrees with ngspice', async () => {
@@ -147,12 +145,10 @@ describe('the motion detector', () => {
     }
     expect(expected(0.9)).toBeGreaterThan(2);
   });
-  test('the component circuit tells the directions apart with parts anywhere in their tolerances', () => {
-    for (let partSet = 0; partSet <= 4; ++partSet) {
-      expect(see(0.9, partSet)('component').mean).toBeGreaterThan(1.5);
-      expect(see(0.1, partSet)('component').mean).toBeLessThan(-1.5);
-      expect(Math.abs(see(0.5, partSet)('component').mean)).toBeLessThan(0.2);
-    }
+  test.each([0, 1, 2, 3, 4])('the component circuit tells the directions apart, with part set %i', (partSet) => {
+    expect(see(0.9, partSet)('component').mean).toBeGreaterThan(1.5);
+    expect(see(0.1, partSet)('component').mean).toBeLessThan(-1.5);
+    expect(Math.abs(see(0.5, partSet)('component').mean)).toBeLessThan(0.2);
   });
 });
 
