@@ -25,7 +25,7 @@ export function Palette({ editor }: { editor: Editor }) {
     <nav aria-label="Add">
       <input type="search" aria-label="Filter blocks and parts" placeholder="Filter parts" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && groups[0]) { groups[0].items[0].add(); setQuery(''); } }} />
       <div className="list">
-        {s.project.schematic && !q && <button className="wire" aria-pressed={s.wiring} title="Draw wires (W)" onClick={() => editor.set({ wiring: !s.wiring })}>
+        {s.project.schematic && !q && <button className="wire" aria-pressed={s.wiring} title="Draw wires (W)" onClick={() => editor.set({ wiring: !s.wiring, hand: false })}>
           <svg viewBox="0 0 38 28" aria-hidden="true"><path d="M4 22h15V6h15" /><circle cx="4" cy="22" r="2" /><circle cx="34" cy="6" r="2" /></svg><span>Wire</span>
         </button>}
         {groups.map((g) => (

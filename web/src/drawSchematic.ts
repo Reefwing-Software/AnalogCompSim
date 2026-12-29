@@ -2,7 +2,7 @@
 import { engineering } from './circuit';
 import { FONT, Flow, type Pen, disc, dots, drawBlock, label, line, voltageColour, volts } from './draw';
 import type { Readings, SchematicRunner } from './runner';
-import { DECODER, DRIVER, LEDS, type Part, type PartOf, type Schematic, blockInput, blockOf, blocksOf, endUsed, ends, inputOffsets, lengthOf } from './schematic';
+import { DECODER, DRIVER, LEDS, type Part, type PartOf, type Schematic, blockInput, blockOf, blocksOf, endUsed, ends, inputOffsets, lengthOf, textBox } from './schematic';
 import type { Theme } from './theme';
 
 type XY = readonly [number, number];
@@ -26,20 +26,20 @@ export function advanceSchematic(flow: Flow, run: SchematicRunner, seconds: numb
   }
 }
 
-export type SchematicOptions = { flow: Flow; selected?: string | null; print?: boolean };
+export type SchematicOptions = { flow: Flow; selected?: readonly string[]; print?: boolean };
 
-export function drawSchematic(g: Pen, s: Schematic, run: Readings, t: Theme, { flow, selected = null, print = false }: SchematicOptions) {
+export function drawSchematic(g: Pen, s: Schematic, run: Readings, t: Theme, { flow, selected = [], print = false }: SchematicOptions) {
   g.lineJoin = g.lineCap = 'round';
   const colour = (at: [number, number]) => voltageColour(t, run.voltage(at)), size = print ? 11 : 9.5;
-  const chosen = s.parts.find((p) => p.id === selected);
-  if (chosen && chosen.type !== 'block') highlight(g, chosen, t);
+  const chosen = new Set(selected);
+  for (const p of s.parts) if (chosen.has(p.id) && p.type !== 'block') highlight(g, p, t);
 
   g.lineWidth = STROKE;
   for (const p of s.parts) if (p.type === 'wire') { g.strokeStyle = colour(p.from); line(g, [p.from, p.to]); }
   const amps = run.wires();
   for (const p of s.parts) if (!print && p.type === 'wire' && Math.abs(amps.get(p.id) ?? 0) > VISIBLE) dots(g, [p.from, p.to], flow.get(p.id), colour(p.from), DOT_GAP, 2);
   g.lineWidth = STROKE;
-  for (const p of s.parts) if (p.type !== 'wire') drawPart(g, p, run, t, flow, size, print, p === chosen);
+  for (const p of s.parts) if (p.type !== 'wire') drawPart(g, p, run, t, flow, size, print, chosen.has(p.id));
 
   // A dot where three or more ends meet.
   const met = new Map<string, { at: [number, number]; n: number }>();
@@ -57,6 +57,7 @@ function highlight(g: Pen, p: Part, t: Theme) {
   g.lineWidth = p.type === 'wire' ? 8 : 26;
   if (p.type === 'decoder') g.strokeRect(p.from[0] + 16, p.from[1] - 12, DECODER.width - 32, DECODER.height + 24);
   else if (p.type === 'driver') g.strokeRect(p.from[0] + 16, p.from[1] - 16, DRIVER.width - 32, DRIVER.height + 32);
+  else if (p.type === 'text') { const [l, top, r, b] = textBox(p); g.fillStyle = t.select; g.fillRect(l - 4, top, r - l + 8, b - top); } else if (p.type === 'pot') { const [a, b] = ends(p); line(g, [a, b]); }
   else if (p.type === 'timer') { const w = 4 * p.pitch; g.strokeRect(p.from[0] + w / 4, p.from[1] + 8, w / 2, w - 16); } else line(g, [p.from, p.to]);
   g.globalAlpha = 1;
 }

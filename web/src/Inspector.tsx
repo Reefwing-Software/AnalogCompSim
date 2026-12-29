@@ -4,6 +4,7 @@ import { volts } from './draw';
 import { NOISE, TEMPERATURES, USUAL } from './conditions';
 import type { Pick } from './details';
 import { type Editor, useEditor } from './editor';
+import { keys } from './Menu';
 import { BLOCKS, type Block, CAPACITORS, LIMITS, type SourceShape } from './project';
 
 /** A number that is applied on Enter or when the field is left, and kept inside its limits. */
@@ -145,11 +146,28 @@ export function BlockPanel({ block: b, editor, probe, onDetails }: { block: Bloc
   );
 }
 
+/** Several blocks or parts at once. */
+export function GroupPanel({ editor }: { editor: Editor }) {
+  const { chosen } = editor, { schematic } = editor.state.project, wires = chosen.filter((id) => editor.part(id)?.type === 'wire').length, others = chosen.length - wires;
+  const count = (n: number, one: string) => (n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : []);
+  return (
+    <>
+      <h2>{[...count(others, schematic ? 'part' : 'block'), ...count(wires, 'wire')].join(' and ')} selected</h2>
+      <p>Drag any of them to move them all. Copy with {keys('Ctrl+C')} and paste with {keys('Ctrl+V')}.</p>
+      <div className="actions">
+        <button className="main" onClick={() => editor.set({ selection: null })}>{schematic ? 'Whole circuit' : 'Whole diagram'}</button>
+        <button onClick={() => editor.remove()}>Delete selection</button>
+      </div>
+    </>
+  );
+}
+
 export function Inspector({ editor, onDetails }: { editor: Editor } & Actions) {
   const s = useEditor(editor), { project, selection } = s, b = editor.selected;
   const name = (id: string) => editor.block(id)?.name;
   let content;
-  if (b) {
+  if (editor.chosen.length > 1) content = <GroupPanel editor={editor} />;
+  else if (b) {
     content = <BlockPanel block={b} editor={editor} probe={b.id} onDetails={onDetails} />;
   } else if (selection && 'wire' in selection) {
     content = (
@@ -166,7 +184,7 @@ export function Inspector({ editor, onDetails }: { editor: Editor } & Actions) {
         <ConditionFields editor={editor} temperature />
         <h3>Parts needed</h3>
         <Table rows={partTotals(project.blocks).filter(([, n]) => n)} onOpen={(group) => onDetails({ title: group, group, inBlock: true })} />
-        <small>Drag from an output to an input to connect. Double-click a block to open it.</small>
+        <small>Drag from an output to an input to connect. Double-click a block to open it. Drag over the background to select several blocks, which can be copied and pasted.</small>
         <small>The op amps are TL072 on ±12 V supplies, simulated with typical data sheet values.{project.blocks.some((b) => b.type === 'multiplier') && ' The multipliers are AD633.'}</small>
       </>
     );

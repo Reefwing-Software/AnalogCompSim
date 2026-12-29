@@ -27,6 +27,12 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onS
       ...CHOICES.map((c): Command => [`Add ${PALETTE[c] === PALETTE[c].toUpperCase() ? PALETTE[c] : PALETTE[c].toLowerCase()}`, 'Part', () => editor.addPart(c)]),
       ...(part && canTurn(part) ? [['Turn the selected part', 'Edit', () => editor.turn()] as Command] : []),
       ...(part ? [['Delete the selected part', 'Edit', () => editor.remove()] as Command] : []),
+      ...(s.open ? [] : [
+        ...(isEmpty(s.project) ? [] : [['Select all', 'Edit', () => editor.selectAll()] as Command]),
+        ...(editor.chosen.length ? [['Copy the selection', 'Edit', () => { editor.copy(); }] as Command] : []),
+        ...(editor.chosen.length > 1 ? [['Delete the selection', 'Edit', () => editor.remove()] as Command] : []),
+        ...(editor.clip ? [['Paste', 'Edit', () => editor.paste()] as Command] : []),
+      ]),
       // Joins two ends from the keyboard.
       ...(part && part.type !== 'wire' ? pins(part).flatMap((a) => schematic!.parts.filter((p) => p !== part && p.type !== 'wire').flatMap(pins).filter((b) => b.net !== a.net)
         .map((b): Command => [`Connect ${a.name} to ${b.name}`, 'Wire', () => editor.drawWire(a.at, b.at)])) : []),

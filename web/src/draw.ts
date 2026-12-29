@@ -75,18 +75,19 @@ export function dots(g: Pen, points: readonly XY[], travel: number, colour: stri
 export const disc = (g: Pen, x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
 const xy = (path: Point[]): XY[] => path.map((p) => [p.x, p.y]);
 
-export type Selection = { block: string } | { wire: Wire } | null;
+/** One block or part, several of them, or a wire of a block diagram. */
+export type Selection = { block: string } | { group: string[] } | { wire: Wire } | null;
 export type DiagramOptions = { level: Level; flow: Flow; selection?: Selection; ports?: boolean; print?: boolean };
 
 export function drawDiagram(g: Pen, p: Project, run: Runner, t: Theme, { level, flow, selection = null, ports = false, print = false }: DiagramOptions) {
   const chosenWire = selection && 'wire' in selection ? selection.wire : null;
-  const chosenBlock = selection && 'block' in selection ? selection.block : null;
+  const chosen = new Set(!selection || 'wire' in selection ? [] : 'block' in selection ? [selection.block] : selection.group);
   const same = (a: Wire, b: Wire) => a.to === b.to && a.port === b.port;
   g.lineJoin = g.lineCap = 'round';
 
   const paths = p.wires.map((w) => ({ w, path: xy(wirePath(p, w)), colour: voltageColour(t, run.output(w.from, level)) }));
   for (const { w, path, colour } of paths) {
-    if (chosenWire && same(w, chosenWire)) {
+    if (chosenWire ? same(w, chosenWire) : chosen.has(w.from) && chosen.has(w.to) && chosen.size > 1) {
       g.strokeStyle = t.select; g.lineWidth = 9; g.globalAlpha = 0.3;
       line(g, path);
       g.globalAlpha = 1;
@@ -107,7 +108,7 @@ export function drawDiagram(g: Pen, p: Project, run: Runner, t: Theme, { level, 
 
   for (const b of p.blocks) {
     const inputs = Array.from({ length: BLOCKS[b.type].inputs }, (_, port) => ({ y: inPort(b, port).y - b.y, volts: run.input(b.id, port, level) }));
-    drawBlock(g, b, inputs, run.output(b.id, level), t, { chosen: b.id === chosenBlock, half: 44, print });
+    drawBlock(g, b, inputs, run.output(b.id, level), t, { chosen: chosen.has(b.id), half: 44, print });
     if (ports) {
       g.lineWidth = 2; g.fillStyle = t.bg;
       for (const q of [outPort(b), ...inputs.map((_, i) => inPort(b, i))]) {

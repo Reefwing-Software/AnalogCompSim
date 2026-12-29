@@ -6,16 +6,17 @@ import { Flow, type Selection } from './draw';
 import { advanceSchematic } from './drawSchematic';
 import { looksLikeFalstad, openFalstad } from './falstad';
 import { saveFile } from './figure';
-import { diagramBox } from './geometry';
-import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, newBlock, parseProject, serialise } from './project';
+import { type Box, diagramBox } from './geometry';
+import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, isEmpty, newBlock, parseProject, serialise } from './project';
 import { type Conditions, USUAL } from './conditions';
 import { asCircuit } from './convert';
 import { SUPPLIED, VIEWS } from './examples';
 import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
+import { type Clip, clipOf, everyId, idsOf, moved, pasted, readClip, selectionOf, without } from './selection';
 import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
 import { type Recent, addRecent, clearRecent, currentFile, currentId, dropRecent, forget, keep, keptCircuits, openKept, recentCircuits, setCurrentId, setCurrentFile } from './store';
-import { type At, type Choice, addPart, drawWire, movePart, removePart, reshape, swapped, turned } from './wiring';
+import { type At, type Choice, addPart, drawWire, movePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 0.5, 1, 2];
 /** Seconds of circuit time per second of viewing. */
@@ -40,6 +41,10 @@ export type State = {
   redo: Project[];
   /** Whether a drag anywhere in a circuit draws a wire. */
   wiring: boolean;
+  /** Whether a drag anywhere moves the view. */
+  hand: boolean;
+  /** Whether Space is held down, which does the same. */
+  space: boolean;
   /** The kept circuit that Save replaces, or null for one that was never saved. */
   doc: string | null;
   /** In the desktop app, the file that Save replaces. */
@@ -65,6 +70,14 @@ export class Editor {
   flow = new Flow();
   /** Middle of what the canvas shows, where new parts go. */
   centre: () => At = () => [0, 0];
+  /** Where a paste goes: the pointer if it is over the diagram, or else the middle of it. */
+  target: () => At = () => [0, 0];
+  /** Whether all of a box can be seen. */
+  sees: (box: Box) => boolean = () => true;
+  /** Whether the view was dragged since Space went down, so that letting go of it does not run or pause. */
+  spaceUsed = false;
+  /** What was copied last here. */
+  clip: string | null = null;
   #listeners = new Set<() => void>();
   #lastKey: string | null = null;
   #lastTime = 0;
@@ -76,7 +89,7 @@ export class Editor {
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], wiring: false, doc: null, file: null, saved: null, recent: recentCircuits(), problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, hand: false, space: false, doc: null, file: null, saved: null, recent: recentCircuits(), problem: this.run.error, notice: null, fit: 0,
     };
     const kept = keptCircuits().find((k) => k.id === currentId());
     if (kept) {
@@ -116,10 +129,9 @@ export class Editor {
     } else this.run.update(project);
     const next = { ...this.state, ...extra }, has = (id: string) => (project.schematic?.parts ?? project.blocks).some((b) => b.id === id);
     const s = next.selection;
-    const kept = s && ('block' in s ? has(s.block) : project.wires.some((w) => w.to === s.wire.to && w.port === s.wire.port));
     this.set({
       ...extra, project, problem: this.run.error,
-      selection: kept ? s : null,
+      selection: s && 'wire' in s ? (project.wires.some((w) => w.to === s.wire.to && w.port === s.wire.port) ? s : null) : selectionOf(idsOf(s).filter(has)),
       open: next.open && has(next.open) ? next.open : null,
     });
     try { localStorage.setItem(KEY, serialise(project)); } catch { /* storage can be switched off or full */ }
@@ -166,14 +178,36 @@ export class Editor {
   remove() {
     const { project, selection: s, open } = this.state;
     if (!s || open) return;
-    if (project.schematic) { if ('block' in s) this.setParts(removePart(project.schematic.parts, s.block)); return; }
     if ('wire' in s) return this.change({ ...project, wires: project.wires.filter((w) => w.to !== s.wire.to || w.port !== s.wire.port) });
-    this.change({
-      ...project,
-      blocks: project.blocks.filter((b) => b.id !== s.block),
-      wires: project.wires.filter((w) => w.from !== s.block && w.to !== s.block),
-      probes: project.probes.filter((id) => id !== s.block),
-    });
+    this.#put(without(project, idsOf(s)));
+  }
+  /** Shows an edited project. The nets of a circuit that is still one can have new names. */
+  #put(project: Project, extra: Partial<State> = {}, key: string | null = null) {
+    if (project.schematic && this.state.project.schematic) this.setParts(project.schematic.parts, extra, key); else this.change(project, extra, key);
+  }
+
+  // ---- several at once
+  /** The blocks and parts that are selected, wires of a circuit among them. */
+  get chosen(): string[] { return idsOf(this.state.selection); }
+  selectAll() { if (!this.state.open) this.set({ selection: selectionOf(everyId(this.state.project)) }); }
+  move(ids: string[], dx: number, dy: number, key: string | null = null) { if (dx || dy) this.#put(moved(this.state.project, ids, dx, dy), {}, key); }
+  /** Returns the text for the clipboard, or null if nothing that can be copied is selected. */
+  copy(): string | null {
+    const { open, project } = this.state, ids = this.chosen;
+    if (open || !ids.length) return null;
+    this.clip = clipOf(project, ids);
+    this.set({ notice: null }); // which also lets the menus know that there is something to paste
+    return this.clip;
+  }
+  cut(): string | null { const text = this.copy(); if (text) this.remove(); return text; }
+  /** Adds what was copied and selects it. */
+  paste(text: string | null = this.clip) {
+    if (!text || this.state.open) return;
+    let clip: Clip;
+    try { clip = readClip(text); } catch { return this.set({ notice: 'The clipboard holds no blocks or parts.' }); }
+    if (isEmpty(clip.clip)) return;
+    const { project, ids, box } = pasted(this.state.project, clip, this.target());
+    this.#put(project, { selection: selectionOf(ids), wiring: false, notice: null, ...(this.sees(box) ? {} : { fit: this.state.fit + 1 }) });
   }
   connect(from: string, to: string, port: number) {
     const { project } = this.state, wire = { from, to, port };

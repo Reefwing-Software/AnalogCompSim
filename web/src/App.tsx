@@ -33,7 +33,8 @@ import { canTurn } from './wiring';
 type Shown = 'search' | 'figure' | 'board' | 'bom' | 'truth' | 'open' | 'share' | 'about' | 'help' | 'keys';
 const SHORTCUTS: [string, string][] = [
   ['Ctrl+K', 'Search every command'], ['Ctrl+S', 'Save'], ['Ctrl+O', 'Open a circuit'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'],
-  ['Space', 'Run or pause'], ['F', 'Hide or show the panels'], ['W', 'Draw wires'], ['R', 'Turn the selected part'], ['Delete', 'Delete the selection'], ['Arrow keys', 'Move the selected part'], ['Esc', 'Leave a block or clear the selection'],
+  ['Ctrl+C', 'Copy the selection'], ['Ctrl+X', 'Cut the selection'], ['Ctrl+V', 'Paste at the pointer'], ['Ctrl+A', 'Select everything'], ['Shift+click', 'Add to the selection, or take away'],
+  ['Space', 'Run or pause'], ['Space+drag', 'Move the view'], ['Scroll', 'Move the view'], ['Ctrl+scroll', 'Zoom'], ['H', 'Switch dragging between selecting and moving the view'], ['F', 'Hide or show the panels'], ['W', 'Draw wires'], ['R', 'Turn the selected part'], ['Delete', 'Delete the selection'], ['Arrow keys', 'Move the selection'], ['Esc', 'Leave a block or clear the selection'],
 ];
 
 /** The name of the circuit, which can be changed in place. */
@@ -114,6 +115,9 @@ function Splitter({ id, of, label, at, onSize }: { id: string; of: string; label
   );
 }
 
+/** Also gives what was copied to the rest of the computer. If the browser refuses, it can still be pasted here. */
+const toClipboard = (text: string | null) => { if (text) navigator.clipboard?.writeText(text).catch(() => {}); };
+
 export function App({ editor }: { editor: Editor }) {
   const s = useEditor(editor), { project } = s;
   const [dialog, setDialog] = useState<Shown | null>(null), [pick, setPick] = useState<Pick | null>(null), [tutorial, setTutorial] = useState(0); // counts up, so that asking again starts again
@@ -144,23 +148,51 @@ export function App({ editor }: { editor: Editor }) {
       if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName) || target.closest('.menu')) return;
       if (command && key === 'z') { e.preventDefault(); if (e.shiftKey) editor.redo(); else editor.undo(); }
       else if (command && key === 'y') { e.preventDefault(); editor.redo(); }
+      else if (command && key === 'a') { e.preventDefault(); editor.selectAll(); }
       else if (command || e.altKey) return;
       else if (key === 'delete' || key === 'backspace') { e.preventDefault(); editor.remove(); }
       else if (key === 'escape' && editor.state.open) editor.leave();
       else if (key === 'escape') editor.set({ wiring: false, selection: null });
       else if (key === 'r' && editor.selectedPart && !editor.state.open) editor.turn();
-      else if (key === 'w' && editor.state.project.schematic) editor.set({ wiring: !editor.state.wiring });
+      else if (key === 'w' && editor.state.project.schematic) editor.set({ wiring: !editor.state.wiring, hand: false });
+      else if (key === 'h') editor.set({ hand: !editor.state.hand, wiring: false });
       else if (key === 'f') focus();
-      else if (key === ' ' && target.tagName !== 'BUTTON') { e.preventDefault(); editor.set({ playing: !editor.state.playing }); }
+      else if (key === ' ') {
+        // Space alone runs or pauses once it is let go. With a drag it moves the view. On a button it still presses the button.
+        const button = target.tagName === 'BUTTON';
+        if (!button) e.preventDefault();
+        if (!e.repeat) { editor.spaceUsed = button; editor.set({ space: true }); }
+      }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== ' ' || !editor.state.space) return;
+      editor.set({ space: false, ...(editor.spaceUsed ? {} : { playing: !editor.state.playing }) });
+    };
+    const letGo = () => { if (editor.state.space) editor.set({ space: false }); };
     addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
+    addEventListener('keyup', onKeyUp);
+    addEventListener('blur', letGo);
+    return () => { removeEventListener('keydown', onKey); removeEventListener('keyup', onKeyUp); removeEventListener('blur', letGo); };
   });
+
+  // The browser's own copy, cut and paste, which the menus of the desktop app also send. In a text field they are about the text.
+  useEffect(() => {
+    const onClipboard = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (document.querySelector('dialog[open]') || target.closest?.('input, select, textarea') || !e.clipboardData) return;
+      if (e.type === 'paste') { const text = e.clipboardData.getData('text/plain'); if (text.trim()) { e.preventDefault(); editor.paste(text); } return; }
+      if (getSelection()?.toString()) return;
+      const text = e.type === 'cut' ? editor.cut() : editor.copy();
+      if (text) { e.preventDefault(); e.clipboardData.setData('text/plain', text); }
+    };
+    for (const type of ['copy', 'cut', 'paste'] as const) addEventListener(type, onClipboard);
+    return () => { for (const type of ['copy', 'cut', 'paste'] as const) removeEventListener(type, onClipboard); };
+  }, [editor]);
 
   const learn = () => setTutorial((n) => Math.abs(n) + 1);
   const setTheme = (theme: typeof look.theme) => { if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme; change({ theme }); };
   const stopped = !!s.problem || isEmpty(project), noBoard = isEmpty(project) ? 'The circuit is empty.' : s.problem ? 'The circuit cannot run.' : boardProblem(project);
-  const board = { disabled: !!noBoard, note: noBoard || undefined }, selected = s.selection !== null && !s.open, part = editor.selectedPart;
+  const board = { disabled: !!noBoard, note: noBoard || undefined }, selected = s.selection !== null && !s.open, part = editor.selectedPart, copies = selected && editor.chosen.length > 0;
   const menus: { label: string; name: string; items: Item[] }[] = [
     { label: 'File', name: 'File', items: [
       { text: 'New block diagram', run: () => editor.clear() }, { text: 'New circuit', run: () => editor.clearCircuit() }, { text: 'Open…', key: 'Ctrl+O', run: () => setDialog('open') }, { text: 'Open a file…', run: () => file.current!.click() }, { text: 'Open recent', items: recentItems(editor) }, '-',
@@ -169,16 +201,18 @@ export function App({ editor }: { editor: Editor }) {
     ] },
     { label: 'Edit', name: 'Edit', items: [
       { text: 'Undo', key: 'Ctrl+Z', disabled: !s.undo.length, run: editor.undo }, { text: 'Redo', key: 'Ctrl+Shift+Z', disabled: !s.redo.length, run: editor.redo }, '-',
-      ...(project.schematic ? [{ text: 'Draw wires', key: 'W', checked: s.wiring, run: () => editor.set({ wiring: !s.wiring }) }, { text: 'Turn', key: 'R', disabled: !part || !canTurn(part) || !!s.open, run: () => editor.turn() }] : []),
+      ...(project.schematic ? [{ text: 'Draw wires', key: 'W', checked: s.wiring, run: () => editor.set({ wiring: !s.wiring, hand: false }) }, { text: 'Turn', key: 'R', disabled: !part || !canTurn(part) || !!s.open, run: () => editor.turn() }] : []),
+      { text: 'Cut', key: 'Ctrl+X', disabled: !copies, run: () => toClipboard(editor.cut()) }, { text: 'Copy', key: 'Ctrl+C', disabled: !copies, run: () => toClipboard(editor.copy()) },
+      { text: 'Paste', key: 'Ctrl+V', disabled: !editor.clip || !!s.open, run: () => editor.paste() }, { text: 'Select all', key: 'Ctrl+A', disabled: isEmpty(project) || !!s.open, run: () => editor.selectAll() },
       { text: 'Delete', key: 'Del', disabled: !selected, run: () => editor.remove() }, '-', { text: 'Search commands…', key: 'Ctrl+K', run: () => setDialog('search') },
     ] },
     { label: 'View', name: 'View', items: [
       { text: 'Parts list', checked: look.left, run: () => change({ left: !look.left }) }, { text: 'Inspector', checked: look.right, run: () => change({ right: !look.right }) }, { text: 'Scope', checked: look.scope, run: () => change({ scope: !look.scope }) },
-      { text: bare ? 'Show the panels' : 'Hide the panels', key: 'F', run: focus }, { text: 'Fit to screen', run: () => editor.set({ fit: s.fit + 1 }) }, '-',
+      { text: bare ? 'Show the panels' : 'Hide the panels', key: 'F', run: focus }, { text: 'Fit to screen', run: () => editor.set({ fit: s.fit + 1 }) }, { text: 'Drag to move the view', key: 'H', checked: s.hand, run: () => editor.set({ hand: !s.hand, wiring: false }) }, '-',
       { text: 'Match the system', checked: !look.theme, run: () => setTheme('') }, { text: 'Light', checked: look.theme === 'light', run: () => setTheme('light') }, { text: 'Dark', checked: look.theme === 'dark', run: () => setTheme('dark') },
       ...(project.schematic && !noTable(project.schematic) ? ['-' as const, { text: 'Truth table…', run: () => setDialog('truth') }] : []),
     ] },
-    { label: 'Help', name: 'Help', items: [{ text: 'Getting started tutorial', run: learn }, { text: 'How it works and how accurate it is', run: () => setDialog('help') }, { text: 'Keyboard shortcuts', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
+    { label: 'Help', name: 'Help', items: [{ text: 'Getting started tutorial', run: learn }, { text: 'How it works and how accurate it is', run: () => setDialog('help') }, { text: 'Keyboard and mouse', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
   ];
   const exports: Item[] = [
     { text: 'Picture or animation…', note: 'PNG or GIF for Medium, PNG for IEEE', disabled: stopped, run: () => setDialog('figure') },
@@ -204,6 +238,8 @@ export function App({ editor }: { editor: Editor }) {
       // In a text field, Undo and Redo are about the text.
       const typing = document.activeElement?.matches('input:not([type=range]):not([type=checkbox]), textarea');
       if (typing && (id === 'Edit/Undo' || id === 'Edit/Redo')) document.execCommand(id === 'Edit/Undo' ? 'undo' : 'redo');
+      else if (typing && id === 'Edit/Select all') document.execCommand('selectAll');
+      else if (id === 'Edit/Select all' && document.querySelector('dialog[open]')) return;
       else act.current.get(id)?.();
     });
     desktop.onOpen((path, name, text) => {
@@ -257,7 +293,7 @@ export function App({ editor }: { editor: Editor }) {
       {dialog === 'share' && <ShareDialog editor={editor} onFigure={() => setDialog('figure')} onClose={() => setDialog((d) => (d === 'share' ? null : d))} />}
       {dialog === 'about' && <AboutDialog editor={editor} onHelp={() => setDialog('help')} onClose={() => setDialog((d) => (d === 'about' ? null : d))} />}
       {dialog === 'help' && <HelpDialog onClose={() => setDialog(null)} />}
-      {dialog === 'keys' && <Dialog title="Keyboard shortcuts" className="keys" onClose={() => setDialog(null)}>{() => <dl>{SHORTCUTS.map(([k, does]) => <div key={k}><dt>{does}</dt><dd><kbd>{keys(k)}</kbd></dd></div>)}</dl>}</Dialog>}
+      {dialog === 'keys' && <Dialog title="Keyboard and mouse" className="keys" onClose={() => setDialog(null)}>{() => <dl>{SHORTCUTS.map(([k, does]) => <div key={k}><dt>{does}</dt><dd><kbd>{keys(k)}</kbd></dd></div>)}</dl>}</Dialog>}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
       {dialog === 'truth' && project.schematic && <TruthDialog editor={editor} schematic={project.schematic} onClose={() => setDialog(null)} />}
       {dialog === 'bom' && <BomDialog editor={editor} onClose={() => setDialog(null)} />}

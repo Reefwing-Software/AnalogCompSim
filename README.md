@@ -295,10 +295,16 @@ Choose **Empty circuit** to draw your own.
 | Add a part or a block | Choose it on the left, under **Parts** or **Blocks**. It goes to the middle of the view |
 | Move a part | Drag it, or select it and use the arrow keys. Its wires follow |
 | Put a new part into a wire | Drop it along the wire |
+| Select several parts or blocks | Drag a box around them, starting on the background. **Shift** and a click adds one or takes it away |
+| Copy and paste | Ctrl+C or Ctrl+X, then Ctrl+V (Cmd on a Mac). The copy goes to the free space nearest the pointer, and works between circuits |
+| Move the view | Scroll, or drag with **Space** held down or with the middle button. The hand button (H) makes every drag move the view. On a touchscreen, drag the background |
+| Zoom | Pinch, or scroll with Ctrl or Cmd held down |
 | Draw a wire | Drag from the end of a part. The **Wire** tool (W) starts anywhere |
 | Turn or delete the selected part | R, or Delete |
 | Exchange the inputs of an op amp | Select it, then **Flip** |
 | Exchange a transistor and a MOSFET | Select it, then **Use a MOSFET**. The wires stay joined |
+
+Pasted parts keep their values and the wires between them. A pasted label keeps its name, so it joins the same net, unless its signal is made by the copied parts themselves. Then it gets a new name, such as `OUT_2`, so that the copy works on its own.
 
 An open ring marks an end that is not joined to anything. Everything can also be done from **Search**, for example "connect q1 gate to r2 end 1". The circuit keeps running through an edit, with its capacitor voltages and motor speed.
 

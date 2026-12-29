@@ -1,7 +1,7 @@
 // The side panel for a circuit drawn part by part.
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { groupOf, partCounts } from './details';
-import { type Actions, BlockPanel, Choice, ConditionFields, NameField, NumberField, Table } from './Inspector';
+import { type Actions, BlockPanel, GroupPanel, Choice, ConditionFields, NameField, NumberField, Table } from './Inspector';
 import { reading } from './drawSchematic';
 import { type Editor, useEditor } from './editor';
 import { LIMITS } from './project';
@@ -144,6 +144,7 @@ function Reading({ editor, part }: { editor: Editor; part: Part }) {
 
 export function SchematicInspector({ editor, onTruth, onDetails }: { editor: Editor; onTruth: () => void } & Actions) {
   const s = useEditor(editor), { project } = s, schematic = project.schematic!, p = editor.selectedPart;
+  if (editor.chosen.length > 1) return <aside aria-label="Inspector"><GroupPanel editor={editor} /></aside>;
   if (p?.type === 'block') return <aside aria-label="Inspector"><BlockPanel block={blockOf(p)} editor={editor} probe={editor.netOf(p.id) ?? 'gnd'} onDetails={onDetails} /></aside>;
   if (p) {
     const nets = netsOf(schematic), title = titleOf(p, nets), net = editor.netOf(p.id), probed = !!net && project.probes.includes(net);
@@ -175,7 +176,7 @@ export function SchematicInspector({ editor, onTruth, onDetails }: { editor: Edi
       <h3>Parts</h3>
       <Table rows={partCounts(schematic)} onOpen={(group) => onDetails({ title: group, group, inBlock: false })} />
       {blocks.length > 0 && <><h3>Inside the blocks</h3><Table rows={partTotals(blocks).filter(([, n]) => n)} onOpen={(group) => onDetails({ title: group, group, inBlock: true })} /></>}
-      <small>Drag a part to move it. Its wires follow. Drag from the end of a part to draw a wire, or choose Wire to start anywhere.</small>
+      <small>Drag a part to move it. Its wires follow. Drag from the end of a part to draw a wire, or choose Wire to start anywhere. Drag over the background to select several parts, which can be copied and pasted.</small>
       {blocks.length > 0 && <small>Double-click a block to open it. The temperature and Vary parts change the parts inside blocks only.</small>}
       <small>Click an input or a switch to change it. Click any other part to see its values, or a line of the list for its components.</small>
     </aside>

@@ -214,22 +214,29 @@ const looseEnds = (parts: Part[]): Set<string> => {
   return loose;
 };
 /** Drops pieces of wire that an edit left going nowhere, but not those that did so before. */
-function trim(parts: Part[], keep: string, before: Set<string>): Part[] {
-  const now = looseEnds(parts), list = parts.filter((p) => !isWire(p) || p.id === keep || ![p.from, p.to].some((e) => now.has(key(e)) && !before.has(key(e))));
+function trim(parts: Part[], keep: ReadonlyMap<string, Part>, before: Set<string>): Part[] {
+  const now = looseEnds(parts), list = parts.filter((p) => !isWire(p) || keep.has(p.id) || ![p.from, p.to].some((e) => now.has(key(e)) && !before.has(key(e))));
   return list.length < parts.length ? trim(list, keep, before) : list;
 }
 
 /** Changes where one part is or how it lies, and brings the wires at its ends along. */
-export function reshape(parts: Part[], id: string, next: Part): Part[] {
-  const old = parts.find((p) => p.id === id);
-  if (!old) return parts;
-  const loose = !joined(parts, old), before = ends(old), after = ends(next), fixed = new Set(parts.filter((p) => p.id !== id));
-  let list = parts.map((p) => (p.id === id ? next : p));
-  const at = (point: At) => list.filter((p) => p.id !== id && usedEnds(p).some((e) => same(e, point)));
+export const reshape = (parts: Part[], id: string, next: Part): Part[] => reshapeAll(parts, new Map([[id, next]]));
+/** The same for several parts at once, by id. What joins them to each other stays as it is in `next`. */
+function reshapeAll(parts: Part[], next: ReadonlyMap<string, Part>): Part[] {
+  const old = parts.filter((p) => next.has(p.id));
+  if (!old.length) return parts;
+  const loose = old.length === 1 && !joined(parts, old[0]), fixed = new Set(parts.filter((p) => !next.has(p.id)));
+  let list = parts.map((p) => next.get(p.id) ?? p);
+  const nextEnds = old.flatMap((p) => usedEnds(next.get(p.id)!)), done = new Set<string>();
+  const at = (point: At) => list.filter((p) => !next.has(p.id) && usedEnds(p).some((e) => same(e, point)));
   const far = (w: Part, point: At) => (same(w.from, point) ? w.to : w.from), touched: At[] = [];
-  before.forEach((from, i) => {
-    const to = after[i];
-    if (!to || same(from, to) || !endUsed(old, i) || !endUsed(next, i)) return;
+  for (const was of old) ends(was).forEach((from, i) => {
+    const now = next.get(was.id)!, to = ends(now)[i];
+    if (!to || same(from, to) || !endUsed(was, i) || !endUsed(now, i)) return;
+    // Parts that are joined to each other share this end.
+    const step = `${key(from)} ${key(to)}`;
+    if (done.has(step)) return;
+    done.add(step);
     const others = at(from);
     if (!others.length) return;
     const [w] = others;
@@ -241,7 +248,7 @@ export function reshape(parts: Part[], id: string, next: Part): Part[] {
     list = list.filter((p) => p !== w);
     touched.push(start);
     // If it ends in a corner, the corner slides along the wire that follows.
-    const next2 = at(start), corner = next2.length === 1 && isWire(next2[0]) && !usedEnds(next).some((e) => same(e, start)) ? next2[0] : null;
+    const next2 = at(start), corner = next2.length === 1 && isWire(next2[0]) && !nextEnds.some((e) => same(e, start)) ? next2[0] : null;
     const moved: At = along ? [to[0], start[1]] : [start[0], to[1]];
     if (corner && !same(moved, start) && (along ? level : upright)([corner.from, corner.to])) {
       const end = far(corner, start), others2 = list.filter((p) => p !== corner);
@@ -250,12 +257,17 @@ export function reshape(parts: Part[], id: string, next: Part): Part[] {
     }
     list = withPath(list, route(list, start, to, along));
   });
-  return trim(tidy(settle(list, id, fixed, loose), touched), id, looseEnds(parts));
+  for (const id of next.keys()) list = settle(list, id, fixed, loose);
+  return trim(tidy(list, touched), next, looseEnds(parts));
 }
 
 export function movePart(parts: Part[], id: string, dx: number, dy: number): Part[] {
-  const p = parts.find((q) => q.id === id);
-  return p && (dx || dy) ? reshape(parts, id, shifted(p, dx, dy)) : parts;
+  return moveParts(parts, [id], dx, dy);
+}
+/** Moves several parts together. Wires that lead to other parts are drawn again. */
+export function moveParts(parts: Part[], ids: string[], dx: number, dy: number): Part[] {
+  const mine = new Set(ids);
+  return dx || dy ? reshapeAll(parts, new Map(parts.filter((p) => mine.has(p.id)).map((p) => [p.id, shifted(p, dx, dy)]))) : parts;
 }
 
 export const canTurn = (p: Part) => p.type !== 'timer' && p.type !== 'decoder' && p.type !== 'driver' && p.type !== 'wire' && p.type !== 'text';
