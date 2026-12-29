@@ -129,6 +129,23 @@ test('a rectifier agrees with ngspice', async (t) => {
   assert.ok(await compare(t, circuit, { stop: 25e-3, probes: ['out', 'follow', 'low'] }) < 2e-3);
 });
 
+test('a diode in series with an open switch runs, whichever way round it is and whatever its supply does', () => {
+  for (const nodes of [['p', 's'], ['s', 'p']]) for (const ohms of [null, 1, 1e3]) {
+    const sim = engine.simulate({ elements: [
+      { id: 'V1', type: 'voltage', nodes: ['s', 'gnd'], wave: { kind: 'sine', offset: 0, amplitude: 5, hertz: 20 } },
+      { id: 'D1', type: 'diode', nodes },
+      ...(ohms ? [{ id: 'R1', type: 'resistor', nodes: ['p', 'q'], ohms }] : []),
+      { id: 'S1', type: 'switch', nodes: [ohms ? 'q' : 'p', 'gnd'], closed: false },
+    ] });
+    const rows = sim.run({ samples: 1000, stride: 10, probes: ['s', 'p'] });
+    // The open switch is 1 GΩ. The diode leaks 2.5 nA backwards, which is 2.5 V across it, and conducts forwards.
+    const off = rows.filter((_, i) => i % 3 === 2), sign = nodes[0] === 'p' ? 1 : -1;
+    assert.ok(Math.abs(Math.max(...off.map((v) => sign * v)) - 2.52) < 0.05, `${nodes} ${ohms}: ${Math.max(...off.map((v) => sign * v))}`);
+    assert.ok(Math.min(...off.map((v) => sign * v)) < -4.9);
+    sim.dispose();
+  }
+});
+
 test('a comparator with positive feedback switches only when its input reaches the threshold', () => {
   // The threshold of the second is 9 mV above the peak of its input.
   const schmitt = (id, input, down) => [

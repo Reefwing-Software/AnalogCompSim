@@ -8,12 +8,13 @@ import { CROSSBARS } from '../src/crossbar';
 import { aboutPart, detailsOf, ownerName, partCounts, usesOf } from '../src/details';
 import { parseFalstad } from '../src/falstad';
 import { LAMPS, MIXED } from '../src/lamps';
+import { NETWORKS } from '../src/networks';
 import { NEURAL } from '../src/neurons';
 import { EXAMPLES, type Project } from '../src/project';
 import { REFLEXES } from '../src/reflexes';
 import { blocksOf } from '../src/schematic';
 
-const all: [string, Project][] = Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...CROSSBARS });
+const all: [string, Project][] = Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...NETWORKS, ...CROSSBARS });
 const boardOf = (p: Project) => (p.schematic ? makeCircuitBoard(p) : makeBoard(p));
 
 describe('part details', () => {
