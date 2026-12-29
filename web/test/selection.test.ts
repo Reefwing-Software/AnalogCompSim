@@ -2,10 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, test } from 'vitest';
 import { loadEngine } from '../../engine/js/engine.mjs';
 import { SUPPLIED } from '../src/examples';
-import { EXAMPLES, type Project, emptyCircuit, emptyProject, parseProject } from '../src/project';
+import { EXAMPLES, type Project, emptyCircuit, emptyProject } from '../src/project';
 import { makeRun } from '../src/runner';
 import { type Part, endUsed, ends, netsOf } from '../src/schematic';
-import { clipOf, everyId, freeMove, idsIn, moved, pasted, toggled, without } from '../src/selection';
+import { clipOf, everyId, freeMove, idsIn, moved, pasted, readClip, toggled, without } from '../src/selection';
 import { type At, bodyBox, isWire } from '../src/wiring';
 
 const engine = await loadEngine(await readFile(new URL('../../build/wasm/acs-engine.wasm', import.meta.url)));
@@ -20,7 +20,7 @@ const joints = (parts: Part[], name = (id: string) => id) => {
   for (const p of parts) if (p.type !== 'wire') ends(p).forEach((e, i) => { if (endUsed(p, i)) groups.set(nets.at(e)!, [...(groups.get(nets.at(e)!) ?? []), `${name(p.id)}.${i}`]); });
   return [...groups.values()].map((g) => g.sort().join(' ')).sort();
 };
-const copy = (from: Project, ids: string[], into = from, near: At = [0, 0]) => pasted(into, parseProject(clipOf(from, ids)), near);
+const copy = (from: Project, ids: string[], into = from, near: At = [0, 0]) => pasted(into, readClip(clipOf(from, ids)), near);
 const drawn = Object.entries(SUPPLIED).filter(([, p]) => p.schematic);
 
 describe('choosing with a box', () => {
@@ -100,6 +100,19 @@ describe('copy and paste', () => {
     expect(project.blocks.slice(5).map((b) => b.name)).toEqual(['Velocity 2', 'Position 2']);
     expect(project.wires.slice(p.wires.length)).toEqual([{ from: 'integrator1', to: 'integrator2', port: 0 }]);
     expect(copy(p, ['v'], project).project.blocks.at(-1)!.name).toBe('Velocity 3');
+  });
+  test('a copy of a neuron leaves the first one as it was', () => {
+    const p = SUPPLIED['Spiking neuron'], ids = everyId(p), copied = copy(p, ids).project;
+    const names = (q: Project) => [...new Set(partsOf(q).flatMap((x) => (x.type === 'label' ? [x.name] : [])))];
+    expect(names(copied)).toEqual([...names(p), ...names(p).map((n) => `${n}_2`)]);
+    // Only the comparator: it still reads the level that the divider makes.
+    const comparator = partsOf(p).filter((q) => q.type === 'label' && q.name === 'HALF').map((q) => q.id).filter((id) => {
+      const at = partsOf(p).find((q) => q.id === id)!.from, nets = netsOf({ parts: partsOf(p).filter((q) => q.type !== 'label') });
+      return partsOf(p).some((q) => q.type === 'opamp' && ends(q).some((e) => nets.at(e) !== undefined && nets.at(e) === nets.at(at)));
+    });
+    expect(comparator).toHaveLength(1);
+    const opamp = partsOf(p).filter((q) => q.type === 'opamp').at(-1)!;
+    expect(names(copy(p, [opamp.id, ...comparator]).project)).not.toContain('HALF_2');
   });
   test('a label gets a new name only if the copy drives its net', () => {
     const supply: Part = { id: 'V1', type: 'rail', shape: 'constant', volts: 5, amplitude: 0, hertz: 100, duty: 0.5, from: [0, 0], to: [0, -32] };

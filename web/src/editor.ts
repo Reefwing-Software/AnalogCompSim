@@ -12,7 +12,7 @@ import { type Conditions, USUAL } from './conditions';
 import { asCircuit } from './convert';
 import { SUPPLIED, VIEWS } from './examples';
 import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
-import { clipOf, everyId, idsOf, moved, pasted, selectionOf, without } from './selection';
+import { type Clip, clipOf, everyId, idsOf, moved, pasted, readClip, selectionOf, without } from './selection';
 import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
 import { type Recent, addRecent, clearRecent, currentFile, currentId, dropRecent, forget, keep, keptCircuits, openKept, recentCircuits, setCurrentId, setCurrentFile } from './store';
@@ -203,9 +203,9 @@ export class Editor {
   /** Adds what was copied and selects it. */
   paste(text: string | null = this.clip) {
     if (!text || this.state.open) return;
-    let clip: Project;
-    try { clip = parseProject(text); } catch { return this.set({ notice: 'The clipboard holds no blocks or parts.' }); }
-    if (isEmpty(clip)) return;
+    let clip: Clip;
+    try { clip = readClip(text); } catch { return this.set({ notice: 'The clipboard holds no blocks or parts.' }); }
+    if (isEmpty(clip.clip)) return;
     const { project, ids, box } = pasted(this.state.project, clip, this.target());
     this.#put(project, { selection: selectionOf(ids), wiring: false, notice: null, ...(this.sees(box) ? {} : { fit: this.state.fit + 1 }) });
   }

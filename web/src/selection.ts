@@ -2,8 +2,8 @@
 import { asCircuit } from './convert';
 import type { Selection } from './draw';
 import { type Box, type Point, diagramBox } from './geometry';
-import { type Block, type Project, emptyProject, serialise } from './project';
-import { type Part, blockOf, ends, netsOf } from './schematic';
+import { type Block, type Project, emptyProject, parseProject, serialise } from './project';
+import { type Part, blockOf, endUsed, ends, netsOf } from './schematic';
 import { type At, GRID, bodyBox, freshId, isWire, moveParts, same, tidy, usedEnds } from './wiring';
 
 const key = (p: At) => `${p[0]},${p[1]}`;
@@ -76,12 +76,47 @@ export function without(p: Project, ids: string[]): Project {
 
 // ---- copy and paste
 
+/** The ends that set the voltage of their net. */
+function drives(p: Part): number[] {
+  switch (p.type) {
+    case 'rail': case 'input': case 'ground': return [0];
+    case 'gate': case 'opamp': case 'block': return [ends(p).length - 1];
+    case 'timer': return [2];
+    case 'decoder': return [4, 5, 6, 7, 8, 9, 10, 11];
+    case 'driver': return [3, 4];
+    default: return [];
+  }
+}
+/** Whether an end only reads its net. */
+const reads = (p: Part, i: number) => p.type === 'output' || (p.type === 'mosfet' && i === 1) || (p.type === 'timer' && i !== 6 && i !== 2) || (['gate', 'opamp', 'block', 'decoder', 'driver'].includes(p.type) && !drives(p).includes(i));
+/**
+ * The names of labels that bring in a signal from parts that are not chosen, such as a supply elsewhere in the circuit.
+ * If nothing drives the net directly, as at a capacitor, the signal is made by whatever is joined to it.
+ */
+function joinsOf(parts: Part[], mine: Set<string>): string[] {
+  const nets = netsOf({ parts }), found = new Set<string>();
+  for (const l of parts) {
+    if (l.type !== 'label' || !mine.has(l.id) || found.has(l.name)) continue;
+    const net = nets.at(l.from), on = parts.flatMap((p) => (isWire(p) || p.type === 'label' ? [] : ends(p).flatMap((e, i) => (endUsed(p, i) && nets.at(e) === net ? [{ p, i }] : []))));
+    const driving = on.filter(({ p, i }) => drives(p).includes(i)), from = driving.length ? driving : on.filter(({ p, i }) => !reads(p, i));
+    if (net === 'gnd' || (driving.length ? from.every(({ p }) => !mine.has(p.id)) : from.some(({ p }) => !mine.has(p.id)))) found.add(l.name);
+  }
+  return [...found];
+}
+
 /** What goes on the clipboard: a project file that holds only the chosen blocks or parts, and the wires between them. */
 export function clipOf(p: Project, ids: string[]): string {
-  const mine = new Set(ids), clip: Project = { ...emptyProject(), name: 'Copied parts' };
-  if (p.schematic) clip.schematic = { parts: p.schematic.parts.filter((q) => mine.has(q.id)).map((q) => (q.type === 'switch' && q.momentary ? { ...q, closed: false } : q)) };
+  const mine = new Set(ids), clip: Project & { joins?: string[] } = { ...emptyProject(), name: 'Copied parts' };
+  if (p.schematic) { clip.schematic = { parts: p.schematic.parts.filter((q) => mine.has(q.id)).map((q) => (q.type === 'switch' && q.momentary ? { ...q, closed: false } : q)) }; clip.joins = joinsOf(p.schematic.parts, mine); }
   else { clip.blocks = p.blocks.filter((b) => mine.has(b.id)); clip.wires = p.wires.filter((w) => mine.has(w.from) && mine.has(w.to)); }
   return serialise(clip);
+}
+
+export type Clip = { clip: Project; joins: string[] };
+/** Reads the text of the clipboard. It can also be a whole circuit from a file, which brings in no signal. */
+export function readClip(text: string): Clip {
+  const clip = parseProject(text), { joins } = JSON.parse(text) as { joins?: unknown };
+  return { clip, joins: Array.isArray(joins) ? joins.filter((n): n is string => typeof n === 'string') : [] };
 }
 
 /** The shortest move, in steps of the grid, that brings the middle of a box near a point and keeps it clear of the others. */
@@ -112,21 +147,8 @@ function nextName(name: string, taken: Set<string>, gap: string, longest: number
 }
 const BLOCK_NAME = 18, LABEL_NAME = 40;
 
-/** The ends that set the voltage of their net. */
-function drives(p: Part): At[] {
-  const e = ends(p);
-  switch (p.type) {
-    case 'rail': case 'input': return e;
-    case 'gate': case 'opamp': case 'block': return e.slice(-1);
-    case 'timer': return [e[2]];
-    case 'decoder': return e.slice(4);
-    case 'driver': return e.slice(3);
-    default: return [];
-  }
-}
-
 /** Puts a copy of `clip` into a project, in the free space nearest to a point. If one of the two is a circuit, the result is a circuit. */
-export function pasted(project: Project, clip: Project, near: At): { project: Project; ids: string[]; box: Box } {
+export function pasted(project: Project, { clip, joins }: Clip, near: At): { project: Project; ids: string[]; box: Box } {
   if (!project.schematic && !clip.schematic) {
     const used = new Set(project.blocks.map((b) => b.id)), names = new Set(project.blocks.map((b) => b.name)), ids = new Map<string, string>();
     const boxes = project.blocks.map((b): Box => [b.x - 60, b.y - 40, b.x + 60, b.y + 82]), box = diagramBox(clip), [dx, dy] = freeMove(box, boxes, near, 10, 20);
@@ -144,9 +166,9 @@ export function pasted(project: Project, clip: Project, near: At): { project: Pr
   const into = asCircuit(project), { parts } = into.schematic!, copies = asCircuit(clip).schematic!.parts;
   const names = new Set(parts.flatMap((p) => (p.type === 'block' ? [p.block.name] : []))), labels = new Set(parts.flatMap((p) => (p.type === 'label' ? [p.name] : [])));
   // A label joins everything that shares its name. One whose signal is made by what was copied gets a new name, because
-  // two outputs on one net would work against each other. Any other, such as that of a supply elsewhere, still joins the same net.
-  const nets = netsOf({ parts: copies }), driven = new Set(copies.flatMap(drives).map((e) => nets.at(e))), renamed = new Map<string, string>();
-  for (const p of copies) if (p.type === 'label' && !renamed.has(p.name) && driven.has(nets.at(p.from))) renamed.set(p.name, nextName(p.name, labels, '_', LABEL_NAME));
+  // the copy would otherwise work against the first. Any other, such as that of a supply elsewhere, still joins the same net.
+  const renamed = new Map<string, string>();
+  for (const p of copies) if (p.type === 'label' && !renamed.has(p.name) && !joins.includes(p.name)) renamed.set(p.name, nextName(p.name, labels, '_', LABEL_NAME));
   const box = union(copies.map(bodyBox)), [dx, dy] = freeMove(box, parts.map(bodyBox), near, GRID, 2 * GRID), shift = ([x, y]: At): At => [x + dx, y + dy];
   const list = [...parts], ids: string[] = [];
   for (const p of copies) {

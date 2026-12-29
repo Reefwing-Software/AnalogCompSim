@@ -19,12 +19,13 @@ async function start(...files: string[]) {
 test.beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'acs-')); });
 test.afterEach(async () => { await app.close(); });
 
-const menu = (...path: string[]) => app.evaluate(({ Menu }, names) => {
+const menu = (...path: string[]) => app.evaluate(({ BrowserWindow, Menu }, names) => {
   let items = Menu.getApplicationMenu()!.items;
   for (const name of names.slice(0, -1)) items = items.find((i) => i.label === name)!.submenu!.items;
   const item = items.find((i) => i.label === names.at(-1))!;
   if (!item.enabled) throw new Error(`${names.join(' > ')} is off`);
-  item.click();
+  const [window] = BrowserWindow.getAllWindows();
+  item.click({}, window, window.webContents); // which Copy and the like act on
 }, path);
 const enabled = (name: string, text: string) => app.evaluate(({ Menu }, [m, t]) => Menu.getApplicationMenu()!.items.find((i) => i.label === m)!.submenu!.items.find((i) => i.label === t)!.enabled, [name, text]);
 /** Answers the next save dialog with a path, or cancels it. */
@@ -43,6 +44,24 @@ test('shows the splash screen before the main window', async () => {
   await expect.poll(() => splash.getByAltText('Reefwing Software').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(274);
   await expect.poll(() => app.windows().length, { timeout: 15_000 }).toBe(1);
   await expect(app.windows()[0].getByRole('button', { name: 'Pause' })).toBeVisible();
+});
+
+test('copies and pastes the selection from the Edit menu', async () => {
+  await start();
+  const heading = page.getByRole('complementary', { name: 'Inspector' }).getByRole('heading').first(), count = page.getByRole('contentinfo');
+  await menu('Edit', 'Select All');
+  await expect(heading).toHaveText('5 blocks selected');
+  await menu('Edit', 'Copy');
+  await menu('Edit', 'Paste');
+  await expect(count).toContainText('10 blocks, 12 connections');
+  await menu('Edit', 'Cut');
+  await expect(count).toContainText('5 blocks, 6 connections');
+  // In a text field they are about the text.
+  await name().focus();
+  await menu('Edit', 'Select All');
+  await menu('Edit', 'Copy');
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('Damped oscillator');
+  await expect(count).toContainText('5 blocks, 6 connections');
 });
 
 test('has native menus that follow the circuit and rest while a dialog is open', async () => {

@@ -2,7 +2,7 @@
 import { engineering } from './circuit';
 import { FONT, Flow, type Pen, disc, dots, drawBlock, label, line, voltageColour, volts } from './draw';
 import type { Readings, SchematicRunner } from './runner';
-import { DECODER, DRIVER, LEDS, type Part, type PartOf, type Schematic, blockInput, blockOf, blocksOf, endUsed, ends, inputOffsets, lengthOf } from './schematic';
+import { DECODER, DRIVER, LEDS, type Part, type PartOf, type Schematic, blockInput, blockOf, blocksOf, endUsed, ends, inputOffsets, lengthOf, textBox } from './schematic';
 import type { Theme } from './theme';
 
 type XY = readonly [number, number];
@@ -57,6 +57,7 @@ function highlight(g: Pen, p: Part, t: Theme) {
   g.lineWidth = p.type === 'wire' ? 8 : 26;
   if (p.type === 'decoder') g.strokeRect(p.from[0] + 16, p.from[1] - 12, DECODER.width - 32, DECODER.height + 24);
   else if (p.type === 'driver') g.strokeRect(p.from[0] + 16, p.from[1] - 16, DRIVER.width - 32, DRIVER.height + 32);
+  else if (p.type === 'text') { const [l, top, r, b] = textBox(p); g.fillStyle = t.select; g.fillRect(l - 4, top, r - l + 8, b - top); } else if (p.type === 'pot') { const [a, b] = ends(p); line(g, [a, b]); }
   else if (p.type === 'timer') { const w = 4 * p.pitch; g.strokeRect(p.from[0] + w / 4, p.from[1] + 8, w / 2, w - 16); } else line(g, [p.from, p.to]);
   g.globalAlpha = 1;
 }

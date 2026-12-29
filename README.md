@@ -304,7 +304,7 @@ Choose **Empty circuit** to draw your own.
 | Exchange the inputs of an op amp | Select it, then **Flip** |
 | Exchange a transistor and a MOSFET | Select it, then **Use a MOSFET**. The wires stay joined |
 
-Pasted parts keep their values and the wires between them. A pasted label keeps its name, so it joins the same net, unless the copied parts drive that net. Then it gets a new name, such as `OUT_2`, so that two outputs do not work against each other.
+Pasted parts keep their values and the wires between them. A pasted label keeps its name, so it joins the same net, unless its signal is made by the copied parts themselves. Then it gets a new name, such as `OUT_2`, so that the copy works on its own.
 
 An open ring marks an end that is not joined to anything. Everything can also be done from **Search**, for example "connect q1 gate to r2 end 1". The circuit keeps running through an edit, with its capacitor voltages and motor speed.
 
