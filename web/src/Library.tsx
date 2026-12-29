@@ -1,5 +1,6 @@
 // Opens a circuit: one kept in this browser, an example or a file.
 import { useEffect, useRef, useState } from 'react';
+import { CELLS } from './cells';
 import { CLASSICS } from './classics';
 import { CROSSBARS } from './crossbar';
 import { HERE } from './desktop';
@@ -21,7 +22,7 @@ const size = (p: Project) => (p.schematic ? count(p.schematic.parts.filter((q) =
 const examples = (list: Record<string, Project>): Card[] => Object.entries(list).map(([name, project]) => ({ key: name, name, note: size(project), project }));
 const GROUPS: [string, Card[]][] = [
   ['Block diagrams', examples(EXAMPLES)], ['Blocks with components', examples(MIXED)], ['Classic problems', examples(CLASSICS)],
-  ['Primal Layers reflexes', examples(REFLEXES)], ['Neural circuits', examples({ ...NEURAL, ...NETWORKS, ...CROSSBARS })],
+  ['Primal Layers reflexes', examples(REFLEXES)], ['Neural circuits', examples({ ...NEURAL, ...NETWORKS, ...CELLS, ...CROSSBARS })],
 ];
 const MINE = 'My circuits';
 const mine = (): Card[] => keptCircuits().flatMap((k) => {

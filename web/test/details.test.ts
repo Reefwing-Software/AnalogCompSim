@@ -4,6 +4,7 @@ import { bomOf, bomPdf, bomText } from '../src/bom';
 import { type Block, newBlock } from '../src/block';
 import { partTotals, partsOf } from '../src/circuit';
 import { boardProblem, makeCircuitBoard } from '../src/circuitBoard';
+import { CELLS } from '../src/cells';
 import { CROSSBARS } from '../src/crossbar';
 import { aboutPart, detailsOf, ownerName, partCounts, usesOf } from '../src/details';
 import { parseFalstad } from '../src/falstad';
@@ -14,7 +15,7 @@ import { EXAMPLES, type Project } from '../src/project';
 import { REFLEXES } from '../src/reflexes';
 import { blocksOf } from '../src/schematic';
 
-const all: [string, Project][] = Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...NETWORKS, ...CROSSBARS });
+const all: [string, Project][] = Object.entries({ ...EXAMPLES, ...MIXED, ...REFLEXES, ...NEURAL, ...NETWORKS, ...CELLS, ...CROSSBARS });
 const boardOf = (p: Project) => (p.schematic ? makeCircuitBoard(p) : makeBoard(p));
 
 describe('part details', () => {

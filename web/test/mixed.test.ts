@@ -6,6 +6,7 @@ import { type Circuit, type PrimitiveElement, loadEngine } from '../../engine/js
 import { toNgspice } from '../../engine/js/ngspice.mjs';
 import { type Placed, makeBoard } from '../src/board';
 import { boardProblem, makeCircuitBoard } from '../src/circuitBoard';
+import { CELLS, MOTION_NAME } from '../src/cells';
 import { asCircuit } from '../src/convert';
 import { circuitToEasyEda } from '../src/easyedaCircuit';
 import { parseFalstad } from '../src/falstad';
@@ -168,7 +169,7 @@ describe('EasyEDA schematic of a circuit with blocks', () => {
     list = drawWire(list, ends(list.find((q) => q.id === 'B3')!)[1], end('gate', 1));
     return withParts(lamps, list);
   })();
-  const all: [string, Project][] = [...Object.entries(MIXED), ['with logic', both], ...Object.entries(EXAMPLES).map(([name, p]): [string, Project] => [name, asCircuit(p)])];
+  const all: [string, Project][] = [...Object.entries(MIXED), [MOTION_NAME, CELLS[MOTION_NAME]], ['with logic', both], ...Object.entries(EXAMPLES).map(([name, p]): [string, Project] => [name, asCircuit(p)])];
 
   test.each(all)('%s: the drawing connects exactly the pins it should', (_, project) => {
     expect(boardProblem(project)).toBeNull();
