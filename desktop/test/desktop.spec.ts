@@ -61,8 +61,9 @@ test('copies and pastes the selection from the Edit menu', async () => {
   // In a text field they are about the text.
   await name().focus();
   await menu('Edit', 'Select All');
+  await expect.poll(() => name().evaluate((i: HTMLInputElement) => i.selectionEnd! - i.selectionStart!)).toBe('Damped oscillator'.length);
   await menu('Edit', 'Copy');
-  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('Damped oscillator');
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('Damped oscillator');
   await expect(count).toContainText('5 blocks, 6 connections');
 });
 
