@@ -220,12 +220,19 @@ test('exports a schematic and a parts list for EasyEDA', async ({ page }) => {
   expect(list).toContain('C67473');
   await dialog.getByRole('button', { name: 'Close' }).click();
 
-  // Reset holds the integrators, and letting go runs on.
-  const reset = page.getByRole('button', { name: 'Reset', exact: true });
-  await reset.click();
-  await expect(reset).toHaveAttribute('aria-pressed', 'true');
-  await reset.click();
-  await expect(reset).toHaveAttribute('aria-pressed', 'false');
+  // Reset holds the integrators while it is down, and one press is enough.
+  const reset = page.getByRole('button', { name: 'Reset', exact: true }), held = page.getByText('Held at start values');
+  await reset.hover();
+  await page.mouse.down();
+  await expect(held).toBeVisible();
+  await page.mouse.up();
+  await expect(held).toHaveCount(0);
+  await reset.focus();
+  await page.keyboard.down('Space');
+  await expect(held).toBeVisible();
+  await page.keyboard.up('Space');
+  await expect(held).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible(); // the space bar did not pause it
 
   // A design with nothing to build cannot be exported.
   await startNew(page, 'block diagram');
