@@ -26,20 +26,20 @@ export function advanceSchematic(flow: Flow, run: SchematicRunner, seconds: numb
   }
 }
 
-export type SchematicOptions = { flow: Flow; selected?: string | null; print?: boolean };
+export type SchematicOptions = { flow: Flow; selected?: readonly string[]; print?: boolean };
 
-export function drawSchematic(g: Pen, s: Schematic, run: Readings, t: Theme, { flow, selected = null, print = false }: SchematicOptions) {
+export function drawSchematic(g: Pen, s: Schematic, run: Readings, t: Theme, { flow, selected = [], print = false }: SchematicOptions) {
   g.lineJoin = g.lineCap = 'round';
   const colour = (at: [number, number]) => voltageColour(t, run.voltage(at)), size = print ? 11 : 9.5;
-  const chosen = s.parts.find((p) => p.id === selected);
-  if (chosen && chosen.type !== 'block') highlight(g, chosen, t);
+  const chosen = new Set(selected);
+  for (const p of s.parts) if (chosen.has(p.id) && p.type !== 'block') highlight(g, p, t);
 
   g.lineWidth = STROKE;
   for (const p of s.parts) if (p.type === 'wire') { g.strokeStyle = colour(p.from); line(g, [p.from, p.to]); }
   const amps = run.wires();
   for (const p of s.parts) if (!print && p.type === 'wire' && Math.abs(amps.get(p.id) ?? 0) > VISIBLE) dots(g, [p.from, p.to], flow.get(p.id), colour(p.from), DOT_GAP, 2);
   g.lineWidth = STROKE;
-  for (const p of s.parts) if (p.type !== 'wire') drawPart(g, p, run, t, flow, size, print, p === chosen);
+  for (const p of s.parts) if (p.type !== 'wire') drawPart(g, p, run, t, flow, size, print, chosen.has(p.id));
 
   // A dot where three or more ends meet.
   const met = new Map<string, { at: [number, number]; n: number }>();

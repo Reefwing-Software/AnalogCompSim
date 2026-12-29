@@ -112,6 +112,8 @@ nav button:hover svg, nav [aria-pressed='true'] svg { stroke: var(--accent); }
 nav [data-guide] { outline-offset: -2px; }
 #stage { flex: 1; min-height: 0; container-type: inline-size; position: relative; overflow: hidden; }
 #stage canvas { touch-action: none; }
+#stage canvas[data-hand] { cursor: grab !important; }
+#stage canvas[data-hand]:active { cursor: grabbing !important; }
 #stage canvas:focus-visible { outline-offset: -3px; }
 #bar { position: absolute; inset: auto 12px 12px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; pointer-events: none; }
 .pill { pointer-events: auto; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--raised); border: 1px solid var(--edge); border-radius: 11px; box-shadow: var(--shadow); }

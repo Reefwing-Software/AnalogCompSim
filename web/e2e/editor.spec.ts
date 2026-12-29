@@ -872,3 +872,131 @@ test('the side panels can be dragged wider, and the parts list then has more on 
   await right.dblclick();
   expect([await width(list), await width(inspector(page))]).toEqual([184, 280]);
 });
+
+/** Where a point of the diagram is on the page while the view is fitted to `area`. */
+const viewOf = async (page: Page, area: [number, number, number, number], closest: number) => {
+  const box = (await page.locator('#stage canvas').boundingBox())!, bar = (await page.locator('#bar').boundingBox())!.height;
+  const zoom = Math.min((box.width - 48) / (area[2] - area[0]), (box.height - 52 - bar) / (area[3] - area[1]), closest);
+  const cx = (area[0] + area[2]) / 2, cy = (area[1] + area[3]) / 2 + (bar + 4) / 2 / zoom;
+  return (x: number, y: number): [number, number] => [box.x + box.width / 2 + (x - cx) * zoom, box.y + box.height / 2 + (y - cy) * zoom];
+};
+const pull = async (page: Page, from: [number, number], to: [number, number], button: 'left' | 'middle' = 'left') => {
+  await page.mouse.move(...from); await page.mouse.down({ button });
+  await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2); await page.mouse.move(...to); await page.mouse.up({ button });
+};
+
+test('selects blocks with a box, copies, pastes, moves and deletes them', async ({ page }) => {
+  await startNew(page, 'block diagram');
+  await page.getByTitle('Add source').click();
+  await page.getByTitle('Add integrator').click();
+  await command(page, 'select source 1');
+  await command(page, 'connect source 1 to integrator 1');
+  await command(page, 'fit to screen');
+  await page.mouse.move(5, 5);
+  const before = await saved(page), [a, b] = before.blocks as { x: number; y: number }[];
+  // The wire goes 20 out of the blocks on both sides, which the box of the diagram includes.
+  const at = await viewOf(page, [a.x - 70, a.y - 40, a.x + 70, b.y + 82], 1.9);
+  await pull(page, at(a.x - 100, a.y - 36), at(b.x + 100, b.y + 40));
+  await expect(inspector(page).getByRole('heading')).toHaveText('2 blocks selected');
+  expect(await saved(page)).toEqual(before);
+
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await expect(inspector(page).getByRole('heading')).toHaveText('2 blocks selected');
+  const twice = await saved(page);
+  expect(twice.blocks.map((q: { name: string }) => q.name)).toEqual(['Source 1', 'Integrator 1', 'Source 2', 'Integrator 2']);
+  expect(twice.wires).toHaveLength(2);
+  await page.locator('#stage canvas').focus();
+  await page.keyboard.press('ArrowRight');
+  const moved = await saved(page);
+  expect(moved.blocks.map((q: { x: number }) => q.x)).toEqual(twice.blocks.map((q: { x: number }, i: number) => q.x + (i > 1 ? 10 : 0)));
+  await page.keyboard.press('Delete');
+  expect(await saved(page)).toEqual(before);
+
+  // The menu does the same, and text that is no circuit is refused.
+  await page.keyboard.press('Control+a');
+  await menu(page, 'Edit', 'Cut');
+  expect((await saved(page)).blocks).toHaveLength(0);
+  await menu(page, 'Edit', 'Paste');
+  expect((await saved(page)).blocks).toHaveLength(2);
+  await page.evaluate(() => { const data = new DataTransfer(); data.setData('text/plain', 'hello'); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true })); });
+  await expect(page.getByRole('alert')).toContainText('The clipboard holds no blocks or parts.');
+});
+
+test('selects, copies and drags parts of a circuit', async ({ page }) => {
+  await startNew(page, 'circuit');
+  await command(page, 'add resistor');
+  await command(page, 'add capacitor');
+  await command(page, 'connect c1 end 1 to r1 end 2');
+  await page.keyboard.press('Control+a');
+  await expect(inspector(page).getByRole('heading')).toContainText('2 parts and ');
+  await page.keyboard.press('Control+c');
+  const first = await savedParts(page);
+  await page.keyboard.press('Control+v');
+  const both = await savedParts(page);
+  expect(both).toHaveLength(2 * first.length);
+  expect(both.filter((p) => p.type !== 'wire').map((p) => p.id)).toEqual(['R1', 'C1', 'R2', 'C2']);
+  await page.keyboard.press('Escape');
+  await expect(inspector(page).getByRole('heading', { name: 'Untitled' })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  expect(await savedParts(page)).toEqual(first);
+
+  // A click with Shift adds a part and the wires to it, and a drag of one part then moves them all.
+  await startNew(page, 'circuit');
+  await page.getByTitle('Add resistor').click();
+  await command(page, 'fit to screen');
+  const [r1] = await savedParts(page), at = await viewOf(page, [r1.from[0] - 10, r1.from[1] - 10, r1.to[0] + 10, r1.to[1] + 10], 3), middle = (p: SavedPart) => at((p.from[0] + p.to[0]) / 2, (p.from[1] + p.to[1]) / 2);
+  await page.mouse.click(...middle(r1));
+  await page.keyboard.press('Control+c');
+  await page.mouse.move(...at(r1.from[0] + 32, r1.from[1] + 48));
+  await page.keyboard.press('Control+v');
+  const [, r2] = await savedParts(page);
+  expect(r2.from).toEqual([r1.from[0], r1.from[1] + 48]);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...middle(r1));
+  await page.keyboard.up('Shift');
+  await expect(inspector(page).getByRole('heading')).toHaveText('2 parts selected');
+  const [x, y] = middle(r1), [u, v] = at((r1.from[0] + r1.to[0]) / 2 + 16, r1.from[1] - 24);
+  await pull(page, [x, y], [u, v]);
+  const dragged = await savedParts(page);
+  expect(dragged.map((p) => p.from)).toEqual([r1, r2].map((p) => [p.from[0] + 16, p.from[1] - 24]));
+});
+
+test('Space, the middle button, scrolling and the hand button move the view, and a drag on the background does not', async ({ page }) => {
+  const canvas = page.locator('#stage canvas'), box = (await canvas.boundingBox())!, pause = page.getByRole('button', { name: 'Pause', exact: true });
+  const from: [number, number] = [box.x + 12, box.y + 12], to: [number, number] = [from[0] + 90, from[1] + 60];
+  const project = await saved(page);
+  await page.keyboard.press(' ');
+  const run = page.getByRole('button', { name: 'Run', exact: true });
+  await expect(run).toBeVisible(); // paused, so that the picture changes only with the view
+  await command(page, 'fit to screen');
+  const picture = () => canvas.evaluate((c: HTMLCanvasElement) => new Promise<string>((done) => requestAnimationFrame(() => requestAnimationFrame(() => { let h = 0; for (const x of c.toDataURL()) h = (h * 31 + x.charCodeAt(0)) | 0; done(`${h}`); }))));
+  const still = await picture();
+  const fitted = async () => { await page.getByRole('button', { name: 'Fit to screen' }).click(); await canvas.focus(); expect(await picture()).toBe(still); };
+  await fitted();
+  await pull(page, from, to);
+  expect(await picture()).toBe(still);
+  await page.keyboard.down(' ');
+  await pull(page, from, to);
+  await page.keyboard.up(' ');
+  await expect(run).toBeVisible(); // a drag with Space does not run the circuit
+  expect(await picture()).not.toBe(still);
+  await fitted();
+  await pull(page, from, to, 'middle');
+  expect(await picture()).not.toBe(still);
+  await fitted();
+  await page.mouse.move(...from);
+  await page.mouse.wheel(30, 40);
+  expect(await picture()).not.toBe(still);
+  await page.mouse.wheel(-30, -40);
+  expect(await picture()).toBe(still);
+  await page.keyboard.press('h');
+  await expect(page.getByRole('button', { name: 'Move the view' })).toHaveAttribute('aria-pressed', 'true');
+  await pull(page, from, to);
+  expect(await picture()).not.toBe(still);
+  await page.keyboard.press('h');
+  await canvas.focus();
+  await page.keyboard.press(' ');
+  await expect(pause).toBeVisible();
+  expect(await saved(page)).toEqual(project);
+});

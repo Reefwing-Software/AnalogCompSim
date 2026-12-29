@@ -126,11 +126,13 @@ const native = (item) => {
 function setMenu(menus) {
   const about = menus.flatMap((m) => m.items).find((i) => i.text?.startsWith('About '));
   const list = menus.map(({ text, items }) => {
-    const submenu = items.filter((i) => !(MAC && i === about)).map(native);
+    // The roles below do the work of these, in text fields too. They reach the page as its own copy, cut and paste.
+    const roles = text === 'Edit' ? ['Cut', 'Copy', 'Paste', 'Select all'] : [];
+    const submenu = items.filter((i) => !(MAC && i === about) && !roles.includes(i.text)).map(native);
     if (text === 'File') {
       submenu.push({ type: 'separator' }, MAC ? { role: 'close' } : { role: 'quit' });
     }
-    if (text === 'Edit') submenu.splice(3, 0, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' });
+    if (text === 'Edit') submenu.splice(3, 0, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { label: 'Select All', accelerator: 'CmdOrCtrl+A', registerAccelerator: false, click: choose('Edit/Select all') }, { type: 'separator' });
     if (text === 'View') submenu.push({ type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]));
     return { label: text, submenu };
   });
