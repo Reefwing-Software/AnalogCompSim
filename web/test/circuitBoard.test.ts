@@ -5,6 +5,7 @@ import { partsCsv, partsList } from '../src/board';
 import { type CircuitBoard, OPEN, boardProblem, makeCircuitBoard } from '../src/circuitBoard';
 import { circuitToEasyEda } from '../src/easyedaCircuit';
 import { openFalstad } from '../src/falstad';
+import { CELLS, EDGES_NAME } from '../src/cells';
 import { CROSSBARS } from '../src/crossbar';
 import { MEMORY, MEMORY_NAME, NETWORKS, XOR_NAME } from '../src/networks';
 import { NEURAL } from '../src/neurons';
@@ -106,7 +107,7 @@ const followers: Project = (() => {
   });
   return { ...emptyProject(), name: 'Followers', schematic: { parts } };
 })();
-const all: [string, Project][] = [...Object.entries(REFLEXES), ...Object.entries(NEURAL), ...Object.entries(CROSSBARS), ...Object.entries(NETWORKS).filter(([, p]) => p.schematic), ['followers', followers], ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['a decoder', decoder], ['analog parts', analog]];
+const all: [string, Project][] = [...Object.entries(REFLEXES), ...Object.entries(NEURAL), ...Object.entries(CROSSBARS), ...Object.entries(NETWORKS).filter(([, p]) => p.schematic), [EDGES_NAME, CELLS[EDGES_NAME]], ['followers', followers], ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['a decoder', decoder], ['analog parts', analog]];
 const s = (p: Project) => p.schematic!;
 
 /** The nets of a board as sets of pins, whatever they are called. */
@@ -350,8 +351,8 @@ describe('circuits with op amps', () => {
     for (const n of project.probes) expect(Math.abs(sims[0].voltage(n) - sims[1].voltage(n)), n).toBeLessThan(0.01);
     expect(new Set(project.probes.map((n) => sims[0].voltage(n).toFixed(1))).size).toBeGreaterThan(1);
   });
-  test.each([[XOR_NAME, 1e-3], [MEMORY_NAME, 0.05], [MEMORY_NAME, 0.9 / MEMORY.hertz]])('%s: the board gives the outputs of the drawing after %d s', (name, seconds) => {
-    const project = NETWORKS[name], { elements } = rebuild(project, makeCircuitBoard(project)), sims = [elements, schematicCircuit(s(project)).circuit.elements].map((list) => engine.simulate({ elements: list, step: 5e-6 }));
+  test.each([[XOR_NAME, 1e-3], [MEMORY_NAME, 0.05], [MEMORY_NAME, 0.9 / MEMORY.hertz], [EDGES_NAME, 1e-3]])('%s: the board gives the outputs of the drawing after %d s', (name, seconds) => {
+    const project = { ...NETWORKS, ...CELLS }[name], { elements } = rebuild(project, makeCircuitBoard(project)), sims = [elements, schematicCircuit(s(project)).circuit.elements].map((list) => engine.simulate({ elements: list, step: 5e-6 }));
     for (const sim of sims) sim.run({ samples: 1, stride: Math.round(seconds / 5e-6), probes: [] });
     for (const n of project.probes) expect(Math.abs(sims[0].voltage(n) - sims[1].voltage(n)), n).toBeLessThan(0.01);
     expect(new Set(project.probes.map((n) => sims[0].voltage(n).toFixed(0))).size).toBeGreaterThan(1);

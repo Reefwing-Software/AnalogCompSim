@@ -4,7 +4,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. A [preview runs in your browser](https://reefwing-software.github.io/AnalogCompSim/). The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, two [crossbars](#crossbars) multiply their inputs by a matrix of resistors, and three [small networks](#networks-that-compute-remember-and-learn) compute, remember and learn. [Blocks and components](#blocks-and-components-together) can share one design. Five [classic problems](#classic-problems), such as a car on its suspension, show what analog computers were built for. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
+> **Status:** early prototype, with no release yet. A [preview runs in your browser](https://reefwing-software.github.io/AnalogCompSim/). The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, two [crossbars](#crossbars) multiply their inputs by a matrix of resistors, and three [small networks](#networks-that-compute-remember-and-learn) compute, remember and learn. Three more circuits [sense edges and motion, and fire in bursts](#edges-bursts-and-motion). [Blocks and components](#blocks-and-components-together) can share one design. Five [classic problems](#classic-problems), such as a car on its suspension, show what analog computers were built for. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
 
 ## Try it
 
@@ -170,7 +170,7 @@ Before you build any of them:
 
 ## Neural circuits
 
-These are in the gallery too. All but the learning neuron are drawn with the same parts as the reflexes and export to EasyEDA from one 5 V supply.
+These are in the gallery too. The learning neuron and the Hindmarsh-Rose neuron are block diagrams, and the motion detector mixes blocks with components. The others are drawn with the same parts as the reflexes. They export to EasyEDA from one 5 V supply.
 
 | Circuit | What it does |
 | --- | --- |
@@ -180,6 +180,9 @@ These are in the gallery too. All but the learning neuron are drawn with the sam
 | XOR network | Two hidden neurons do what one neuron cannot |
 | Hopfield memory | Four neurons repair a damaged picture |
 | Learning neuron | Finds its two weights by comparing itself with a teacher |
+| Lateral inhibition | Six light cells, each held back by its neighbours, make an edge stand out |
+| Hindmarsh-Rose neuron | Three equations of a neuron that fires in bursts |
+| Motion detector | Two light sensors and two delays tell which way a pattern moves |
 | Steering crossbar | Turns light and wall sensors into the speeds of two wheels |
 | Letter reader | Tells which of three letters a grid of nine pixels looks like |
 
@@ -250,6 +253,38 @@ $$y = w_1 x_1 + w_2 x_2, \qquad e = d - y, \qquad \dot w_i = \mu\, e\, x_i$$
 - It runs on ±12 V with four AD633, which makes it a costly board. It is meant for simulation first.
 
 The tests check all four inputs of the XOR network and all 16 pictures of the memory with parts in their tolerances, and compare the learning neuron with its equations. They also compare each circuit with ngspice to 5 mV, and with its exported board. Nothing has been measured on a real board yet.
+
+### Edges, bursts and motion
+
+`web/src/cells.ts` holds the values and draws the circuits.
+
+**Lateral inhibition:** each cell passes on its own light, less a part of the light on each side, as in the retina. With $L$ as 0 or 5 V:
+
+$$V_n = 2.5 + 0.416\,(L_n - 2.5) - 0.15\,(L_{n-1} - 2.5) - 0.15\,(L_{n+1} - 2.5)$$
+
+- Click the lights. In the middle of a dark or a bright area the cells give 2.21 V and 2.79 V. Beside an edge they give 1.46 V and 3.54 V, so the step at the edge is more than three times as large.
+- A cell at either end counts its own light for the neighbour that it lacks, so that the end of the row does not look like an edge.
+- Six LEDs show what the cells pass on. It takes four MCP6002.
+
+**Hindmarsh-Rose neuron:** a block diagram of the equations
+
+$$\dot x = y - x^3 + 3x^2 - z + I, \qquad \dot y = 1 - 5x^2 - y, \qquad \dot z = r\,(4(x + 1.6) - z)$$
+
+with $I = 3$ and $r = 0.005$, at 1000 units of time for each second. $x$ is the membrane, and the slow $z$ builds up while the neuron fires until it stops a burst.
+
+- The scales are 4 V, 0.6 V and 1.5 V for each unit of $x$, $y$ and $z$. The diagram counts $y$ from 1 and $z$ from 6.4, which leaves two constants to add. **Stimulus** is $2(I - 5.4)$ V: at −8.8 V, which is $I = 1$, the neuron is silent.
+- The bursts of the component circuit drift away from those of the ideal blocks, because small errors change when a burst starts. The number of spikes in a burst depends on the parts too: **Vary parts** gives roughly two to eight.
+- It takes two AD633 and runs on ±12 V.
+
+**Motion detector:** the correlation detector of Hassenstein and Reichardt. Each sensor is delayed and multiplied by the other one as it is now, and the difference of the two products is the motion:
+
+$$M = \frac{4}{10}\left(A_{\text{late}}\,B - B_{\text{late}}\,A\right)$$
+
+- **Direction** moves the second sensor's wave from behind the first one (above 50%) to ahead of it (below 50%). `MOTION` is positive with the green LED on for A to B, negative with the red one for B to A, and near zero at 50%.
+- The pattern is a 34 Hz sine wave, near the frequency at which the 4.7 ms delays work best. Like the biological model, it reports direction, not true speed: the output also depends on the brightness and on the spacing of the pattern.
+- The input resistor of a real inverter loads the second sensor, so the component circuit gives about 0.7 V less than the ideal 4.6 V. It takes two AD633 and runs on ±12 V.
+
+The tests check all 64 patterns of light, compare the spikes of the ideal neuron with a numerical solution to 0.3 ms, and check that the motion has the size and the sign that the phases give. They vary the parts within their tolerances, and compare the first two circuits with ngspice to 10 mV. Nothing has been measured on a real board yet.
 
 ## Drawing and editing
 

@@ -489,6 +489,22 @@ test('computes XOR, recalls a picture and learns', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('finds an edge, fires in bursts and senses motion', async ({ page }) => {
+  await example(page, 'Lateral inhibition');
+  const light = inspector(page).getByRole('switch', { name: /^LIGHT_3/ });
+  await light.click();
+  await expect(light).toBeChecked();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await example(page, 'Hindmarsh-Rose neuron');
+  await expect(inspector(page)).toContainText('Multiplier chips');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await example(page, 'Motion detector');
+  await inspector(page).getByLabel('Direction').fill('0.1');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await exportAs(page, 'EasyEDA schematic');
+  await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).toContainText('AD633');
+});
+
 test('opens the classic problems, and works a pump and a dial', async ({ page }) => {
   for (const name of ['Falling object', 'Bouncing ball', 'Car suspension', 'Groundwater', 'Three-dial computer']) {
     await example(page, name);

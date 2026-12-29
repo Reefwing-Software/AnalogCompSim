@@ -4,6 +4,7 @@ import { type PrimitiveElement, loadEngine } from '../../engine/js/engine.mjs';
 import { type Board, makeBoard, netNames, partsCsv, partsList } from '../src/board';
 import { nodeOf, startVolts, toCircuit } from '../src/circuit';
 import { toEasyEda } from '../src/easyeda';
+import { BURSTER_NAME, CELLS } from '../src/cells';
 import { LEARNER_NAME, NETWORKS } from '../src/networks';
 import { AD633, MINIMUM_LOAD, MULTIPLIER, OP_AMP, SWITCHES, TL072, nearestOhms, resistor } from '../src/parts';
 import { BLOCK_TYPES, EXAMPLES, LIMITS, type Project, newBlock } from '../src/project';
@@ -25,7 +26,7 @@ const mixed: Project = {
     { from: 'integrator', to: 'inverter', port: 0 }, { from: 'integrator', to: 'slow', port: 0 }, { from: 'summer', to: 'fast', port: 0 }, { from: 'summer', to: 'multiplier', port: 0 }, { from: 'source', to: 'multiplier', port: 1 },
   ],
 };
-const all: [string, Project][] = [['oscillator', oscillator], ['leaky integrator', leaky], ['one of everything', mixed], ['neuron', EXAMPLES['FitzHugh-Nagumo neuron']], ['Lorenz attractor', EXAMPLES['Lorenz attractor']], ['learning neuron', NETWORKS[LEARNER_NAME]]];
+const all: [string, Project][] = [['oscillator', oscillator], ['leaky integrator', leaky], ['one of everything', mixed], ['neuron', EXAMPLES['FitzHugh-Nagumo neuron']], ['Lorenz attractor', EXAMPLES['Lorenz attractor']], ['learning neuron', NETWORKS[LEARNER_NAME]], ['bursting neuron', CELLS[BURSTER_NAME]]];
 
 /** The nets of a board as sets of pins, whatever they are called. */
 const pinSets = (pins: Iterable<[string, Record<string, string>]>) => {
