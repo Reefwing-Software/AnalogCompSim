@@ -25,7 +25,9 @@ const menu = (...path: string[]) => app.evaluate(({ BrowserWindow, Menu }, names
   const item = items.find((i) => i.label === names.at(-1))!;
   if (!item.enabled) throw new Error(`${names.join(' > ')} is off`);
   const [window] = BrowserWindow.getAllWindows();
-  item.click({}, window, window.webContents); // which Copy and the like act on
+  // macOS itself does the work of Cut, Copy and Paste, so there a click from here would do nothing. This is what it sends.
+  if (process.platform === 'darwin' && ['cut', 'copy', 'paste'].includes(item.role ?? '')) Menu.sendActionToFirstResponder(`${item.role}:`);
+  else item.click({}, window, window.webContents);
 }, path);
 const enabled = (name: string, text: string) => app.evaluate(({ Menu }, [m, t]) => Menu.getApplicationMenu()!.items.find((i) => i.label === m)!.submenu!.items.find((i) => i.label === t)!.enabled, [name, text]);
 /** Answers the next save dialog with a path, or cancels it. */
