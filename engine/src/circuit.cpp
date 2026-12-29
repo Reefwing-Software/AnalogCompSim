@@ -214,6 +214,17 @@ void Circuit::linear(int row, int col, double v) {
     jacobian(row, col, v);
 }
 
+// A conductance between two nodes. The current comes from the difference in voltage, so the same number leaves one node and
+// enters the other. Added up term by term, the rounding beside a small resistance would hide the few nanoamperes of a
+// junction that is off, and the iteration would not settle.
+void Circuit::conductance(int a, int b, double g) {
+    if (!recording_) {
+        const double amps = g * (at(a) - at(b));
+        residual(a, amps); residual(b, -amps);
+    }
+    jacobian(a, a, g); jacobian(b, b, g); jacobian(a, b, -g); jacobian(b, a, -g);
+}
+
 // Current and slope of a junction. A large jump in voltage is shortened, because the exponential would overflow; the
 // result is then a straight line from the shortened point, and `limited_` keeps the iteration going.
 Circuit::Junction Circuit::junction(double volts, double& last, double saturation, double scale) {
@@ -284,14 +295,14 @@ void Circuit::assemble(Mode mode) {
             case Kind::Resistor:
             case Kind::Switch: {
                 const double g = 1.0 / p.value;
-                linear(a, a, g); linear(b, b, g); linear(a, b, -g); linear(b, a, -g);
+                conductance(a, b, g);
                 residual(a, p.noiseNow); residual(b, -p.noiseNow);
                 break;
             }
             case Kind::Capacitor: {
                 const double g = p.value * (settle ? kPinRate : rate_);
                 const double i0 = settle ? -g * y_[s] : p.value * history_[s];
-                linear(a, a, g); linear(b, b, g); linear(a, b, -g); linear(b, a, -g);
+                conductance(a, b, g);
                 residual(a, i0); residual(b, -i0);
                 break;
             }
@@ -362,7 +373,7 @@ void Circuit::assemble(Mode mode) {
             case Kind::Diode: {
                 if (p.c != p.a) {
                     const double g = 1.0 / p.diode.ohms;
-                    linear(a, a, g); linear(c, c, g); linear(a, c, -g); linear(c, a, -g);
+                    conductance(a, c, g);
                 }
                 const Junction j = junction(at(c) - at(b), p.v1, p.diode.saturation, p.diode.emission * kThermal);
                 jacobian(c, c, j.siemens); jacobian(b, b, j.siemens); jacobian(c, b, -j.siemens); jacobian(b, c, -j.siemens);
@@ -390,7 +401,7 @@ void Circuit::assemble(Mode mode) {
                 const int d = p.inner - 1;
                 if (p.inner != p.a) {
                     const double g = 1.0 / m.ohms;
-                    linear(a, a, g); linear(d, d, g); linear(a, d, -g); linear(d, a, -g);
+                    conductance(a, d, g);
                 }
                 // A saturated channel says nothing about the drain voltage, so the first guesses can be far off.
                 const auto limit = [&](double v, double& last) {
@@ -432,7 +443,7 @@ void Circuit::assemble(Mode mode) {
                 const auto join = [&](size_t i, size_t j, double ohms) {
                     const int from = p.pins[i - 1] - 1, to = p.pins[j - 1] - 1;
                     const double g = 1.0 / ohms;
-                    linear(from, from, g); linear(to, to, g); linear(from, to, -g); linear(to, from, -g);
+                    conductance(from, to, g);
                 };
                 join(8, 5, kDividerOhms);
                 join(5, 1, 2.0 * kDividerOhms);

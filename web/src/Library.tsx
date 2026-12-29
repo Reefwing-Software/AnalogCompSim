@@ -8,6 +8,7 @@ import type { Editor } from './editor';
 import { thumbnail } from './figure';
 import { Icon } from './Icon';
 import { MIXED } from './lamps';
+import { NETWORKS } from './networks';
 import { NEURAL } from './neurons';
 import { EXAMPLES, type Project, isEmpty } from './project';
 import { REFLEXES } from './reflexes';
@@ -20,7 +21,7 @@ const size = (p: Project) => (p.schematic ? count(p.schematic.parts.filter((q) =
 const examples = (list: Record<string, Project>): Card[] => Object.entries(list).map(([name, project]) => ({ key: name, name, note: size(project), project }));
 const GROUPS: [string, Card[]][] = [
   ['Block diagrams', examples(EXAMPLES)], ['Blocks with components', examples(MIXED)], ['Classic problems', examples(CLASSICS)],
-  ['Primal Layers reflexes', examples(REFLEXES)], ['Neural circuits', examples({ ...NEURAL, ...CROSSBARS })],
+  ['Primal Layers reflexes', examples(REFLEXES)], ['Neural circuits', examples({ ...NEURAL, ...NETWORKS, ...CROSSBARS })],
 ];
 const MINE = 'My circuits';
 const mine = (): Card[] => keptCircuits().flatMap((k) => {

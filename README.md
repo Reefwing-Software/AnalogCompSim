@@ -4,7 +4,7 @@
 
 AnalogCompSim is an open-source analog computer simulator. It treats each functional block, such as an integrator or a summer, as both an equation and a real circuit, so a design can be studied as mathematics and then taken down to component level for a PCB.
 
-> **Status:** early prototype, with no release yet. A [preview runs in your browser](https://reefwing-software.github.io/AnalogCompSim/). The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, and two [crossbars](#crossbars) multiply their inputs by a matrix of resistors. [Blocks and components](#blocks-and-components-together) can share one design. Five [classic problems](#classic-problems), such as a car on its suspension, show what analog computers were built for. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
+> **Status:** early prototype, with no release yet. A [preview runs in your browser](https://reefwing-software.github.io/AnalogCompSim/). The web editor runs integrator, summer, inverter, coefficient, multiplier and source blocks on the [live engine](engine/README.md), and exports PNG and GIF figures and an EasyEDA schematic with parts stocked by LCSC. Integrators have a reset circuit that sets their start values. The six [Primal Layers reflex circuits](web/src/reflex/README.md) run part by part, alone or joined into a shield with four nerves, and other Falstad files open if they use the same kinds of part. [Spiking neurons](#neural-circuits) run alone, as a winner-take-all circuit and as a rhythm generator, two [crossbars](#crossbars) multiply their inputs by a matrix of resistors, and three [small networks](#networks-that-compute-remember-and-learn) compute, remember and learn. [Blocks and components](#blocks-and-components-together) can share one design. Five [classic problems](#classic-problems), such as a car on its suspension, show what analog computers were built for. Circuits can also be drawn from nothing or edited part by part, and they export to EasyEDA too. The [desktop app](#desktop-app) for macOS, Windows and Linux can be built from the source.
 
 ## Try it
 
@@ -170,13 +170,16 @@ Before you build any of them:
 
 ## Neural circuits
 
-These are in the gallery too. They are drawn with the same parts as the reflexes and export to EasyEDA from one 5 V supply.
+These are in the gallery too. All but the learning neuron are drawn with the same parts as the reflexes and export to EasyEDA from one 5 V supply.
 
 | Circuit | What it does |
 | --- | --- |
 | Spiking neuron | A leaky integrate-and-fire neuron, with a potentiometer as its stimulus |
 | Winner-take-all | Three neurons. Only the one with the strongest stimulus fires |
 | Rhythm generator | Two neurons that fire in turn, as a half-centre oscillator does |
+| XOR network | Two hidden neurons do what one neuron cannot |
+| Hopfield memory | Four neurons repair a damaged picture |
+| Learning neuron | Finds its two weights by comparing itself with a teacher |
 | Steering crossbar | Turns light and wall sensors into the speeds of two wheels |
 | Letter reader | Tells which of three letters a grid of nine pixels looks like |
 
@@ -209,7 +212,44 @@ $$V_i = V_0 + \sum_j w_{ij}\,(V_j - V_0), \qquad w_{ij} = \pm\frac{R_f}{R_{ij}}$
 - **Steering crossbar:** a left and a right sensor for light and for walls, and a constant that drives ahead. A wheel stops at 2.5 V. The weights turn the robot towards light and away from walls. Those for walls are 0.2 and those for light 0.15, so a wall wins when both are as strong.
 - **Letter reader:** click the pixels to draw a T, an L or an X. Every pixel that agrees with a letter raises that letter's output by 0.25 V, and every other one lowers it by as much, so a perfect match gives 4.75 V. The highest output is the best match.
 
-The tests compare every output with the equation to 5 mV, and with the exported board. They also check that each letter is still read with any one pixel wrong and resistors that are off by 1%. The outputs are not measured on a real board yet. The weights are fixed resistors, not memristors, so they cannot learn.
+The tests compare every output with the equation to 5 mV, and with the exported board. They also check that each letter is still read with any one pixel wrong and resistors that are off by 1%. The outputs are not measured on a real board yet. The weights are fixed resistors, not memristors, so they cannot learn. The [learning neuron](#networks-that-compute-remember-and-learn) can, because its weights are voltages.
+
+### Networks that compute, remember and learn
+
+`web/src/networks.ts` holds the values and draws the circuits.
+
+**XOR network:** a neuron here is an op amp that compares the weighted sum of its inputs with a threshold. With $A$, $B$ and the outputs as 0 or 1:
+
+| Neuron | Fires when |
+| --- | --- |
+| AND, hidden | $A + B > 1.5$ |
+| OR, hidden | $A + B > 0.5$ |
+| XOR, output | $\text{OR} - 1.5\,\text{AND} > 0.5$ |
+| ALONE | $A + B$ is above the threshold of the potentiometer |
+
+Click A and B. The green LED is the output of the network. The red one belongs to a single neuron with the same inputs, which gives OR or AND but never XOR, whatever its threshold. It takes two MCP6002.
+
+**Hopfield memory:** four neurons each hold one pixel of a picture of two by two. The weight between two neurons is
+
+$$w_{ij} = \xi_i \xi_j, \qquad \xi = (+1, -1, -1, +1)$$
+
+so it stores one diagonal, and the other diagonal with it, because changing every sign leaves the weights as they are. Each neuron has a second op amp that gives the opposite of its output, for the negative weights.
+
+- Draw a picture with the four switches. LOAD is high for a quarter of each 250 ms and sets the neurons to it. Then the network is on its own, and the four LEDs show what it recalls.
+- With one wrong pixel it returns to the nearest diagonal. The capacitor of that neuron moves with a time constant of $RC/3 = 34$ ms, where $R$ is the 220 kΩ of each weight.
+- With two wrong pixels, both diagonals are as near. A 1 MΩ resistor on the first neuron breaks the tie towards the stored one. On a real board the tolerances of the parts can outweigh it.
+- On a board, LOAD is an input for a 5 V logic signal. It takes five MCP6002.
+
+**Learning neuron:** a block diagram with the least mean squares (LMS) rule of Widrow and Hoff, as in their ADALINE. The weights are the voltages of two integrators, and 10 V stands for a weight of 1:
+
+$$y = w_1 x_1 + w_2 x_2, \qquad e = d - y, \qquad \dot w_i = \mu\, e\, x_i$$
+
+- The teacher makes the target $d$ from the same two inputs with gains of 0.6 and 0.3. The weights start at zero and reach 6 V and 3 V in about 0.2 s, while the error goes to zero. The summers invert, so **Teacher** and **Output** are $-d$ and $-y$.
+- Select **Teacher** and change its gains while it runs, and the neuron learns again.
+- **Vary parts** moves the weights a little, but the error stays small, because the neuron learns to make up for its own parts.
+- It runs on ±12 V with four AD633, which makes it a costly board. It is meant for simulation first.
+
+The tests check all four inputs of the XOR network and all 16 pictures of the memory with parts in their tolerances, and compare the learning neuron with its equations. They also compare each circuit with ngspice to 5 mV, and with its exported board. Nothing has been measured on a real board yet.
 
 ## Drawing and editing
 

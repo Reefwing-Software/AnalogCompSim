@@ -472,6 +472,23 @@ test('reads another letter after a click on its pixels', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).toContainText('MCP6002');
 });
 
+test('computes XOR, recalls a picture and learns', async ({ page }) => {
+  await example(page, 'XOR network');
+  await inspector(page).getByRole('switch', { name: /^B/ }).click();
+  await inspector(page).getByLabel('Threshold').fill('0.75');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await example(page, 'Hopfield memory');
+  await inspector(page).getByRole('switch', { name: /^Pixel 1/ }).click();
+  await expect(inspector(page).getByRole('switch', { name: /^Pixel 1/ })).toContainText('Open');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await exportAs(page, 'EasyEDA schematic');
+  await expect(page.getByRole('dialog', { name: 'Export to EasyEDA' })).toContainText('MCP6002');
+  await page.keyboard.press('Escape');
+  await example(page, 'Learning neuron');
+  await expect(inspector(page)).toContainText('Multiplier chips');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('opens the classic problems, and works a pump and a dial', async ({ page }) => {
   for (const name of ['Falling object', 'Bouncing ball', 'Car suspension', 'Groundwater', 'Three-dial computer']) {
     await example(page, name);

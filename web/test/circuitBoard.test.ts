@@ -6,11 +6,12 @@ import { type CircuitBoard, OPEN, boardProblem, makeCircuitBoard } from '../src/
 import { circuitToEasyEda } from '../src/easyedaCircuit';
 import { openFalstad } from '../src/falstad';
 import { CROSSBARS } from '../src/crossbar';
+import { MEMORY, MEMORY_NAME, NETWORKS, XOR_NAME } from '../src/networks';
 import { NEURAL } from '../src/neurons';
 import { type Project, emptyProject } from '../src/project';
 import { REFLEXES } from '../src/reflexes';
-import { MOSFETS, type Part, ends, netsOf, opAmpModel, railWave, schematicCircuit, titleOf } from '../src/schematic';
-import { MULTIPLIER } from '../src/parts';
+import { LEDS, type LedColour, MOSFETS, type Part, ends, ledModel, netsOf, opAmpModel, railWave, schematicCircuit, titleOf } from '../src/schematic';
+import { LED_PARTS, MULTIPLIER } from '../src/parts';
 import stocked from '../src/stock.json';
 import { addPart, drawWire, movePart, removePart, reshape, swapped, turned } from '../src/wiring';
 import { readNetlist } from './netlist';
@@ -105,7 +106,7 @@ const followers: Project = (() => {
   });
   return { ...emptyProject(), name: 'Followers', schematic: { parts } };
 })();
-const all: [string, Project][] = [...Object.entries(REFLEXES), ...Object.entries(NEURAL), ...Object.entries(CROSSBARS), ['followers', followers], ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['a decoder', decoder], ['analog parts', analog]];
+const all: [string, Project][] = [...Object.entries(REFLEXES), ...Object.entries(NEURAL), ...Object.entries(CROSSBARS), ...Object.entries(NETWORKS).filter(([, p]) => p.schematic), ['followers', followers], ['PWM with a MOSFET', withMosfet(false)], ['PWM with a P-channel MOSFET', withMosfet(true)], ['gates in several chips', awkward], ['a decoder', decoder], ['analog parts', analog]];
 const s = (p: Project) => p.schematic!;
 
 /** The nets of a board as sets of pins, whatever they are called. */
@@ -170,7 +171,10 @@ function rebuild(project: Project, board: CircuitBoard) {
     } else if (ref.startsWith('R')) elements.push({ id: ref, type: 'resistor', nodes: [n(1), n(2)], ohms: valueOf(value) });
     else if (ref.startsWith('C')) { if (pins[1] !== '+5V' && pins[2] !== '+5V') elements.push({ id: ref, type: 'capacitor', nodes: [n(1), n(2)], farads: valueOf(value) }); }
     else if (value === '1N4148W') elements.push({ id: ref, type: 'diode', nodes: [n(2), n(1)] });
-    else if (value === 'SS34') elements.push({ id: ref, type: 'diode', nodes: [n(1), n(2)] });
+    else if (value.endsWith(' LED')) {
+      const colour = (Object.keys(LEDS) as LedColour[]).find((c) => LED_PARTS[c].part.value === value)!, { anode } = LED_PARTS[colour];
+      elements.push({ id: ref, type: 'diode', nodes: [n(anode === '1' ? 1 : 2), n(anode === '1' ? 2 : 1)], model: ledModel(colour) });
+    } else if (value === 'SS34') elements.push({ id: ref, type: 'diode', nodes: [n(1), n(2)] });
     else if (value.startsWith('AO34')) elements.push({ id: ref, type: 'mosfet', gate: n(1), source: n(2), drain: n(3), model: { pChannel: value === 'AO3401A', ...MOSFETS[value === 'AO3401A' ? 'p' : 'n'] } });
     else if (ref.startsWith('Q')) elements.push({ id: ref, type: 'transistor', collector: n(2), base: n(1), emitter: n(3), model: { pnp: value.startsWith('BCX53'), beta: s(project).parts.find((q) => q.type === 'transistor')!.beta } });
     else if (value === 'Push button') { expect([pins[2], pins[4]]).toEqual([pins[1], pins[3]]); elements.push({ id: ref, type: 'switch', nodes: [n(1), n(3)], closed: switches.get(ref)!.closed }); }
@@ -346,6 +350,12 @@ describe('circuits with op amps', () => {
     for (const n of project.probes) expect(Math.abs(sims[0].voltage(n) - sims[1].voltage(n)), n).toBeLessThan(0.01);
     expect(new Set(project.probes.map((n) => sims[0].voltage(n).toFixed(1))).size).toBeGreaterThan(1);
   });
+  test.each([[XOR_NAME, 1e-3], [MEMORY_NAME, 0.05], [MEMORY_NAME, 0.9 / MEMORY.hertz]])('%s: the board gives the outputs of the drawing after %d s', (name, seconds) => {
+    const project = NETWORKS[name], { elements } = rebuild(project, makeCircuitBoard(project)), sims = [elements, schematicCircuit(s(project)).circuit.elements].map((list) => engine.simulate({ elements: list, step: 5e-6 }));
+    for (const sim of sims) sim.run({ samples: 1, stride: Math.round(seconds / 5e-6), probes: [] });
+    for (const n of project.probes) expect(Math.abs(sims[0].voltage(n) - sims[1].voltage(n)), n).toBeLessThan(0.01);
+    expect(new Set(project.probes.map((n) => sims[0].voltage(n).toFixed(0))).size).toBeGreaterThan(1);
+  });
   test('an op amp follows its input each way round, and one that nothing uses stays low', () => {
     const board = makeCircuitBoard(followers), { elements } = rebuild(followers, board), file = engine.simulate({ elements, step: 5e-6 }), drawn = engine.simulate(schematicCircuit(s(followers)).circuit);
     for (const sim of [file, drawn]) { sim.run({ samples: 200, stride: 1, probes: [] }); for (const k of [0, 1, 2]) expect(Math.abs(sim.voltage(`OUT${k}`) - sim.voltage('IN'))).toBeLessThan(0.01); }
@@ -359,7 +369,7 @@ describe('circuits that were edited', () => {
     let seed = 7, count = 0;
     const random = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
     const step = () => (random(9) - 4) * 8;
-    for (const [name, { schematic }] of Object.entries({ ...REFLEXES, ...NEURAL })) for (let round = 0; round < (name.includes('shield') ? 2 : 12); ++round) {
+    for (const [name, { schematic }] of Object.entries({ ...REFLEXES, ...NEURAL, [XOR_NAME]: NETWORKS[XOR_NAME], [MEMORY_NAME]: NETWORKS[MEMORY_NAME] })) for (let round = 0; round < (name.includes('shield') ? 2 : 12); ++round) {
       let { parts } = schematic!;
       for (let k = 0; k < 8; ++k) {
         const p = parts[random(parts.length)], q = parts[random(parts.length)], what = random(6);

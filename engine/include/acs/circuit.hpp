@@ -190,6 +190,7 @@ private:
 
     void linear(int row, int col, double v);  // Jacobian entry whose residual is v * x[col]
     void jacobian(int row, int col, double v);
+    void conductance(int a, int b, double g);
     void residual(int row, double v) { if (row >= 0) f_[static_cast<size_t>(row)] += v; }
     double at(int unknown) const { return unknown < 0 ? 0.0 : x_[static_cast<size_t>(unknown)]; }
 
