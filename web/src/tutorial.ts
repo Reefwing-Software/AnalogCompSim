@@ -51,7 +51,7 @@ export const STEPS: Step[] = [
   {
     title: 'Move a block',
     text: 'Signals usually run from left to right. Drag Integrator 1 to the right of Source 1.',
-    result: 'Scroll, or drag with Space held down, to move the view. Pinch, or scroll with Ctrl or Cmd held down, to zoom.',
+    result: 'Drag with Space held down to move the view, and scroll or pinch to zoom. The View menu can make the mouse wheel move the view instead.',
     done: (e) => { const s = source(e), i = integrator(e); return !!s && !!i && i.x >= s.x + 120; },
     act: (e) => { const s = source(e)!; e.edit(INTEGRATOR, { x: s.x + 240, y: s.y }); e.set({ fit: e.state.fit + 1 }); },
   },

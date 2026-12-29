@@ -34,7 +34,7 @@ type Shown = 'search' | 'figure' | 'board' | 'bom' | 'truth' | 'open' | 'share' 
 const SHORTCUTS: [string, string][] = [
   ['Ctrl+K', 'Search every command'], ['Ctrl+S', 'Save'], ['Ctrl+O', 'Open a circuit'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'],
   ['Ctrl+C', 'Copy the selection'], ['Ctrl+X', 'Cut the selection'], ['Ctrl+V', 'Paste at the pointer'], ['Ctrl+A', 'Select everything'], ['Shift+click', 'Add to the selection, or take away'],
-  ['Space', 'Run or pause'], ['Space+drag', 'Move the view'], ['Scroll', 'Move the view'], ['Ctrl+scroll', 'Zoom'], ['H', 'Switch dragging between selecting and moving the view'], ['F', 'Hide or show the panels'], ['W', 'Draw wires'], ['R', 'Turn the selected part'], ['Delete', 'Delete the selection'], ['Arrow keys', 'Move the selection'], ['Esc', 'Leave a block or clear the selection'],
+  ['Space', 'Run or pause'], ['Space+drag', 'Move the view'], ['Pinch', 'Zoom'], ['H', 'Switch dragging between selecting and moving the view'], ['F', 'Hide or show the panels'], ['W', 'Draw wires'], ['R', 'Turn the selected part'], ['Delete', 'Delete the selection'], ['Arrow keys', 'Move the selection'], ['Esc', 'Leave a block or clear the selection'],
 ];
 
 /** The name of the circuit, which can be changed in place. */
@@ -209,6 +209,7 @@ export function App({ editor }: { editor: Editor }) {
     { label: 'View', name: 'View', items: [
       { text: 'Parts list', checked: look.left, run: () => change({ left: !look.left }) }, { text: 'Inspector', checked: look.right, run: () => change({ right: !look.right }) }, { text: 'Scope', checked: look.scope, run: () => change({ scope: !look.scope }) },
       { text: bare ? 'Show the panels' : 'Hide the panels', key: 'F', run: focus }, { text: 'Fit to screen', run: () => editor.set({ fit: s.fit + 1 }) }, { text: 'Drag to move the view', key: 'H', checked: s.hand, run: () => editor.set({ hand: !s.hand, wiring: false }) }, '-',
+      { text: 'Mouse wheel: Zoom', checked: s.wheel === 'zoom', run: () => editor.setWheel('zoom') }, { text: 'Mouse wheel: Move view', checked: s.wheel === 'move', run: () => editor.setWheel('move') }, '-',
       { text: 'Match the system', checked: !look.theme, run: () => setTheme('') }, { text: 'Light', checked: look.theme === 'light', run: () => setTheme('light') }, { text: 'Dark', checked: look.theme === 'dark', run: () => setTheme('dark') },
       ...(project.schematic && !noTable(project.schematic) ? ['-' as const, { text: 'Truth table…', run: () => setDialog('truth') }] : []),
     ] },
@@ -293,7 +294,7 @@ export function App({ editor }: { editor: Editor }) {
       {dialog === 'share' && <ShareDialog editor={editor} onFigure={() => setDialog('figure')} onClose={() => setDialog((d) => (d === 'share' ? null : d))} />}
       {dialog === 'about' && <AboutDialog editor={editor} onHelp={() => setDialog('help')} onClose={() => setDialog((d) => (d === 'about' ? null : d))} />}
       {dialog === 'help' && <HelpDialog onClose={() => setDialog(null)} />}
-      {dialog === 'keys' && <Dialog title="Keyboard and mouse" className="keys" onClose={() => setDialog(null)}>{() => <dl>{SHORTCUTS.map(([k, does]) => <div key={k}><dt>{does}</dt><dd><kbd>{keys(k)}</kbd></dd></div>)}</dl>}</Dialog>}
+      {dialog === 'keys' && <Dialog title="Keyboard and mouse" className="keys" onClose={() => setDialog(null)}>{() => <dl>{[...SHORTCUTS, ...(s.wheel === 'zoom' ? [['Scroll', 'Zoom']] : [['Scroll', 'Move the view'], ['Ctrl+scroll', 'Zoom']])].map(([k, does]) => <div key={k}><dt>{does}</dt><dd><kbd>{keys(k)}</kbd></dd></div>)}</dl>}</Dialog>}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
       {dialog === 'truth' && project.schematic && <TruthDialog editor={editor} schematic={project.schematic} onClose={() => setDialog(null)} />}
       {dialog === 'bom' && <BomDialog editor={editor} onClose={() => setDialog(null)} />}

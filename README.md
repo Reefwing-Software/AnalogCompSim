@@ -297,8 +297,8 @@ Choose **Empty circuit** to draw your own.
 | Put a new part into a wire | Drop it along the wire |
 | Select several parts or blocks | Drag a box around them, starting on the background. **Shift** and a click adds one or takes it away |
 | Copy and paste | Ctrl+C or Ctrl+X, then Ctrl+V (Cmd on a Mac). The copy goes to the free space nearest the pointer, and works between circuits |
-| Move the view | Scroll, or drag with **Space** held down or with the middle button. The hand button (H) makes every drag move the view. On a touchscreen, drag the background |
-| Zoom | Pinch, or scroll with Ctrl or Cmd held down |
+| Move the view | Drag with **Space** held down or with the middle button. The hand button (H) makes every drag move the view. On a touchscreen, drag the background |
+| Zoom | Scroll or pinch. With **View > Mouse wheel: Move view**, which suits a trackpad, scrolling moves the view and Ctrl or Cmd with it zooms |
 | Draw a wire | Drag from the end of a part. The **Wire** tool (W) starts anywhere |
 | Turn or delete the selected part | R, or Delete |
 | Exchange the inputs of an op amp | Select it, then **Flip** |
