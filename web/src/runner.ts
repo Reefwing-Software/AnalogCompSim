@@ -70,9 +70,10 @@ export class Runner implements Run {
 
   /** True while every integrator is held at its start value, as the reset button does on a board. */
   get held() { return this.#held; }
+  /** Letting go starts from the start values, even if the capacitors had no time to reach them. */
   hold(held: boolean) {
     if (held === this.#held) return;
-    const voltages = this.#voltages(this.#project);
+    const voltages = held ? this.#voltages(this.#project) : null;
     this.#held = held;
     this.#build(this.#project, this.time, voltages);
   }
@@ -213,10 +214,11 @@ export class SchematicRunner implements Run {
 
   /** True while every integrator is held at its start value. */
   get held() { return this.#held; }
+  /** Letting go starts the blocks from their start values. The parts drawn around them carry on. */
   hold(held: boolean) {
     if (held === this.#held) return;
     this.#held = held;
-    this.#build(this.time, true);
+    this.#build(this.time, true, !held);
   }
 
   /** Switches, logic inputs and potentiometers change while the circuit runs. Anything else carries on in a new simulation. */
@@ -268,7 +270,7 @@ export class SchematicRunner implements Run {
     trim(this.rows);
   }
 
-  #build(startTime: number, carryOn = false) {
+  #build(startTime: number, carryOn = false, freshBlocks = false) {
     const schematic = this.#project.schematic!, old = this.#sims, before = carryOn ? old : null, blocks = blocksOf(schematic);
     this.#nets = netsOf(schematic);
     // A net that no part uses, such as a label on its own, is not in the simulation.
@@ -276,7 +278,7 @@ export class SchematicRunner implements Run {
     this.#columns = new Map(this.#nets.names.filter((n) => live.has(n)).map((n, i) => [n, i]));
     this.error = null;
     this.#sims = null;
-    const made: Simulation[] = [];
+    const made: Simulation[] = [], fresh = new Set(freshBlocks ? blocks.map((b) => b.id) : []);
     try {
       if (!hasSource(schematic)) throw new Error('It has no supply or logic input.');
       const { circuit, terminals } = schematicCircuit(schematic, this.#nets), joins = blockNets(schematic, this.#nets), conditions = this.#project.conditions ?? USUAL;
@@ -288,7 +290,7 @@ export class SchematicRunner implements Run {
         const was = before?.[level], known = new Set(was?.circuit.elements.map((e) => `${e.type} ${e.id}`));
         if (was)
           for (const e of elements) {
-            if (!known.has(`${e.type} ${e.id}`)) continue; // added since
+            if (!known.has(`${e.type} ${e.id}`) || fresh.has(e.id.split('.')[0])) continue; // added since, or starting again
             if (e.type === 'capacitor' || e.type === 'motor' || e.type === 'integral') e.initial = was.state(e.id);
             if (e.type === 'motor') e.initialSpeed = was.state(e.id, 1);
             if (e.type === 'timer') e.initial = was.state(e.id) > 0;

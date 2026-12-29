@@ -212,7 +212,7 @@ export function Stage({ editor }: { editor: Editor }) {
           <button className="icon" aria-label="Restart" title="Restart from time zero" onClick={editor.restart}><Icon name="restart" /></button>
           <button className="play" aria-label={s.playing ? 'Pause' : 'Run'} title={s.playing ? 'Pause (Space)' : 'Run (Space)'} onClick={() => editor.set({ playing: !s.playing })}><Icon name={s.playing ? 'pause' : 'play'} /></button>
           {(s.held || [...s.project.blocks, ...blocksOf(s.project.schematic)].some((b) => b.type === 'integrator')) && (
-            <button aria-pressed={s.held} title="Hold every integrator at its start value" onClick={() => editor.hold(!s.held)}>Reset</button>
+            <ResetButton editor={editor} held={s.held} />
           )}
           <Clock editor={editor} />
           <select aria-label="Simulation speed" title="Circuit time per second of viewing" value={s.speed} onChange={(e) => editor.set({ speed: Number(e.target.value) })}>
@@ -227,6 +227,21 @@ export function Stage({ editor }: { editor: Editor }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** Works as the push button on a board does: the integrators are held while it is down, and run when it is let go. */
+function ResetButton({ editor, held }: { editor: Editor; held: boolean }) {
+  const isKey = (e: React.KeyboardEvent) => e.key === ' ' || e.key === 'Enter', release = () => { if (editor.state.held) editor.hold(false); };
+  return (
+    <button
+      aria-pressed={held} title="Return every integrator to its start value. Hold it down to keep them there."
+      onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); editor.hold(true); }}
+      onPointerUp={release} onPointerCancel={release} onBlur={release}
+      onKeyDown={(e) => { if (isKey(e)) { e.preventDefault(); editor.hold(true); } }}
+      onKeyUp={(e) => { if (isKey(e)) { e.preventDefault(); release(); } }}
+      onClick={(e) => { if (!e.detail) editor.reset(); }} // from a screen reader, with no pointer or key
+    >Reset</button>
   );
 }
 

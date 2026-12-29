@@ -360,6 +360,8 @@ export class Editor {
   // ---- running and viewing
   restart = () => { this.run.restart(); this.set({ problem: this.run.error }); };
   hold(held: boolean) { this.run.hold(held); this.set({ held, problem: this.run.error }); }
+  /** A quick press of the reset button. */
+  reset = () => { this.hold(true); this.hold(false); };
   enter(id: string | undefined) {
     const b = this.block(id ?? null);
     if (b && b.type !== 'source') this.set({ open: b.id, selection: { block: b.id }, fit: this.state.fit + 1 });
