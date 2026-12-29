@@ -985,7 +985,7 @@ test('selects, copies and drags parts of a circuit', async ({ page }) => {
   expect(dragged.map((p) => p.from)).toEqual([r1, r2].map((p) => [p.from[0] + 16, p.from[1] - 24]));
 });
 
-test('Space, the middle button, scrolling and the hand button move the view, and a drag on the background does not', async ({ page }) => {
+test('Space, the middle button, the wheel and the hand button move the view, and a drag on the background does not', async ({ page }) => {
   const canvas = page.locator('#stage canvas'), box = (await canvas.boundingBox())!, pause = page.getByRole('button', { name: 'Pause', exact: true });
   const from: [number, number] = [box.x + 12, box.y + 12], to: [number, number] = [from[0] + 90, from[1] + 60];
   const project = await saved(page);
@@ -1009,6 +1009,22 @@ test('Space, the middle button, scrolling and the hand button move the view, and
   expect(await picture()).not.toBe(still);
   await fitted();
   await page.mouse.move(...from);
+  // The wheel zooms, for which scrolling sideways does nothing, until the View menu makes it move the view.
+  const wheel = async (name: string) => { await page.getByRole('banner').getByRole('button', { name: 'View', exact: true }).click(); return page.getByRole('menuitemcheckbox', { name }); };
+  await page.mouse.move(...from);
+  await page.mouse.wheel(60, 0);
+  expect(await picture()).toBe(still);
+  await page.mouse.wheel(0, 60);
+  expect(await picture()).not.toBe(still);
+  await fitted();
+  await expect(await wheel('Mouse wheel: Zoom')).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('menuitemcheckbox', { name: 'Mouse wheel: Move view' }).click();
+  await page.mouse.move(...from);
+  await page.mouse.wheel(60, 0);
+  expect(await picture()).not.toBe(still);
+  await page.mouse.wheel(-60, 0);
+  expect(await picture()).toBe(still);
+  await page.mouse.move(...from);
   await page.mouse.wheel(30, 40);
   expect(await picture()).not.toBe(still);
   await page.mouse.wheel(-30, -40);
@@ -1022,4 +1038,7 @@ test('Space, the middle button, scrolling and the hand button move the view, and
   await page.keyboard.press(' ');
   await expect(pause).toBeVisible();
   expect(await saved(page)).toEqual(project);
+  // The choice is remembered.
+  await page.reload();
+  await expect(await wheel('Mouse wheel: Move view')).toHaveAttribute('aria-checked', 'true');
 });

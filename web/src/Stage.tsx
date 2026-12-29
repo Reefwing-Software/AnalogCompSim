@@ -78,6 +78,7 @@ export function Stage({ editor }: { editor: Editor }) {
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? c.clientHeight : 1; // Firefox can count in lines
       // A pinch on a trackpad arrives as a scroll with Ctrl, in smaller steps than those of a wheel.
       if (e.ctrlKey || e.metaKey) return zoomAt(e, Math.exp(-Math.max(-50, Math.min(50, e.deltaY * unit)) * (Math.abs(e.deltaY * unit) < 50 ? 0.01 : 0.004)));
+      if (editor.state.wheel === 'zoom') return zoomAt(e, Math.exp(-e.deltaY * unit * 0.0015));
       const { x, y, zoom } = camera.current;
       camera.current = { x: x + (e.deltaX * unit) / zoom, y: y + (e.deltaY * unit) / zoom, zoom };
     };

@@ -15,7 +15,7 @@ import { type Runner, SAMPLE, SchematicRunner, makeRun } from './runner';
 import { type Clip, clipOf, everyId, idsOf, moved, pasted, readClip, selectionOf, without } from './selection';
 import { type Part, blocksOf, carryNets, hasBlocks, netsOf, probeNet } from './schematic';
 import type { Compare } from './scope';
-import { type Recent, addRecent, clearRecent, currentFile, currentId, dropRecent, forget, keep, keptCircuits, openKept, recentCircuits, setCurrentId, setCurrentFile } from './store';
+import { type Recent, addRecent, clearRecent, currentFile, currentId, dropRecent, forget, keep, keptCircuits, openKept, preference, recentCircuits, setPreference, setCurrentId, setCurrentFile } from './store';
 import { type At, type Choice, addPart, drawWire, movePart, reshape, swapped, turned } from './wiring';
 
 export const WINDOWS = [0.02, 0.04, 0.1, 0.2, 0.5, 1, 2];
@@ -45,6 +45,8 @@ export type State = {
   hand: boolean;
   /** Whether Space is held down, which does the same. */
   space: boolean;
+  /** What scrolling does, with a wheel or a trackpad. */
+  wheel: 'zoom' | 'move';
   /** The kept circuit that Save replaces, or null for one that was never saved. */
   doc: string | null;
   /** In the desktop app, the file that Save replaces. */
@@ -89,7 +91,7 @@ export class Editor {
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], wiring: false, hand: false, space: false, doc: null, file: null, saved: null, recent: recentCircuits(), problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, hand: false, space: false, wheel: preference<{ wheel: State['wheel'] }>('mouse', { wheel: 'zoom' }).wheel === 'move' ? 'move' : 'zoom', doc: null, file: null, saved: null, recent: recentCircuits(), problem: this.run.error, notice: null, fit: 0,
     };
     const kept = keptCircuits().find((k) => k.id === currentId());
     if (kept) {
@@ -392,6 +394,7 @@ export class Editor {
   }
 
   // ---- running and viewing
+  setWheel(wheel: State['wheel']) { setPreference('mouse', { wheel }); this.set({ wheel }); }
   restart = () => { this.run.restart(); this.set({ problem: this.run.error }); };
   hold(held: boolean) { this.run.hold(held); this.set({ held, problem: this.run.error }); }
   /** A quick press of the reset button. */
