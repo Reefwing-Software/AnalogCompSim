@@ -97,6 +97,16 @@ export class Simulation {
           v.kind === 'square' ? v.duty ?? 0.5 : v.phase ?? 0);
         break;
       }
+      case 'current': {
+        const v = e.wave;
+        if (!(v.kind in WAVES)) throw new Error(`${e.id}: unknown waveform ${v.kind}.`);
+        index = w.acs_current_source(c, ...pair(), WAVES[v.kind], v.offset ?? 0, v.amplitude ?? 0, v.hertz ?? 0,
+          v.kind === 'square' ? v.duty ?? 0.5 : v.phase ?? 0);
+        break;
+      }
+      case 'comparator':
+        index = w.acs_comparator(c, this.#node(e.plus), this.#node(e.minus), this.#node(e.out), e.high ?? 5, e.delay ?? 0, e.hysteresis ?? 0, e.offset ?? 0, e.initial ? 1 : 0);
+        break;
       case 'opamp': {
         const m = { ...GENERIC_OPAMP, ...e.model };
         index = w.acs_opamp(c, this.#node(e.plus), this.#node(e.minus), this.#node(e.out),
@@ -126,7 +136,7 @@ export class Simulation {
         if (!(e.kind in GATES)) throw new Error(`${e.id}: unknown gate ${e.kind}.`);
         const nodes = e.inputs.map((n) => this.#node(n)), out = this.#node(e.out), ids = this.#scratch(4 * nodes.length + 8);
         this.#ints(ids, nodes.length).set(nodes);
-        index = w.acs_gate(c, GATES[e.kind], e.invert ? 1 : 0, out, ids, nodes.length, e.high ?? 5);
+        index = w.acs_gate(c, GATES[e.kind], e.invert ? 1 : 0, out, ids, nodes.length, e.high ?? 5, e.delay ?? 0, e.initial ? 1 : 0);
         break;
       }
       case 'timer': {
@@ -176,6 +186,12 @@ export class Simulation {
     const input = /^gain(\d+)$/.exec(param);
     if (!input && !(param in PARAMS)) throw new Error(`Unknown parameter ${param}.`);
     this.#check(this.#wasm.acs_set(this.#ptr, this.#element(id), input ? 16 + Number(input[1]) : PARAMS[param], Number(value)));
+  }
+
+  /** Changes the time step from here on. */
+  setStep(seconds) {
+    this.#check(this.#wasm.acs_set_step(this.#ptr, seconds));
+    this.step = seconds;
   }
 
   get time() { return this.#wasm.acs_time(this.#ptr); }

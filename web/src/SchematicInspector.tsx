@@ -9,6 +9,7 @@ import { SchematicRunner } from './runner';
 import { partTotals } from './circuit';
 import { LEDS, type LedColour, MOSFETS, PART_NAMES, type Part, type PartOf, type Schematic, blockOf, blocksOf, netTitle, netsOf, titleOf } from './schematic';
 import { noTable } from './truth';
+import { noDelay, toleranceOf } from './delay';
 import { canTurn } from './wiring';
 
 /** Inputs, switches and potentiometers: everything a person can work while the circuit runs. */
@@ -21,6 +22,7 @@ function Controls({ editor, schematic, only }: { editor: Editor; schematic: Sche
     if (p.type === 'input') return [<button key={p.id} role="switch" aria-checked={p.on} aria-pressed={p.on} onClick={() => editor.operate(p.id)}><span>{name}</span><span>{p.on ? '1' : '0'}</span></button>];
     if (p.type === 'switch' && p.momentary) return [<PushButton key={p.id} editor={editor} part={p} />];
     if (p.type === 'switch') return [<button key={p.id} role="switch" aria-checked={p.closed} onClick={() => editor.operate(p.id)}><span>{name}</span><span>{p.closed ? 'Closed' : 'Open'}</span></button>];
+    if (p.type === 'photodiode') return [<button key={p.id} role="switch" aria-checked={p.lit} onClick={() => editor.operate(p.id)}><span>{name}</span><span>{p.lit ? 'Lit' : 'Dark'}</span></button>];
     if (p.type === 'pot') return [<Slider key={p.id} name={name} value={p.position} onChange={(position) => editor.editPart(p.id, { position })} />];
     return [];
   });
@@ -56,9 +58,13 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
     const [size, prefix] = sizes.find(([s]) => value >= s * 0.9999) ?? sizes.at(-1)!;
     return <NumberField label={`${label} (${prefix}${unit})`} value={Number((value / size).toPrecision(6))} limits={[low / size, high / size]} step={1} onChange={(v) => edit({ [key]: v * size })} />;
   };
+  /** How far a value can be off, for the worst case. */
+  const tolerance = (value: number) => <NumberField label="Tolerance (%)" value={Number((value * 100).toPrecision(4))} limits={[0, 50]} step={1} onChange={(v) => edit({ tolerance: v / 100 })} />;
+  const nano = (label: string, key: string, value: number, most: number) => <NumberField label={label} value={Number((value * 1e9).toPrecision(6))} limits={[0, most]} step={1} onChange={(v) => edit({ [key]: v / 1e9 })} />;
+  const milli = (label: string, key: string, value: number, most: number) => <NumberField label={label} value={Number((value * 1e3).toPrecision(6))} limits={[0, most]} step={1} onChange={(v) => edit({ [key]: v / 1e3 })} />;
   const name = (value: string) => <NameField value={value} longest={40} onChange={(v) => edit({ name: v })} />;
   switch (p.type) {
-    case 'resistor': return scaled('Resistance', 'Ω', 'ohms', p.ohms, LIMITS.ohms);
+    case 'resistor': return <>{scaled('Resistance', 'Ω', 'ohms', p.ohms, LIMITS.ohms)}{tolerance(toleranceOf(p))}</>;
     case 'led': return (
       <>
         <Choice<LedColour> label="Colour" value={p.colour} options={(Object.keys(LEDS) as LedColour[]).map((c) => [c, LEDS[c].name])} onChange={(colour) => edit({ colour })} />
@@ -80,9 +86,29 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
           />
           {p.inputs > 1 && <Choice label="Inputs" value={p.inputs} options={[2, 3, 4, 5, 6, 7, 8].map((n) => [n, `${n}`])} onChange={(inputs) => edit({ inputs })} />}
           <NumberField label="Supply (V)" value={p.high} limits={[1, 15]} step={0.5} onChange={(high) => edit({ high })} />
+          {nano('Delay (ns)', 'delay', p.delay ?? 0, 1e6)}
         </>
       );
     }
+    case 'comparator': return (
+      <>
+        <NumberField label="Supply (V)" value={p.high} limits={[1, 15]} step={0.5} onChange={(high) => edit({ high })} />
+        {nano('Delay (ns)', 'delay', p.delay, 1e6)}
+        {milli('Overdrive for that delay (mV)', 'overdrive', p.overdrive, 1000)}
+        {milli('Hysteresis (mV)', 'hysteresis', p.hysteresis, 10000)}
+        {milli('Largest offset (mV)', 'offset', p.offset, 1000)}
+        <p>The output changes one delay after the inputs have passed each other by half of the hysteresis and then the overdrive. It starts with the values of a TLV3201. Only the worst case uses the offset.</p>
+      </>
+    );
+    case 'photodiode': return (
+      <>
+        {name(p.name)}
+        {nano('Current when lit (nA)', 'amps', p.amps, 1e8)}
+        {nano('Strongest light (nA)', 'most', p.most, 1e8)}
+        {nano('Left in the dark (nA)', 'dark', p.dark, 1e8)}
+        <p>Click it to switch the light. The strongest light is for the worst case. What is left in the dark is stray light and leakage. The diode has the forward voltage of the detector in a TCND5000.</p>
+      </>
+    );
     case 'opamp': return <><NumberField label="Supply (V)" value={p.high} limits={[1.8, 6]} step={0.5} onChange={(high) => edit({ high })} /><p>Half of an MCP6002, which runs from ground and this supply. Its output reaches both.</p></>;
     case 'decoder': return <><NumberField label="Supply (V)" value={p.high} limits={[1, 15]} step={0.5} onChange={(high) => edit({ high })} /><p>While E is high, the output whose number is A2 A1 A0 in binary is low. All the others are high.</p></>;
     case 'driver': return (
@@ -98,7 +124,7 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
         <Choice label="Ground pin" value={p.groundPin ? 1 : 0} options={[[1, 'Shown'], [0, 'To ground']]} onChange={(v) => edit({ groundPin: v === 1 })} />
       </>
     );
-    case 'capacitor': return scaled('Capacitance', 'F', 'farads', p.farads, LIMITS.farads);
+    case 'capacitor': return <>{scaled('Capacitance', 'F', 'farads', p.farads, LIMITS.farads)}{tolerance(toleranceOf(p))}</>;
     case 'transistor': return (
       <>
         <Choice label="Type" value={p.pnp ? 1 : 0} options={[[0, 'NPN'], [1, 'PNP']]} onChange={(v) => edit({ pnp: v === 1, mirror: v === 1 === p.pnp ? p.mirror : !p.mirror })} />
@@ -121,6 +147,7 @@ function Values({ editor, part: p }: { editor: Editor; part: Part }) {
         <NumberField label={p.shape === 'constant' ? 'Voltage (V)' : 'Middle (V)'} value={p.volts} limits={[-15, 15]} step={0.5} onChange={(volts) => edit({ volts })} />
         {p.shape !== 'constant' && <NumberField label="Amplitude (V)" value={p.amplitude} limits={[0, 15]} step={0.5} onChange={(amplitude) => edit({ amplitude })} />}
         {p.shape !== 'constant' && <NumberField label="Frequency (Hz)" value={p.hertz} limits={[0.1, 10000]} step={10} onChange={(hertz) => edit({ hertz })} />}
+        {p.shape === 'constant' && tolerance(toleranceOf(p))}
         {p.shape === 'square' && <NumberField label="Time high (%)" value={Number((p.duty * 100).toPrecision(6))} limits={[1, 99]} step={5} onChange={(v) => edit({ duty: v / 100 })} />}
       </>
     );
@@ -142,7 +169,7 @@ function Reading({ editor, part }: { editor: Editor; part: Part }) {
   return editor.run instanceof SchematicRunner && !editor.run.error ? <p>{reading(part, editor.run)}</p> : null;
 }
 
-export function SchematicInspector({ editor, onTruth, onDetails }: { editor: Editor; onTruth: () => void } & Actions) {
+export function SchematicInspector({ editor, onTruth, onDelay, onDetails }: { editor: Editor; onTruth: () => void; onDelay: () => void } & Actions) {
   const s = useEditor(editor), { project } = s, schematic = project.schematic!, p = editor.selectedPart;
   if (editor.chosen.length > 1) return <aside aria-label="Inspector"><GroupPanel editor={editor} /></aside>;
   if (p?.type === 'block') return <aside aria-label="Inspector"><BlockPanel block={blockOf(p)} editor={editor} probe={editor.netOf(p.id) ?? 'gnd'} onDetails={onDetails} /></aside>;
@@ -158,7 +185,7 @@ export function SchematicInspector({ editor, onTruth, onDetails }: { editor: Edi
           <button className="main" onClick={() => editor.set({ selection: null })}>Whole circuit</button>
           {(p.type === 'transistor' || p.type === 'mosfet') && <button title="Its wires stay joined" onClick={() => editor.swap()}>{p.type === 'mosfet' ? 'Use a bipolar' : 'Use a MOSFET'}</button>}
           {canTurn(p) && <button title="Turn a quarter turn (R)" onClick={() => editor.turn()}>Turn</button>}
-          {(p.type === 'transistor' || p.type === 'mosfet' || p.type === 'opamp') && <button title={`Exchange the places of the ${p.type === 'opamp' ? 'inputs' : p.type === 'mosfet' ? 'drain and source' : 'collector and emitter'}`} onClick={() => editor.flip()}>Flip</button>}
+          {(p.type === 'transistor' || p.type === 'mosfet' || p.type === 'opamp' || p.type === 'comparator') && <button title={`Exchange the places of the ${p.type === 'opamp' || p.type === 'comparator' ? 'inputs' : p.type === 'mosfet' ? 'drain and source' : 'collector and emitter'}`} onClick={() => editor.flip()}>Flip</button>}
           {groupOf(p) && <button title="The component on the board" onClick={() => onDetails({ title, owner: p.id })}>Part details</button>}
           <button title="Delete this part (Delete)" onClick={() => editor.remove()}>Delete</button>
           {net && <button aria-pressed={probed} title={netTitle(schematic, net)} onClick={() => editor.toggleProbe(net)}>{probed ? 'Shown in scope' : 'Show in scope'}</button>}
@@ -166,12 +193,15 @@ export function SchematicInspector({ editor, onTruth, onDetails }: { editor: Edi
       </aside>
     );
   }
-  const reason = noTable(schematic), blocks = blocksOf(schematic);
+  const table = !noTable(schematic), delay = !noDelay(schematic), blocks = blocksOf(schematic);
   return (
     <aside aria-label="Inspector">
       <h2>{project.name}</h2>
       <Controls editor={editor} schematic={schematic} />
-      {!reason && <div className="actions wide"><button disabled={!!s.problem} onClick={onTruth}>Truth table</button></div>}
+      {(table || delay) && <div className={table && delay ? 'actions' : 'actions wide'}>
+        {table && <button disabled={!!s.problem} onClick={onTruth}>Truth table</button>}
+        {delay && <button disabled={!!s.problem} title="How long an answer takes, and how long it can take" onClick={onDelay}>Delay</button>}
+      </div>}
       <ConditionFields editor={editor} temperature={blocks.length > 0} />
       <h3>Parts</h3>
       <Table rows={partCounts(schematic)} onOpen={(group) => onDetails({ title: group, group, inBlock: false })} />

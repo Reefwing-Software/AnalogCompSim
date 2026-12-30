@@ -131,6 +131,7 @@ Choose a reflex circuit from the gallery (**File**, **Open**), or open a text fi
 | Reflex shield | All of them as one board, with four nerves and both motor groups |
 | Compact reflex shield | The same behaviour from 8 logic chips in place of 21 |
 | Reflex shield with motor drivers | The compact shield with a driver for each of its four motors |
+| Reflex shield, revision 2 | Two edge sensors block forward drive through gates alone, a selector lets the reflexes take over from a controller, and a manual stop brakes the motors before their drivers sleep |
 
 ### Reflex shield
 
@@ -166,7 +167,38 @@ Before you build any of them:
 
 - The length of a reflex follows the values of its resistor and capacitor, so a capacitor that is 10% off changes it by 10%. A second touch during a reflex does not extend it.
 - The outputs of the first two shields are logic levels for a separate motor driver.
-- The simulation does not cover gate delays or the state at power-up.
+- Their gates have no delay, and the simulation does not cover the state at power-up. Revision 2 has both.
+
+### Reflex shield, revision 2
+
+`web/src/rev2.ts` draws the second revision. **Its parts are proposals, and nothing has been built or measured.** It opens as at power-up, with the motors off. Press START, and they turn once the first brake window has passed, about half a second into the run. Click LIGHT_FL or LIGHT_FR to take the floor away from an edge sensor, and STOP_RELEASED to press the stop.
+
+- **From a sensor to the motor drivers:** a photodiode, a comparator and three gates. No timer and no program is in the way.
+- **At an edge:** the motors brake for about half a second. After that only reverse is let through for as long as the edge is there.
+- **Manual stop:** the enable signals go low at once, which brakes the motors, and nSLEEP goes low some seconds later. Letting go of the stop does not start the motors. START does.
+
+The delays of the interlock, the selector, the latch and the inverters are the largest that Texas Instruments gives for the SN74LVC10A, SN74LVC08A, SN74LVC157A, SN74LVC1G74 and SN74LVC14A at 3.3 V ± 0.3 V and up to 125 °C. The comparator has the largest delay and offset of the TLV3201. The list, with the data sheets, is at the top of the file.
+
+What it does not show:
+
+- The photocurrents, the leakage of the photodiode and the stray capacitance are estimates. Light or leakage that is left over an edge adds to the delay, so measure it on the real sensor.
+- No chip is chosen yet for the gates that work out what the reflexes ask for. They have the delay of the interlock's gates.
+- The brake window is made of two gates that stand for a one-shot chip.
+- The drivers have no sleep input and no delay of their own, and one motor stands for the two on each side.
+- It does not export to EasyEDA yet, because the export has no comparator or photodiode.
+
+The tests compare the logic with its equations for 320 settings of the inputs, press the stop at full speed, and check that gates which are faster than their largest delays let no forward pulse through after an edge.
+
+### Delay and worst case
+
+**Delay**, in the panel or under **View**, times how long a circuit takes to answer a change of an input, a switch or the light on a photodiode. It starts from the circuit as it is on the screen, and gives the delay with the parts as marked and at the worst ends of their tolerances. It lists what each part adds, and saves the traces as CSV to compare with a measurement. The result is a simulation, not a measurement.
+
+- Select a gate to give it a delay. Without one it switches at once, as before. Take the largest value from the data sheet for a worst case.
+- Select a resistor, a capacitor or a supply to set its tolerance. A resistor has 1% and a capacitor 5% unless you say otherwise, and a supply is exact.
+- A comparator has a delay, a hysteresis and a largest offset. The overdrive is how far past the threshold the input must be for the delay to hold, so the simulated comparator waits for that too.
+- A photodiode has a photocurrent when it is lit, another for the strongest light, and what is left when it is dark.
+
+The search puts each part at both ends of its tolerance alone, combines the ends that delay the most, and then tries to beat the result by moving one part at a time and with 40 random sets. This finds the longest delay when each part only ever makes it longer or shorter along its tolerance. If a part delays the answer at both of its ends, the dialog says so, because the true worst case can then lie in between. The delays of gates and comparators stay at the values that are set. Temperature and ageing count only as far as you include them in the tolerances.
 
 ## Neural circuits
 
@@ -308,7 +340,7 @@ Pasted parts keep their values and the wires between them. A pasted label keeps 
 
 An open ring marks an end that is not joined to anything. Everything can also be done from **Search**, for example "connect q1 gate to r2 end 1". The circuit keeps running through an edit, with its capacitor voltages and motor speed.
 
-Click an input or a switch to change it while the circuit runs. **Truth table** simulates a logic circuit with every combination of its inputs and saves the result as CSV. The tests compare every row with the behaviour described in the Primal Layers article.
+Click an input, a switch or a photodiode to change it while the circuit runs. **Truth table** simulates a logic circuit with every combination of its inputs and saves the result as CSV. The tests compare every row with the behaviour described in the Primal Layers article.
 
 The files can hold resistors, capacitors, diodes, LEDs, bipolar transistors, N-channel MOSFETs, potentiometers, switches, logic inputs, AND, OR, NAND, NOR, XOR and NOT gates, 555 timers, DC motors, labels, and constant, sine or square supplies. Any other part is named in an error message.
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { boardProblem } from './circuitBoard';
+import { noDelay } from './delay';
 import { type Editor, useEditor } from './editor';
 import { BLOCKS, BLOCK_TYPES, isEmpty } from './project';
 import { SUPPLIED } from './examples';
@@ -9,7 +10,7 @@ import { CHOICES, PALETTE, canTurn } from './wiring';
 
 type Command = [text: string, group: string, run: () => void];
 
-export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onShare, onTutorial, onHelp, onAbout }: { editor: Editor; onClose: () => void; onShare: () => void; onTutorial: () => void; onHelp: () => void; onAbout: () => void; onFigure: () => void; onBoard: () => void; onBom: () => void; onTruth: () => void }) {
+export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onDelay, onShare, onTutorial, onHelp, onAbout }: { editor: Editor; onClose: () => void; onShare: () => void; onTutorial: () => void; onHelp: () => void; onAbout: () => void; onFigure: () => void; onBoard: () => void; onBom: () => void; onTruth: () => void; onDelay: () => void }) {
   const s = useEditor(editor), dialog = useRef<HTMLDialogElement>(null), results = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''), [active, setActive] = useState(0);
   useEffect(() => { dialog.current!.showModal(); }, []);
@@ -22,7 +23,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onS
     const part = editor.selectedPart, pins = (p: Part) => ends(p).flatMap((at, i) => (endUsed(p, i) ? [{ at, name: `${titleOf(p, nets!)}${ends(p).length > 1 ? ` ${pinName(p, i)}` : ''}`, net: nets!.at(at) }] : []));
     const inside = blocksOf(schematic), forBlocks = (list: Command[]) => (schematic && !inside.length ? [] : list);
     return [
-      ...parts.flatMap((p): Command[] => (p.type === 'input' || (p.type === 'switch' && !p.momentary) ? [[`Toggle ${titleOf(p, nets!)}`, PART_NAMES[p.type], () => editor.operate(p.id)]] : [])),
+      ...parts.flatMap((p): Command[] => (p.type === 'input' || p.type === 'photodiode' || (p.type === 'switch' && !p.momentary) ? [[`Toggle ${titleOf(p, nets!)}`, PART_NAMES[p.type], () => editor.operate(p.id)]] : [])),
       ...parts.map((p): Command => [`Select ${titleOf(p, nets!)}`, PART_NAMES[p.type], () => editor.set({ selection: { block: p.id } })]),
       ...CHOICES.map((c): Command => [`Add ${PALETTE[c] === PALETTE[c].toUpperCase() ? PALETTE[c] : PALETTE[c].toLowerCase()}`, 'Part', () => editor.addPart(c)]),
       ...(part && canTurn(part) ? [['Turn the selected part', 'Edit', () => editor.turn()] as Command] : []),
@@ -37,6 +38,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onS
       ...(part && part.type !== 'wire' ? pins(part).flatMap((a) => schematic!.parts.filter((p) => p !== part && p.type !== 'wire').flatMap(pins).filter((b) => b.net !== a.net)
         .map((b): Command => [`Connect ${a.name} to ${b.name}`, 'Wire', () => editor.drawWire(a.at, b.at)])) : []),
       ...(schematic && !noTable(schematic) ? [['Truth table', 'Check', onTruth] as Command] : []),
+      ...(schematic && !s.problem && !noDelay(schematic) ? [['Delay', 'Check', onDelay] as Command] : []),
       ...BLOCK_TYPES.map((t): Command => [`Add ${BLOCKS[t].label.toLowerCase()}`, 'Block', () => editor.add(t)]),
       ...blocks.map((b): Command => [`Select ${b.name}`, BLOCKS[b.type].label, () => editor.set({ selection: { block: b.id }, open: null })]),
       ...[...blocks, ...inside].filter((b) => b.type !== 'source').map((b): Command => [`Open ${b.name}`, 'Components', () => editor.enter(b.id)]),
@@ -64,7 +66,7 @@ export function Search({ editor, onClose, onFigure, onBoard, onBom, onTruth, onS
       ['New empty circuit', 'File', () => editor.clearCircuit()],
       ...Object.entries(SUPPLIED).map(([name, p]): Command => [`Open ${name.toLowerCase()}`, 'Example', () => editor.load(p)]),
     ];
-  }, [editor, onBoard, onBom, onFigure, onTruth, s]);
+  }, [editor, onBoard, onBom, onDelay, onFigure, onTruth, s]);
   const words = query.toLowerCase().split(/\s+/);
   // Commands that hold the words as they were typed come first.
   const typed = (c: Command) => (c[0].toLowerCase().includes(query.toLowerCase().trim()) ? 0 : 1);

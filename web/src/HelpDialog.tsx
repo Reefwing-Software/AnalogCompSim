@@ -9,6 +9,7 @@ const CHECKS = [
   ['Rectifier, and MOSFETs switching a load', 'ngspice', '2 mV'],
   ['Transistor switching a motor', 'ngspice', '5 mV, leaving out the first 20 µs after an edge'],
   ['LEDs', 'ngspice', '20 mV'],
+  ['Photodiode that empties a capacitor when the light goes', 'ngspice', '0.1 mV'],
 ];
 
 /** How the simulation works, how far its results can be trusted, and whose work it rests on. */
@@ -33,7 +34,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
             <thead><tr><th scope="col">Circuit</th><th scope="col">Compared with</th><th scope="col">Difference below</th></tr></thead>
             <tbody>{CHECKS.map(([circuit, by, limit]) => <tr key={circuit}><td>{circuit}</td><td>{by}</td><td>{limit}</td></tr>)}</tbody>
           </table></div>
-          <p>In these tests ngspice is given the same equations for each part. They show that the engine solves a circuit correctly. They do not show that the equations describe a real part. Timers and logic gates are checked against formulas and truth tables instead.</p>
+          <p>In these tests ngspice is given the same equations for each part. They show that the engine solves a circuit correctly. They do not show that the equations describe a real part. Timers, comparators and logic gates are checked against formulas and truth tables instead.</p>
           <p>The Lorenz attractor is chaotic, so any tiny difference grows until two runs part company. The comparison covers its first 20 ms. After that, trust the shape of the curve but not the exact path.</p>
 
           <h3>What to expect from a real board</h3>
@@ -45,7 +46,8 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
           <ul>
             <li>Op amps have typical gain, bandwidth, slew rate, offset and output range, but no input bias current, output current limit or low-frequency noise.</li>
             <li>Transistors use simple models: Ebers-Moll <Ref n={4} /> for bipolar and Shichman-Hodges <Ref n={5} /> for MOSFETs. Neither stores charge, so very fast switching looks cleaner than it is.</li>
-            <li>Logic gates switch at half the supply and without delay.</li>
+            <li>Logic gates switch at half the supply, and without delay unless you set one. A set delay is the same for every change, whatever the load and the temperature.</li>
+            <li>The worst case under <b>Delay</b> covers the tolerances that are set on the parts, and nothing else.</li>
             <li>Some figures are estimates: the curves of the LEDs, and the drift of multipliers and polyester capacitors.</li>
             <li>Boards add stray capacitance, wiring resistance and supply noise. Parts also heat up. None of this is simulated.</li>
           </ul>

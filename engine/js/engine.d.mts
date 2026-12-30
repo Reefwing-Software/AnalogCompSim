@@ -16,6 +16,8 @@ export type PrimitiveElement =
   | { id: string; type: 'switch'; nodes: [string, string]; closed: boolean }
   | { id: string; type: 'capacitor'; nodes: [string, string]; farads: number; initial?: number }
   | { id: string; type: 'voltage'; nodes: [string, string]; wave: Wave }
+  /** Drives its waveform, in amperes, from the first node through itself to the second. */
+  | { id: string; type: 'current'; nodes: [string, string]; wave: Wave }
   | { id: string; type: 'inductor'; nodes: [string, string]; henries: number; initial?: number }
   | { id: string; type: 'diode'; nodes: [anode: string, cathode: string]; model?: Partial<DiodeModel> }
   | { id: string; type: 'transistor'; collector: string; base: string; emitter: string; model?: Partial<TransistorModel> }
@@ -25,7 +27,9 @@ export type PrimitiveElement =
     /** N m/A, V s/rad, kg m² and N m s/rad. */
     torque: number; emf: number; inertia: number; friction: number; initial?: number; initialSpeed?: number;
   }
-  | { id: string; type: 'gate'; kind: GateKind; invert?: boolean; out: string; inputs: string[]; high?: number }
+  | { id: string; type: 'gate'; kind: GateKind; invert?: boolean; out: string; inputs: string[]; high?: number; /** Seconds from the inputs to the output. */ delay?: number; /** Where a delayed gate starts if its inputs do not settle that. */ initial?: boolean }
+  /** The output changes `delay` seconds after the inputs have passed each other by half of `hysteresis` volts. `offset` adds to the first input. */
+  | { id: string; type: 'comparator'; plus: string; minus: string; out: string; high?: number; delay?: number; hysteresis?: number; offset?: number; initial?: boolean }
   /** A 555. The pins are numbered as on the package: ground, trigger, output, reset, control, threshold, discharge, supply. */
   | { id: string; type: 'timer'; pins: string[]; initial?: boolean }
   | { id: string; type: 'opamp'; plus: string; minus: string; out: string; model?: Partial<OpAmpModel>; /** V/√Hz at the input */ noise?: number }
@@ -63,6 +67,7 @@ export class Simulation {
   readonly unknowns: number;
   reset(time?: number): void;
   run(options: { samples: number; stride?: number; probes?: string[] }): Float64Array;
+  setStep(seconds: number): void;
   set(id: string, param: string, value: number): void;
   voltage(node: string): number;
   current(id: string): number;

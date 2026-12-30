@@ -26,11 +26,13 @@ import { ShareDialog } from './ShareDialog';
 import { Stage } from './Stage';
 import { type Recent, preference, setPreference } from './store';
 import { Tutorial } from './Tutorial';
+import { DelayDialog } from './DelayDialog';
+import { noDelay } from './delay';
 import { TruthDialog } from './TruthDialog';
 import { noTable } from './truth';
 import { canTurn } from './wiring';
 
-type Shown = 'search' | 'figure' | 'board' | 'bom' | 'truth' | 'open' | 'share' | 'about' | 'help' | 'keys';
+type Shown = 'search' | 'figure' | 'board' | 'bom' | 'truth' | 'delay' | 'open' | 'share' | 'about' | 'help' | 'keys';
 const SHORTCUTS: [string, string][] = [
   ['Ctrl+K', 'Search every command'], ['Ctrl+S', 'Save'], ['Ctrl+O', 'Open a circuit'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'],
   ['Ctrl+C', 'Copy the selection'], ['Ctrl+X', 'Cut the selection'], ['Ctrl+V', 'Paste at the pointer'], ['Ctrl+A', 'Select everything'], ['Shift+click', 'Add to the selection, or take away'],
@@ -125,7 +127,7 @@ export function App({ editor }: { editor: Editor }) {
   const change = (values: Partial<typeof look>) => setLook((l) => { const next = { ...l, ...values }; setPreference('look', next); return next; });
   const file = useRef<HTMLInputElement>(null), app = useRef<HTMLDivElement>(null);
   const busy = useRef(false);
-  busy.current = dialog === 'figure' || dialog === 'board' || dialog === 'truth';
+  busy.current = dialog === 'figure' || dialog === 'board' || dialog === 'truth' || dialog === 'delay';
   const bare = !look.left && !look.right && !look.scope;
   const focus = () => change({ left: bare, right: bare, scope: bare });
 
@@ -211,7 +213,9 @@ export function App({ editor }: { editor: Editor }) {
       { text: bare ? 'Show the panels' : 'Hide the panels', key: 'F', run: focus }, { text: 'Fit to screen', run: () => editor.set({ fit: s.fit + 1 }) }, { text: 'Drag to move the view', key: 'H', checked: s.hand, run: () => editor.set({ hand: !s.hand, wiring: false }) }, '-',
       { text: 'Mouse wheel: Zoom', checked: s.wheel === 'zoom', run: () => editor.setWheel('zoom') }, { text: 'Mouse wheel: Move view', checked: s.wheel === 'move', run: () => editor.setWheel('move') }, '-',
       { text: 'Match the system', checked: !look.theme, run: () => setTheme('') }, { text: 'Light', checked: look.theme === 'light', run: () => setTheme('light') }, { text: 'Dark', checked: look.theme === 'dark', run: () => setTheme('dark') },
-      ...(project.schematic && !noTable(project.schematic) ? ['-' as const, { text: 'Truth table…', run: () => setDialog('truth') }] : []),
+      ...(project.schematic && !(noTable(project.schematic) && noDelay(project.schematic)) ? ['-' as const] : []),
+      ...(project.schematic && !noTable(project.schematic) ? [{ text: 'Truth table…', run: () => setDialog('truth') }] : []),
+      ...(project.schematic && !noDelay(project.schematic) ? [{ text: 'Delay…', disabled: stopped, run: () => setDialog('delay') }] : []),
     ] },
     { label: 'Help', name: 'Help', items: [{ text: 'Getting started tutorial', run: learn }, { text: 'How it works and how accurate it is', run: () => setDialog('help') }, { text: 'Keyboard and mouse', run: () => setDialog('keys') }, { text: 'About AnalogCompSim', run: () => setDialog('about') }] },
   ];
@@ -287,15 +291,16 @@ export function App({ editor }: { editor: Editor }) {
       {look.right && <Splitter key={project.schematic ? 'circuit' : 'blocks'} id="split-right" of="aside" label="Width of the inspector" at={(x) => edge().right - x} onSize={(w) => change({ rightWidth: w && within(w, 220, 560) })} />}
       {look.scope && <Splitter id="split" of="#scope" label="Height of the scope" at={(_, y) => document.getElementById('scope')!.getBoundingClientRect().bottom - y} onSize={(h) => change({ height: h && within(h, 150, edge().height - 300) })} />}
       {look.scope && <Scope editor={editor} />}
-      {look.right && (project.schematic ? <SchematicInspector editor={editor} onDetails={setPick} onTruth={() => setDialog('truth')} /> : <Inspector editor={editor} onDetails={setPick} />)}
+      {look.right && (project.schematic ? <SchematicInspector editor={editor} onDetails={setPick} onTruth={() => setDialog('truth')} onDelay={() => setDialog('delay')} /> : <Inspector editor={editor} onDetails={setPick} />)}
       <StatusBar editor={editor} />
-      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onShare={() => setDialog('share')} onTutorial={learn} onHelp={() => setDialog('help')} onAbout={() => setDialog('about')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
+      {dialog === 'search' && <Search editor={editor} onFigure={() => setDialog('figure')} onBoard={() => setDialog('board')} onBom={() => setDialog('bom')} onTruth={() => setDialog('truth')} onDelay={() => setDialog('delay')} onShare={() => setDialog('share')} onTutorial={learn} onHelp={() => setDialog('help')} onAbout={() => setDialog('about')} onClose={() => setDialog((d) => (d === 'search' ? null : d))} />}
       {dialog === 'open' && <Library editor={editor} onFile={() => file.current!.click()} onClose={() => setDialog(null)} />}
       {dialog === 'share' && <ShareDialog editor={editor} onFigure={() => setDialog('figure')} onClose={() => setDialog((d) => (d === 'share' ? null : d))} />}
       {dialog === 'about' && <AboutDialog editor={editor} onHelp={() => setDialog('help')} onClose={() => setDialog((d) => (d === 'about' ? null : d))} />}
       {dialog === 'help' && <HelpDialog onClose={() => setDialog(null)} />}
       {dialog === 'keys' && <Dialog title="Keyboard and mouse" className="keys" onClose={() => setDialog(null)}>{() => <dl>{[...SHORTCUTS, ...(s.wheel === 'zoom' ? [['Scroll', 'Zoom']] : [['Scroll', 'Move the view'], ['Ctrl+scroll', 'Zoom']])].map(([k, does]) => <div key={k}><dt>{does}</dt><dd><kbd>{keys(k)}</kbd></dd></div>)}</dl>}</Dialog>}
       {dialog === 'figure' && <FigureDialog editor={editor} onClose={() => setDialog(null)} />}
+      {dialog === 'delay' && project.schematic && <DelayDialog editor={editor} schematic={project.schematic} onClose={() => setDialog(null)} />}
       {dialog === 'truth' && project.schematic && <TruthDialog editor={editor} schematic={project.schematic} onClose={() => setDialog(null)} />}
       {dialog === 'bom' && <BomDialog editor={editor} onClose={() => setDialog(null)} />}
       {pick && <DetailsDialog editor={editor} pick={pick} onClose={() => setPick(null)} />}

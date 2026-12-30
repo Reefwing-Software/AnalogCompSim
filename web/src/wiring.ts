@@ -2,7 +2,7 @@
 // adds or removes wires to keep what was joined. Every function returns a new list of parts.
 import { BLOCKS, type BlockType, newBlock } from './block';
 import type { Box } from './geometry';
-import { BLOCK_PORTS, DECODER, DRIVER, MOSFETS, PREFIX, type Part, type PartType, blockOf, endUsed, ends, textBox, valuesOf } from './schematic';
+import { BLOCK_PORTS, DECODER, DRIVER, MOSFETS, PREFIX, type Part, type PartType, TLV3201, blockOf, endUsed, ends, textBox, valuesOf } from './schematic';
 
 export type At = [x: number, y: number];
 export type Segment = readonly [from: At, to: At];
@@ -18,8 +18,8 @@ export const isWire = (p: Part): p is WirePart => p.type === 'wire';
 // ---- new parts
 
 export const PALETTE = {
-  resistor: 'Resistor', capacitor: 'Capacitor', diode: 'Diode', led: 'LED', npn: 'NPN', pnp: 'PNP', nmos: 'MOSFET', pot: 'Pot', switch: 'Switch', button: 'Button',
-  input: 'Input', opamp: 'Op amp', gate: 'Gate', decoder: 'Decoder', timer: '555', driver: 'Driver', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
+  resistor: 'Resistor', capacitor: 'Capacitor', diode: 'Diode', led: 'LED', photodiode: 'Photodiode', npn: 'NPN', pnp: 'PNP', nmos: 'MOSFET', pot: 'Pot', switch: 'Switch', button: 'Button',
+  input: 'Input', opamp: 'Op amp', comparator: 'Comparator', gate: 'Gate', decoder: 'Decoder', timer: '555', driver: 'Driver', motor: 'Motor', supply: 'Supply', ground: 'Ground', label: 'Label', text: 'Text',
 } as const;
 export type Choice = keyof typeof PALETTE;
 export const CHOICES = Object.keys(PALETTE) as Choice[];
@@ -33,7 +33,7 @@ export function freshId(parts: Part[], type: PartType): string {
 /** A new part with its first end at the origin. */
 function newPart(choice: Choice | BlockType, parts: Part[]): Part {
   const make = (type: PartType, x: number, y = 0) => ({ id: freshId(parts, type), from: [0, 0] as At, to: [x, y] as At });
-  const high = parts.find((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'opamp' || p.type === 'input')?.high ?? 5;
+  const high = parts.find((p) => p.type === 'gate' || p.type === 'decoder' || p.type === 'opamp' || p.type === 'comparator' || p.type === 'input')?.high ?? 5;
   if (choice in BLOCKS) {
     const type = choice as BlockType, names = new Set(parts.map((p) => (p.type === 'block' ? p.block.name : '')));
     let n = 1;
@@ -53,6 +53,8 @@ function newPart(choice: Choice | BlockType, parts: Part[]): Part {
     case 'input': return { ...make('input', -32), type: 'input', on: false, high, low: 0 };
     case 'gate': return { ...make('gate', 96), type: 'gate', kind: 'and', invert: false, inputs: 2, pitch: 16, high };
     case 'opamp': return { ...make('opamp', 96), type: 'opamp', high, mirror: false };
+    case 'comparator': return { ...make('comparator', 96), type: 'comparator', high, mirror: false, ...TLV3201 };
+    case 'photodiode': return { ...make('photodiode', 48), type: 'photodiode', name: '', lit: true, amps: 5e-6, most: 5e-6, dark: 10e-9 };
     case 'decoder': return { ...make('decoder', DECODER.width, DECODER.height), type: 'decoder', high };
     case 'driver': return { ...make('driver', DRIVER.width, DRIVER.height), type: 'driver', limit: 1.5, high };
     case 'timer': return { ...make('timer', 64), type: 'timer', pitch: 32, resetPin: true, groundPin: true };

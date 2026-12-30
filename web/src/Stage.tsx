@@ -324,7 +324,7 @@ function Clock({ editor }: { editor: Editor }) {
   return <output ref={out} className="clock" aria-label="Circuit time" aria-live="off" />;
 }
 
-const canOperate = (p: Part) => p.type === 'input' || p.type === 'switch';
+const canOperate = (p: Part) => p.type === 'input' || p.type === 'switch' || p.type === 'photodiode';
 
 /** The engine speaks about circuits; the person drew blocks. */
 const explain = (problem: string) => (problem.includes('no unique solution') ? 'A loop with no integrator in it has no single answer. Add an integrator or change a gain.' : problem);

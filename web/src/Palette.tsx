@@ -7,8 +7,8 @@ import { type Choice, PALETTE } from './wiring';
 
 const GROUPS: [string, Choice[]][] = [
   ['Passive', ['resistor', 'capacitor', 'pot']],
-  ['Semiconductors', ['diode', 'led', 'npn', 'pnp', 'nmos']],
-  ['Chips', ['opamp', 'gate', 'timer', 'decoder', 'driver']],
+  ['Semiconductors', ['diode', 'led', 'photodiode', 'npn', 'pnp', 'nmos']],
+  ['Chips', ['opamp', 'comparator', 'gate', 'timer', 'decoder', 'driver']],
   ['Controls and loads', ['input', 'switch', 'button', 'motor']],
   ['Supplies and notes', ['supply', 'ground', 'label', 'text']],
 ];

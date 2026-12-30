@@ -7,7 +7,7 @@ import type { Block, Integrator } from './block';
 import type { Project } from './project';
 
 export const STEP = 5e-6;
-const RESISTOR_TOLERANCE = 0.01, CAPACITOR_TOLERANCE = 0.05;
+export const RESISTOR_TOLERANCE = 0.01, CAPACITOR_TOLERANCE = 0.05;
 
 export const nodeOf = (id: string) => `out:${id}`;
 
@@ -45,7 +45,7 @@ function toElement(b: Block, out: string, input: (port: number) => string, level
 }
 
 /** A repeatable number from -1 to 1 for one part in one set. */
-function spread(text: string): number {
+export function spread(text: string): number {
   let h = 2166136261;
   for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   h = Math.imul(h ^ (h >>> 13), 1540483477);

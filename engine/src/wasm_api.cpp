@@ -5,6 +5,10 @@
 
 using namespace acs;
 
+static Waveform waveform(int kind, double offset, double amplitude, double hertz, double shape) {
+    return {kind == 1 ? Waveform::Sine : kind == 2 ? Waveform::Square : Waveform::DC, offset, amplitude, hertz, shape};
+}
+
 extern "C" {
 EMSCRIPTEN_KEEPALIVE Circuit* acs_new() { return new Circuit(); }
 EMSCRIPTEN_KEEPALIVE void acs_delete(Circuit* c) { delete c; }
@@ -13,10 +17,10 @@ EMSCRIPTEN_KEEPALIVE int acs_resistor(Circuit* c, int a, int b, double ohms) { r
 EMSCRIPTEN_KEEPALIVE int acs_switch(Circuit* c, int a, int b, int closed) { return c->addSwitch(a, b, closed != 0); }
 EMSCRIPTEN_KEEPALIVE int acs_capacitor(Circuit* c, int a, int b, double farads, double volts0) { return c->addCapacitor(a, b, farads, volts0); }
 EMSCRIPTEN_KEEPALIVE int acs_voltage(Circuit* c, int a, int b, int kind, double offset, double amplitude, double hertz, double shape) {
-    Waveform w;
-    w.kind = kind == 1 ? Waveform::Sine : kind == 2 ? Waveform::Square : Waveform::DC;
-    w.offset = offset; w.amplitude = amplitude; w.hertz = hertz; w.shape = shape;
-    return c->addVoltage(a, b, w);
+    return c->addVoltage(a, b, waveform(kind, offset, amplitude, hertz, shape));
+}
+EMSCRIPTEN_KEEPALIVE int acs_current_source(Circuit* c, int from, int to, int kind, double offset, double amplitude, double hertz, double shape) {
+    return c->addCurrent(from, to, waveform(kind, offset, amplitude, hertz, shape));
 }
 EMSCRIPTEN_KEEPALIVE int acs_opamp(Circuit* c, int plus, int minus, int out, double gain, double bandwidth, double slew,
                                    double maxOut, double minOut, double offset, double outputOhms) {
@@ -47,8 +51,13 @@ EMSCRIPTEN_KEEPALIVE int acs_motor(Circuit* c, int a, int b, double henries, dou
     m.henries = henries; m.ohms = ohms; m.torque = torque; m.emf = emf; m.inertia = inertia; m.friction = friction;
     return c->addMotor(a, b, m, amps0, speed0);
 }
-EMSCRIPTEN_KEEPALIVE int acs_gate(Circuit* c, int kind, int invert, int out, const int* inputs, int count, double high) {
-    return c->addGate(kind == 1 ? GateKind::Or : kind == 2 ? GateKind::Xor : GateKind::And, invert != 0, out, std::vector<Node>(inputs, inputs + count), high);
+EMSCRIPTEN_KEEPALIVE int acs_gate(Circuit* c, int kind, int invert, int out, const int* inputs, int count, double high, double delay, int on) {
+    return c->addGate(kind == 1 ? GateKind::Or : kind == 2 ? GateKind::Xor : GateKind::And, invert != 0, out, std::vector<Node>(inputs, inputs + count), high, delay, on != 0);
+}
+EMSCRIPTEN_KEEPALIVE int acs_comparator(Circuit* c, int plus, int minus, int out, double high, double delay, double hysteresis, double offset, int on) {
+    ComparatorModel m;
+    m.high = high; m.delay = delay; m.hysteresis = hysteresis; m.offset = offset;
+    return c->addComparator(plus, minus, out, m, on != 0);
 }
 EMSCRIPTEN_KEEPALIVE int acs_timer(Circuit* c, const int* pins, int on) { return c->addTimer(std::vector<Node>(pins, pins + 8), on != 0); }
 EMSCRIPTEN_KEEPALIVE int acs_block(Circuit* c, int integral, int out, const int* nodes, const double* gains, int count, double volts0) {
