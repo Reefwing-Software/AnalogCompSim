@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 
 namespace acs {
@@ -15,6 +16,7 @@ constexpr double kPinRate = 1e9;         // 1/s; holds capacitor voltages while 
 constexpr double kStartRate = 1e10;      // 1/s; holds every state when a circuit starts without settling
 constexpr double kClampKnee = 0.05;      // volts past the clamp at which the clamp balances full slew
 constexpr double kVoltTol = 1e-8, kAmpTol = 1e-11, kRelTol = 1e-8;
+constexpr double kRounding = 1e-14;       // volts by which rounding can blur the charge of a capacitor between two iterations
 constexpr double kThermal = 0.025864186;  // volts, kT/q at 27 degrees C as in SPICE
 constexpr double kLogicOhms = 50.0;       // output resistance of a gate or timer
 constexpr double kGateKnee = 0.02;        // half-width of a gate's threshold, as a fraction of its high level
@@ -22,6 +24,8 @@ constexpr double kDividerOhms = 5e3;      // each of the three resistors in a 55
 constexpr double kDischargeOhms = 10.0;
 constexpr double kTimerReset = 0.7;       // volts
 constexpr double kEventStep = 1.0 / 256;  // fraction of a step to which a timer's switching is located
+constexpr double kFloatingHelp = 1e-6;    // siemens lent to every node when an iteration leaves some with nothing to hold them
+constexpr double kDelayStep = 1.0 / 64;   // fraction of the shortest delay to which a change at an input is located
 constexpr double kOpAmpJump = 0.25;       // volts an op amp may move beyond its present slope before a step is halved
 constexpr double kOpAmpStep = 0.25;       // smallest step for that, as a fraction of the time constant of its unity gain
 constexpr double kJunctionAmps = 1e3;     // no iteration looks at a junction carrying more than this
@@ -61,6 +65,11 @@ Element Circuit::addCapacitor(Node a, Node b, double farads, double initialVolts
 Element Circuit::addVoltage(Node plus, Node minus, const Waveform& wave) {
     if (wave.kind != Waveform::DC && !(wave.hertz > 0.0)) { fail("A periodic source needs a frequency above zero."); return -1; }
     Part p{Kind::Voltage}; p.a = plus; p.b = minus; p.wave = wave;
+    return add(std::move(p));
+}
+Element Circuit::addCurrent(Node from, Node to, const Waveform& wave) {
+    if (wave.kind != Waveform::DC && !(wave.hertz > 0.0)) { fail("A periodic source needs a frequency above zero."); return -1; }
+    Part p{Kind::Current}; p.a = from; p.b = to; p.wave = wave;
     return add(std::move(p));
 }
 Element Circuit::addOpAmp(Node plus, Node minus, Node out, const OpAmpModel& m) {
@@ -117,9 +126,20 @@ Element Circuit::addMotor(Node a, Node b, const MotorModel& m, double initialAmp
     Part p{Kind::Motor}; p.a = a; p.b = b; p.motor = m; p.initial = initialAmps; p.initial2 = initialSpeed;
     return add(std::move(p));
 }
-Element Circuit::addGate(GateKind kind, bool invert, Node out, const std::vector<Node>& inputs, double high) {
+Element Circuit::addGate(GateKind kind, bool invert, Node out, const std::vector<Node>& inputs, double high, double delay, bool initiallyOn) {
     if (inputs.empty() || !(high > 0.0)) { fail("A gate needs an input and a high level above zero."); return -1; }
+    if (!(delay >= 0.0) || !std::isfinite(delay)) { fail("A delay cannot be negative."); return -1; }
     Part p{Kind::Gate}; p.a = out; p.gate = kind; p.invert = invert; p.pins = inputs; p.value = high;
+    p.event = delay > 0.0; p.delay = delay; p.initial = initiallyOn ? 1.0 : 0.0;
+    return add(std::move(p));
+}
+Element Circuit::addComparator(Node plus, Node minus, Node out, const ComparatorModel& m, bool initiallyOn) {
+    if (!(m.high > 0.0 && m.delay >= 0.0 && m.hysteresis >= 0.0) || !std::isfinite(m.delay) || !std::isfinite(m.offset)) {
+        fail("A comparator model value is out of range.");
+        return -1;
+    }
+    Part p{Kind::Comparator}; p.a = out; p.b = plus; p.c = minus; p.value = m.high;
+    p.event = true; p.delay = m.delay; p.op.offset = m.offset; p.hysteresis = m.hysteresis; p.initial = initiallyOn ? 1.0 : 0.0;
     return add(std::move(p));
 }
 Element Circuit::addTimer(const std::vector<Node>& pins, bool initiallyOn) {
@@ -160,11 +180,11 @@ bool Circuit::set(Element e, Param param, double value) {
         return true;
     } else if (param == Param::Offset && p.kind == Kind::OpAmp) {
         p.op.offset = value;
-    } else if ((param == Param::Offset || param == Param::Value) && p.kind == Kind::Voltage) {
+    } else if ((param == Param::Offset || param == Param::Value) && (p.kind == Kind::Voltage || p.kind == Kind::Current)) {
         p.wave.offset = value;
-    } else if (param == Param::Amplitude && p.kind == Kind::Voltage) {
+    } else if (param == Param::Amplitude && (p.kind == Kind::Voltage || p.kind == Kind::Current)) {
         p.wave.amplitude = value;
-    } else if (param == Param::Hertz && p.kind == Kind::Voltage && value > 0.0) {
+    } else if (param == Param::Hertz && (p.kind == Kind::Voltage || p.kind == Kind::Current) && value > 0.0) {
         p.wave.hertz = value;
     } else {
         return fail("That element does not have that parameter.");
@@ -191,7 +211,7 @@ double Circuit::nextEdge(double from, double to) const {
     const double margin = 1e-9 * step_;
     double edge = to;
     for (const auto& p : parts_) {
-        if (p.kind != Kind::Voltage || p.wave.kind != Waveform::Square) continue;
+        if ((p.kind != Kind::Voltage && p.kind != Kind::Current) || p.wave.kind != Waveform::Square) continue;
         const double start = std::floor(from * p.wave.hertz);
         for (double k = start; k <= start + 1.0; k += 1.0)
             for (double part : {0.0, p.wave.shape}) {
@@ -279,6 +299,34 @@ void Circuit::switchTimers() {
     restart_ = true;
 }
 
+// What the inputs of a comparator or a delayed gate ask its output to be.
+bool Circuit::asksFor(const Part& p) const {
+    if (p.kind == Kind::Comparator) {
+        const double over = at(p.b - 1) - at(p.c - 1) + p.op.offset, half = 0.5 * p.hysteresis;
+        return p.seen ? over >= -half : over > half;
+    }
+    size_t high = 0;
+    for (Node n : p.pins) high += at(n - 1) > 0.5 * p.value;
+    return (p.gate == GateKind::And ? high == p.pins.size() : p.gate == GateKind::Or ? high > 0 : high % 2 == 1) != p.invert;
+}
+bool Circuit::inputsChange() const {
+    for (const Part& p : parts_)
+        if (p.event && asksFor(p) != p.seen) return true;
+    return false;
+}
+// Changes the outputs that are due by `t`. Only the right-hand side of the equations changes, so the matrix stays.
+bool Circuit::fire(double t) {
+    bool any = false;
+    for (Part& p : parts_) {
+        if (!p.event || p.due > t) continue;
+        p.on = p.seen;
+        p.due = kNever;
+        p.changed = t;
+        any = restart_ = true;
+    }
+    return any;
+}
+
 // Builds the Jacobian and the residual f(x). Every call must stamp the same entries in the same order.
 void Circuit::assemble(Mode mode) {
     std::fill(values_.begin(), values_.end(), 0.0);
@@ -311,6 +359,11 @@ void Circuit::assemble(Mode mode) {
                 linear(p.branch, a, 1.0); linear(p.branch, b, -1.0);
                 residual(p.branch, -source(p.wave));
                 break;
+            case Kind::Current: {
+                const double amps = source(p.wave);
+                residual(a, amps); residual(b, -amps);
+                break;
+            }
             case Kind::Sum:
                 linear(a, p.branch, 1.0);
                 linear(p.branch, a, 1.0);
@@ -419,7 +472,14 @@ void Circuit::assemble(Mode mode) {
                 jacobian(c, b, -q.byGate); jacobian(c, d, -slope); jacobian(c, c, q.byGate + slope);
                 break;
             }
+            case Kind::Comparator:
             case Kind::Gate: {
+                if (p.event) {
+                    linear(a, p.branch, 1.0);
+                    linear(p.branch, a, 1.0); linear(p.branch, p.branch, -kLogicOhms);
+                    residual(p.branch, p.on ? -p.value : 0.0);
+                    break;
+                }
                 // Each input becomes a level from 0 to 1, and the gate is the product form of its truth table.
                 const size_t n = p.pins.size();
                 const auto level = [&](size_t i) { return 0.5 * (1.0 + std::tanh((at(p.pins[i] - 1) / p.value - 0.5) / kGateKnee)); };
@@ -459,16 +519,19 @@ void Circuit::assemble(Mode mode) {
 bool Circuit::prepare() {
     size_ = nodes_ - 1;
     int states = 0;
-    nonlinear_ = junctions_ = false;
+    nonlinear_ = junctions_ = events_ = false;
+    largestFarads_ = 0.0;
     for (Part& p : parts_) {
+        events_ = events_ || p.event;
+        if (p.kind == Kind::Capacitor) largestFarads_ = std::max(largestFarads_, p.value);
         switch (p.kind) {
-            case Kind::Voltage: case Kind::Sum: case Kind::Integral: case Kind::Product: case Kind::OpAmp: case Kind::Inductor: case Kind::Motor: case Kind::Gate:
+            case Kind::Voltage: case Kind::Sum: case Kind::Integral: case Kind::Product: case Kind::OpAmp: case Kind::Inductor: case Kind::Motor: case Kind::Gate: case Kind::Comparator:
                 p.branch = size_++;
                 break;
             default: break;
         }
         if (p.kind == Kind::OpAmp || p.kind == Kind::Motor) p.internal = size_++;
-        if (p.kind == Kind::OpAmp || p.kind == Kind::Product || p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet || p.kind == Kind::Gate) nonlinear_ = true;
+        if (p.kind == Kind::OpAmp || p.kind == Kind::Product || p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet || (p.kind == Kind::Gate && !p.event)) nonlinear_ = true;
         if (p.kind == Kind::Capacitor || p.kind == Kind::Integral || p.kind == Kind::OpAmp || p.kind == Kind::Inductor || p.kind == Kind::Motor) p.state = states++;
         if (p.kind == Kind::Motor) ++states;
         if (p.kind == Kind::Diode || p.kind == Kind::Transistor || p.kind == Kind::Mosfet) junctions_ = true;
@@ -506,12 +569,22 @@ bool Circuit::prepare() {
 bool Circuit::solve(Mode mode) {
     const double key = mode == Mode::Settle ? -1.0 : rate_;
     if (luRate_ != key) luValid_ = false;
+    // The very short steps around a delayed output turn rounding in the voltage of a large capacitor into a current.
+    const double ampTol = kAmpTol + (events_ && mode == Mode::Step ? kRounding * largestFarads_ * rate_ : 0.0);
     double previous = 0.0;
     for (int iteration = 0; iteration < kMaxIterations; ++iteration) {
         assemble(mode);
         ++iterations_;
+        bool helped = false;
         if (!luValid_) {
-            if (!lu_.factor(values_)) return fail("The circuit has no unique solution. Look for a loop of voltage sources or two outputs joined together.");
+            bool factored = lu_.factor(values_);
+            if (!factored && events_) {
+                // On the way to a bridge that a delayed gate has just reversed, every transistor can be off for an
+                // iteration. A little conductance in the matrix alone gets past that. It is never the last iteration.
+                for (int n = 0; n < nodes_ - 1; ++n) values_[static_cast<size_t>(slots_[static_cast<size_t>(n)])] += kFloatingHelp;
+                factored = helped = lu_.factor(values_);
+            }
+            if (!factored) return fail("The circuit has no unique solution. Look for a loop of voltage sources or two outputs joined together.");
             luValid_ = true;
             luRate_ = key;
             ++factorisations_;
@@ -522,12 +595,12 @@ bool Circuit::solve(Mode mode) {
         for (size_t i = 0; i < x_.size(); ++i) {
             const double dx = damping * f_[i];
             x_[i] -= dx;
-            const double tol = (static_cast<int>(i) < nodes_ - 1 ? kVoltTol : kAmpTol) + kRelTol * std::fabs(x_[i]);
+            const double tol = (static_cast<int>(i) < nodes_ - 1 ? kVoltTol : ampTol) + kRelTol * std::fabs(x_[i]);
             worst = std::max(worst, std::fabs(dx) / tol);
             if (!std::isfinite(x_[i])) return fail("The solution did not stay finite.");
         }
-        if (!nonlinear_ || (worst < 1.0 && !limited_)) return true;
-        if (limited_) luValid_ = false;
+        if (!helped && (!nonlinear_ || (worst < 1.0 && !limited_))) return true;
+        if (limited_ || helped) luValid_ = false;
         if (iteration > 0 && worst > 0.1 * previous) luValid_ = false;
         previous = worst;
     }
@@ -562,6 +635,11 @@ bool Circuit::opAmpsJump(double h) const {
     return false;
 }
 
+bool Circuit::halves(double t0, double h, int depth) {
+    if (events_) return span(t0, t0 + 0.5 * h, depth) && span(t0 + 0.5 * h, t0 + h, depth);
+    return advance(t0, 0.5 * h, depth) && advance(t0 + 0.5 * h, 0.5 * h, depth);
+}
+
 // Advances from t0 by h, halving the step if the equations do not converge.
 bool Circuit::advance(double t0, double h, int depth) {
     const std::vector<double> x0 = x_;
@@ -590,25 +668,51 @@ bool Circuit::advance(double t0, double h, int depth) {
             if (ok) finishStage();
         }
     }
-    if (ok && ((timersChange() && h > kEventStep * step_) || opAmpsJump(h))) {
-        // A timer or an op amp switches somewhere in this step. Halve towards the moment it does.
+    const bool changed = ok && events_ && inputsChange();
+    if (ok && ((timersChange() && h > kEventStep * step_) || opAmpsJump(h) || (changed && h > eventStep_))) {
+        // Something switches somewhere in this step. Halve towards the moment it does.
         x_ = x0;
         restart_ = restarted;
-        return advance(t0, 0.5 * h, depth) && advance(t0 + 0.5 * h, 0.5 * h, depth);
+        return halves(t0, h, depth);
     }
     if (ok) {
         y_ = yStage_;
         dy_ = dyStage_;
         restart_ = false;
         if (timersChange()) switchTimers();
+        if (changed) {
+            // An input that another output or a source moved did so at the start of this step.
+            const double when = restarted ? t0 : t0 + h;
+            for (Part& p : parts_) {
+                if (!p.event || asksFor(p) == p.seen) continue;
+                p.seen = !p.seen;
+                p.due = p.seen == p.on ? kNever : when + p.delay;  // inputs that go back in time cancel the change
+            }
+        }
         return true;
     }
     x_ = x0;
     if (depth >= kMaxHalvings) return false;
     restart_ = true;
     const std::string reason = error_;
-    if (advance(t0, 0.5 * h, depth + 1) && advance(t0 + 0.5 * h, 0.5 * h, depth + 1)) return true;
+    if (halves(t0, h, depth + 1)) return true;
     return fail(reason);  // tiny steps fail in ways that say nothing about the cause
+}
+
+// Advances from one time to another, and stops on the way at each moment when a delayed output changes.
+bool Circuit::span(double from, double to, int depth) {
+    // Two moments that differ only by rounding are one. A step between them would be too short to solve.
+    const double together = 1e-3 * eventStep_ + 8.0 * std::numeric_limits<double>::epsilon() * std::fabs(to);
+    for (double t = from; t < to;) {
+        double next = to;
+        // What listens to an output that has just changed answers at once, so the step after it is as short as they come.
+        if (fire(t)) next = std::min(next, t + eventStep_);
+        for (const Part& p : parts_)
+            if (p.event && p.due > t) next = std::min(next, p.due);
+        if (next - t > together && !advance(t, next - t, depth)) return false;
+        t = next;
+    }
+    return true;
 }
 
 bool Circuit::reset(double time) {
@@ -622,10 +726,16 @@ bool Circuit::reset(double time) {
     hasSpare_ = false;
     for (Part& p : parts_) p.noiseNow = 0.0;
     factorisations_ = iterations_ = 0;
+    shortestDelay_ = kNever;
     for (Part& p : parts_) {
         if (p.state >= 0) y_[static_cast<size_t>(p.state)] = p.initial;
         if (p.kind == Kind::Motor) y_[static_cast<size_t>(p.state) + 1] = p.initial2;
         if (p.kind == Kind::Timer) p.on = p.initial != 0.0;
+        if (!p.event) continue;
+        p.on = p.seen = p.initial != 0.0;
+        p.due = kNever;
+        p.changed = time;
+        if (p.delay > 0.0) shortestDelay_ = std::min(shortestDelay_, p.delay);
     }
     sourceTime_ = time;
     edgeProbe_ = time + 1e-6 * step_;
@@ -642,6 +752,15 @@ bool Circuit::reset(double time) {
     for (int pass = 0; pass < 8 && timersChange(); ++pass) {
         switchTimers();
         if (!solve(Mode::Settle)) { ready_ = false; return false; }
+    }
+    // Outputs that follow others settle one at a time, so a latch finds one of its states. A ring that never settles is
+    // left to the run.
+    for (size_t pass = 0; events_ && pass < parts_.size() && inputsChange(); ++pass) {
+        for (Part& p : parts_) {
+            if (!p.event || asksFor(p) == p.seen) continue;
+            p.on = p.seen = !p.seen;
+            if (!solve(Mode::Settle)) { ready_ = false; return false; }
+        }
     }
     for (Part& p : parts_)
         if (p.kind == Kind::OpAmp) y_[static_cast<size_t>(p.state)] = at(p.internal);
@@ -676,14 +795,17 @@ void Circuit::drawNoise() {
 bool Circuit::run(int steps) {
     if (!ready_ && !reset()) return false;
     error_.clear();
+    eventStep_ = std::min(kEventStep * step_, kDelayStep * shortestDelay_);
     for (int i = 0; i < steps; ++i) {
         const double end = origin_ + static_cast<double>(count_ + 1) * step_;
         double t = time_;
         if (noisy_) drawNoise();
         while (t < end) {
             const double next = nextEdge(t, end);
-            if (!advance(t, next - t, 0)) { time_ = t; return false; }
-            if (nextEdge(next - 0.5 * (next - t), next + 1e-6 * step_) <= next) restart_ = true;
+            if (!(events_ ? span(t, next, 0) : advance(t, next - t, 0))) { time_ = t; return false; }
+            // Rounding can put an edge just after this point. That matters where delays count.
+            const double slack = events_ ? 1e-9 * step_ : 0.0;
+            if (nextEdge(next - 0.5 * (next - t), next + 1e-6 * step_) <= next + slack) restart_ = true;
             t = next;
         }
         time_ = end;
@@ -699,6 +821,7 @@ double Circuit::current(Element e) const {
     switch (p.kind) {
         case Kind::Resistor:
         case Kind::Switch: return (at(p.a - 1) - at(p.b - 1)) / p.value;
+        case Kind::Current: return source(p.wave);
         case Kind::Capacitor: return p.value * dy_[static_cast<size_t>(p.state)];
         case Kind::Diode: {
             if (p.c != p.a) return (at(p.a - 1) - at(p.c - 1)) / p.diode.ohms;
@@ -745,7 +868,7 @@ double Circuit::terminal(Element e, int k) const {
             }
         }
         case Kind::OpAmp: return k == 2 ? current(e) : 0.0;
-        case Kind::Sum: case Kind::Integral: case Kind::Product: case Kind::Gate: return k == 0 ? current(e) : 0.0;
+        case Kind::Sum: case Kind::Integral: case Kind::Product: case Kind::Gate: case Kind::Comparator: return k == 0 ? current(e) : 0.0;
         default: return k == 0 ? current(e) : k == 1 ? -current(e) : 0.0;
     }
 }
@@ -754,6 +877,7 @@ double Circuit::state(Element e, int k) const {
     if (!ready_ || e < 0 || e >= static_cast<Element>(parts_.size())) return 0.0;
     const Part& p = parts_[static_cast<size_t>(e)];
     if (p.kind == Kind::Timer) return p.on ? 1.0 : 0.0;
+    if (p.event) return k == 1 ? p.changed : k == 0 && p.on ? 1.0 : 0.0;
     if (p.state < 0 || k < 0 || k > (p.kind == Kind::Motor ? 1 : 0)) return 0.0;
     return y_[static_cast<size_t>(p.state + k)];
 }

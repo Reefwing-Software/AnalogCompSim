@@ -124,6 +124,9 @@ function readBlock(b: Json, name: string, bad: (what: string) => never): BlockVa
   }
 }
 
+/** Seconds. */
+export const LONGEST_DELAY = 1e-3;
+
 /** Checks one part of a schematic. */
 function readPart(q: unknown, bad: (what: string) => never): Part {
   if (!isObject(q)) return bad('a part cannot be read');
@@ -135,11 +138,13 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
   const one = <T extends string | number>(name: string, ...options: T[]) => options.find((o) => o === q[name]) ?? bad(`${id} has no valid ${name}`);
   const point = (v: unknown): [number, number] => (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && Math.abs(n) <= 1e5) ? [v[0], v[1]] : bad(`${id} has no valid position`));
   const placed = { id, from: point(q.from), to: point(q.to) };
+  /** Settings that older files do not have. */
+  const optional = (name: 'tolerance' | 'delay', most: number) => (q[name] === undefined ? {} : { [name]: number(name, 0, most) });
   switch (q.type) {
     case 'wire': case 'ground': case 'output': case 'diode': return { ...placed, type: q.type };
     case 'label': return { ...placed, type: q.type, name: text('name') || bad(`${id} has no name`) };
     case 'text': return { ...placed, type: q.type, text: text('text', q, 120) || bad(`${id} has no words`), size: number('size', 4, 200) };
-    case 'rail': return { ...placed, type: q.type, shape: one('shape', 'constant', 'square', 'sine'), volts: number('volts'), amplitude: number('amplitude'), hertz: above('hertz'), duty: number('duty', 0, 1) };
+    case 'rail': return { ...placed, type: q.type, shape: one('shape', 'constant', 'square', 'sine'), volts: number('volts'), amplitude: number('amplitude'), hertz: above('hertz'), duty: number('duty', 0, 1), ...optional('tolerance', 0.5) };
     case 'input': return { ...placed, type: q.type, on: flag('on'), high: number('high'), low: number('low') };
     case 'led': return { ...placed, type: q.type, colour: one('colour', ...Object.keys(LEDS) as LedColour[]) };
     case 'block': {
@@ -147,19 +152,24 @@ function readPart(q: unknown, bad: (what: string) => never): Part {
       if (!isObject(q.block) || y !== b || Math.abs(a - x) !== 2 * BLOCK_PORTS.half) return bad(`${id} has no valid position`);
       return { ...placed, type: q.type, block: readBlock(q.block, text('name', q.block) || bad(`${id} has no name`), bad) };
     }
-    case 'resistor': return { ...placed, type: q.type, ohms: above('ohms') };
-    case 'capacitor': return { ...placed, type: q.type, farads: above('farads') };
+    case 'resistor': return { ...placed, type: q.type, ohms: above('ohms'), ...optional('tolerance', 0.5) };
+    case 'capacitor': return { ...placed, type: q.type, farads: above('farads'), ...optional('tolerance', 0.5) };
     case 'switch': return { ...placed, type: q.type, name: text('name'), closed: flag('closed'), momentary: flag('momentary'), ...(q.offBoard === true && { offBoard: true }) };
     case 'transistor': return { ...placed, type: q.type, pnp: flag('pnp'), beta: above('beta'), mirror: flag('mirror') };
     case 'mosfet': return { ...placed, type: q.type, pChannel: flag('pChannel'), threshold: number('threshold'), k: above('k'), ohms: number('ohms', 0), mirror: flag('mirror') };
     case 'pot': return { ...placed, type: q.type, name: text('name'), ohms: above('ohms'), position: number('position', 0, 1) };
     case 'gate': {
       const inputs = number('inputs', 1, 8);
-      return { ...placed, type: q.type, kind: one('kind', 'and', 'or', 'xor'), invert: flag('invert'), inputs: Number.isInteger(inputs) ? inputs : bad(`${id} has no valid inputs`), pitch: one('pitch', 8, 16), high: above('high') };
+      return { ...placed, type: q.type, kind: one('kind', 'and', 'or', 'xor'), invert: flag('invert'), inputs: Number.isInteger(inputs) ? inputs : bad(`${id} has no valid inputs`), pitch: one('pitch', 8, 16), high: above('high'), ...optional('delay', LONGEST_DELAY) };
     }
     case 'timer': return { ...placed, type: q.type, pitch: one('pitch', 16, 32), resetPin: flag('resetPin'), groundPin: flag('groundPin') };
     case 'decoder': return { ...placed, type: q.type, high: above('high') };
     case 'opamp': { const high = above('high'); return high <= 15 ? { ...placed, type: q.type, high, mirror: flag('mirror') } : bad(`${id} has no valid high`); }
+    case 'comparator': return {
+      ...placed, type: q.type, high: above('high'), mirror: flag('mirror'), delay: number('delay', 0, LONGEST_DELAY),
+      hysteresis: number('hysteresis', 0, 10), offset: number('offset', 0, 1), overdrive: number('overdrive', 0, 1),
+    };
+    case 'photodiode': return { ...placed, type: q.type, name: text('name'), lit: flag('lit'), amps: number('amps', 0, 0.1), most: number('most', 0, 0.1), dark: number('dark', 0, 0.1) };
     case 'driver': {
       const high = above('high'), limit = above('limit');
       if (high < 3 || limit > 3.5) throw new Error(`${q.id}: a motor driver needs logic of 3 V or more and a limit of 3.5 A or less.`);

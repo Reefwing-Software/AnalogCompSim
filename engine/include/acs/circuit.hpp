@@ -78,6 +78,15 @@ struct MotorModel {
 
 enum class GateKind { And, Or, Xor };
 
+// A comparator with outputs at 0 V and `high`. Its output changes `delay` after the inputs have passed each other by half
+// of `hysteresis`. Inputs draw no current. Bias current and the input range are not modelled.
+struct ComparatorModel {
+    double high = 5.0;        // V
+    double delay = 0.0;       // s
+    double hysteresis = 0.0;  // V, from the point where it switches one way to the point where it switches back
+    double offset = 0.0;      // V, added to the non-inverting input
+};
+
 enum class Param {
     Value = 0,      // ohms, farads, henries, or a DC source's volts
     Closed = 1,     // switch: 0 or 1
@@ -97,15 +106,20 @@ public:
     Element addSwitch(Node a, Node b, bool closed);
     Element addCapacitor(Node a, Node b, double farads, double initialVolts = 0.0);
     Element addVoltage(Node plus, Node minus, const Waveform& wave);
+    // Drives its waveform, in amperes, from `from` through itself to `to`.
+    Element addCurrent(Node from, Node to, const Waveform& wave);
     Element addOpAmp(Node plus, Node minus, Node out, const OpAmpModel& model = {});
     Element addInductor(Node a, Node b, double henries, double initialAmps = 0.0);
     Element addDiode(Node anode, Node cathode, const DiodeModel& model = {});
     Element addTransistor(Node collector, Node base, Node emitter, const TransistorModel& model = {});
     Element addMosfet(Node drain, Node gate, Node source, const MosfetModel& model = {});
     Element addMotor(Node a, Node b, const MotorModel& model = {}, double initialAmps = 0.0, double initialSpeed = 0.0);
-    // Logic gate with outputs at 0 V and `high`, a threshold halfway between, and no delay. An AND with one input
-    // and `invert` set is an inverter. Inputs draw no current.
-    Element addGate(GateKind kind, bool invert, Node out, const std::vector<Node>& inputs, double high = 5.0);
+    // Logic gate with outputs at 0 V and `high`, and a threshold halfway between. An AND with one input and `invert` set is
+    // an inverter. Inputs draw no current. With a `delay` in seconds, the output follows the inputs that much later, and
+    // inputs that go back sooner leave it as it is. `initiallyOn` is where a delayed gate starts if its inputs do not
+    // settle that, as in a latch.
+    Element addGate(GateKind kind, bool invert, Node out, const std::vector<Node>& inputs, double high = 5.0, double delay = 0.0, bool initiallyOn = false);
+    Element addComparator(Node plus, Node minus, Node out, const ComparatorModel& model = {}, bool initiallyOn = false);
     // 555 timer. `pins` are pins 1 to 8 of the package: ground, trigger, output, reset, control, threshold, discharge, supply.
     // The output reaches both supply rails, as a CMOS 555 nearly does and a bipolar one does not.
     Element addTimer(const std::vector<Node>& pins, bool initiallyOn = false);
@@ -130,7 +144,8 @@ public:
     double current(Element e) const;  // from the first node to the second; into the output for blocks and op amps
     double terminal(Element e, int k) const;  // current into the element at its terminal k, in the order of its add function
     // Capacitor voltage, integral value, op amp internal voltage, inductor current, whether a timer is on, or for a motor
-    // its current (k = 0) and its speed in rad/s (k = 1).
+    // its current (k = 0) and its speed in rad/s (k = 1). For a comparator or a delayed gate, whether its output is high
+    // (k = 0) and when that last changed (k = 1), which is the time of the reset until it does.
     double state(Element e, int k = 0) const;
 
     const std::string& error() const { return error_; }
@@ -140,7 +155,8 @@ public:
     long iterations() const { return iterations_; }
 
 private:
-    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral, Product, Inductor, Diode, Transistor, Mosfet, Motor, Gate, Timer };
+    static constexpr double kNever = 1e300;
+    enum class Kind { Resistor, Switch, Capacitor, Voltage, OpAmp, Sum, Integral, Product, Inductor, Diode, Transistor, Mosfet, Motor, Gate, Timer, Current, Comparator };
     struct Part {
         explicit Part(Kind k) : kind(k) {}
         Kind kind;
@@ -158,7 +174,10 @@ private:
         GateKind gate = GateKind::And;
         bool invert = false;
         std::vector<Node> pins;       // gate inputs, or the eight pins of a timer
-        bool on = false;              // timer output
+        bool on = false;              // output of a timer, a comparator or a delayed gate
+        // Comparators and delayed gates: what the inputs ask for, when the output will follow, and when it last changed.
+        bool event = false, seen = false;
+        double delay = 0.0, hysteresis = 0.0, due = kNever, changed = 0.0;
         double v1 = 0.0, v2 = 0.0, v3 = 0.0;  // junction, gate and drain voltages of the last iteration
         Node inner = 0;     // MOSFET drain, inside its resistor
         int branch = -1;    // index of an extra unknown
@@ -176,6 +195,11 @@ private:
     void assemble(Mode mode);
     bool solve(Mode mode);
     bool advance(double t0, double h, int depth);
+    bool halves(double t0, double h, int depth);
+    bool span(double from, double to, int depth);
+    bool asksFor(const Part& p) const;
+    bool inputsChange() const;
+    bool fire(double t);
     void finishStage();
     void drawNoise();
     double gaussian();
@@ -196,14 +220,14 @@ private:
 
     int nodes_ = 1, size_ = 0;
     std::vector<Part> parts_;
-    bool ready_ = false, nonlinear_ = false, junctions_ = false, restart_ = true, limited_ = false;
+    bool ready_ = false, nonlinear_ = false, junctions_ = false, restart_ = true, limited_ = false, events_ = false;
     double step_ = 5e-6, time_ = 0.0, origin_ = 0.0;
     long long count_ = 0;
     std::string error_;
 
     // Dynamic states. Over a stage, dy/dt = rate_ * y + history_[i].
     std::vector<double> y_, dy_, yStage_, dyStage_, history_;
-    double rate_ = 0.0, sourceTime_ = 0.0, edgeProbe_ = 0.0;
+    double rate_ = 0.0, sourceTime_ = 0.0, edgeProbe_ = 0.0, eventStep_ = 0.0, shortestDelay_ = kNever, largestFarads_ = 0.0;
 
     std::vector<double> x_, f_, values_;
     std::vector<std::pair<int, int>> pattern_;

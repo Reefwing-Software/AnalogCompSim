@@ -93,6 +93,8 @@ export function boardProblem(p: Project): string | null {
   const s = p.schematic;
   if (!s) return hasBoard(p) ? null : 'Add a block that has parts first.';
   if (!s.parts.some((q) => !['wire', 'ground', 'label', 'text', 'output', 'input', 'rail', 'block'].includes(q.type)) && !onTwelve(s)) return 'The circuit has no parts to put on a board.';
+  const missing = s.parts.find((q) => q.type === 'comparator' || q.type === 'photodiode');
+  if (missing) return `EasyEDA export has no ${missing.type} yet, and the circuit uses one.`;
   const volts = supplies(s);
   if (volts.length > 1 || volts.some((v) => v < VOLTS[0] || v > VOLTS[1])) return `EasyEDA export needs one supply from ${VOLTS[0]} V to ${VOLTS[1]} V${onTwelve(s) ? ' beside the ±12 V of the blocks' : ''}. This circuit uses ${volts.map((v) => `${v} V`).join(' and ')}.`;
   if (s.parts.some((q) => q.type === 'driver')) {

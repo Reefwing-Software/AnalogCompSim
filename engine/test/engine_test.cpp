@@ -327,6 +327,109 @@ int main() {
             isTrue(kind == GateKind::And ? "AND, all rows" : kind == GateKind::Or ? "OR, all rows" : "XOR, all rows", ok);
         }
 
+    begin("Gates with a delay");
+    {
+        // Three gates in a row after a step in the middle of a time step 500 times longer than a delay.
+        const double delays[] = {6e-9, 6e-9, 5.5e-9};
+        for (const double step : {5e-6, 1e-7, 1e-9}) {
+            Circuit c;
+            const Node in = c.addNode(), high = c.addNode(), out[] = {c.addNode(), c.addNode(), c.addNode()};
+            c.addVoltage(high, 0, dc(3.3));
+            c.addVoltage(in, 0, {Waveform::Square, 0, 3.3, 100e3, 0.25});  // falls at 2.5 us
+            const Element gates[] = {c.addGate(GateKind::And, true, out[0], {in, high, high}, 3.3, delays[0]),
+                                     c.addGate(GateKind::And, true, out[1], {out[0], high, high}, 3.3, delays[1]),
+                                     c.addGate(GateKind::And, false, out[2], {out[1], high}, 3.3, delays[2])};
+            c.setStep(step);
+            c.reset();
+            isTrue("settles through the chain", c.voltage(out[0]) < 0.1 && c.voltage(out[1]) > 3.2 && c.voltage(out[2]) > 3.2);
+            c.run(static_cast<int>(std::lround(5e-6 / step)));
+            double due = 2.5e-6;
+            for (int i = 0; i < 3; ++i) near("each gate adds its own delay, s", c.state(gates[i], 1), due += delays[i], 1e-13);
+        }
+
+        // A ring of three inverters turns over every three delays.
+        Circuit ring;
+        const Node a = ring.addNode(), b = ring.addNode(), d = ring.addNode();
+        const Element first = ring.addGate(GateKind::And, true, a, {d}, 5, 10e-9);
+        ring.addGate(GateKind::And, true, b, {a}, 5, 10e-9);
+        ring.addGate(GateKind::And, true, d, {b}, 5, 10e-9);
+        ring.setStep(1e-9);
+        ring.reset();
+        ring.run(100);
+        const double before = ring.state(first, 1);
+        while (ring.state(first, 1) == before) ring.run(1);
+        near("half a period of a ring, s", ring.state(first, 1) - before, 30e-9, 1e-12);
+
+        // A pulse shorter than the delay is lost, and a longer one comes out as long as it went in.
+        for (const double width : {4e-9, 9e-9}) {
+            Circuit c;
+            const Node in = c.addNode(), q = c.addNode();
+            c.addVoltage(in, 0, {Waveform::Square, 0, 5, 10e6, width * 10e6});
+            const Element gate = c.addGate(GateKind::Or, false, q, {in}, 5, 6e-9);
+            c.setStep(0.5e-9);
+            c.reset(99.5e-9);
+            double rose = 0, fell = 0;
+            for (int i = 0; i < 80; ++i) { c.run(1); (c.state(gate) > 0 ? rose : fell) = c.state(gate, 1); }
+            near("length of the pulse that comes out, s", rose > 0 ? fell - rose : 0, width > 6e-9 ? width : 0, 1e-12);
+        }
+
+        // Two NAND gates that hold each other are a latch.
+        Circuit latch;
+        const Node set = latch.addNode(), clear = latch.addNode(), q = latch.addNode(), nq = latch.addNode();
+        const Element nSet = latch.addVoltage(set, 0, dc(5)), nClear = latch.addVoltage(clear, 0, dc(5));
+        latch.addGate(GateKind::And, true, q, {set, nq}, 5, 4e-9, true);
+        latch.addGate(GateKind::And, true, nq, {clear, q}, 5, 4e-9);
+        latch.reset();
+        near("a latch starts as it is told to, V", latch.voltage(q), 5, 1e-6);
+        const auto pulse = [&](Element input) { latch.set(input, Param::Value, 0); latch.run(1); latch.set(input, Param::Value, 5); latch.run(1); return latch.voltage(q); };
+        near("cleared, V", pulse(nClear), 0, 1e-6);
+        near("set, V", pulse(nSet), 5, 1e-6);
+    }
+
+    begin("Comparator and current source");
+    {
+        // A current into 470 kohm and 100 pF stops, and the voltage falls from 2.35 V to 0.45 V.
+        const double tau = 470e3 * 100e-12, fall = tau * std::log(2.35 / 0.45);
+        for (const double step : {1e-6, 1e-7, 2e-8}) {
+            Circuit c;
+            const Node v = c.addNode(), ref = c.addNode(), out = c.addNode();
+            const Element light = c.addCurrent(0, v, dc(5e-6));
+            c.addResistor(v, 0, 470e3);
+            c.addCapacitor(v, 0, 100e-12, 2.35);
+            c.addVoltage(ref, 0, dc(0.45));
+            ComparatorModel m;
+            m.high = 3.3; m.delay = 55e-9;
+            const Element compare = c.addComparator(v, ref, out, m);
+            c.setStep(step);
+            c.reset();
+            c.run(20);
+            near("holds the voltage of the current, V", c.voltage(v), 2.35, 1e-6);
+            near("output high, V", c.voltage(out), 3.3, 1e-6);
+            const double dark = c.time();
+            c.set(light, Param::Value, 0);
+            while (c.state(compare) > 0 && c.time() < 1e-3) c.run(1);
+            // A step of 1 us is a fiftieth of the time constant, and the rule is of second order.
+            near("falls to the threshold and waits for the delay, s", c.state(compare, 1) - dark, fall + 55e-9, step > 5e-7 ? 1.5e-8 : 2e-10);
+        }
+
+        Circuit c;
+        const Node in = c.addNode(), out = c.addNode();
+        const Element drive = c.addVoltage(in, 0, dc(0));
+        ComparatorModel m;
+        m.hysteresis = 0.2; m.offset = 0.05;
+        c.addComparator(in, 0, out, m);
+        c.reset();
+        const auto level = [&](double v) { c.set(drive, Param::Value, v); c.run(2); return c.voltage(out) > 2.5; };
+        isTrue("hysteresis and offset: low below the upper point", !level(0.04));
+        isTrue("high above it", level(0.06));
+        isTrue("still high above the lower point", level(-0.14));
+        isTrue("low below it", !level(-0.16));
+
+        Circuit bad;
+        const Node n = bad.addNode();
+        isTrue("a negative delay is refused", bad.addGate(GateKind::And, false, n, {n}, 5, -1e-9) < 0);
+    }
+
     begin("555 timer");
     {
         // One-shot: 1 kohm and 10 uF. The trigger is pulled low for 1 ms, and the pulse lasts RC ln 3.

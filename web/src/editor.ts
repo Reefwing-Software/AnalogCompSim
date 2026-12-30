@@ -261,13 +261,14 @@ export class Editor {
     if (p && next !== p) this.setParts(reshape(this.state.project.schematic!.parts, p.id, next!));
   }
   turn() { this.#alter(turned); }
-  flip() { this.#alter((p) => (p.type === 'transistor' || p.type === 'mosfet' || p.type === 'opamp' ? { ...p, mirror: !p.mirror } : p)); }
+  flip() { this.#alter((p) => (p.type === 'transistor' || p.type === 'mosfet' || p.type === 'opamp' || p.type === 'comparator' ? { ...p, mirror: !p.mirror } : p)); }
   swap() { this.#alter(swapped); }
   /** Works a logic input or a switch. That is using the circuit, not changing its design, so it adds no undo step. */
   operate(id: string) {
     const p = this.part(id);
     if (p?.type === 'input') this.#use(id, { on: !p.on });
     if (p?.type === 'switch' && !p.momentary) this.#use(id, { closed: !p.closed });
+    if (p?.type === 'photodiode') this.#use(id, { lit: !p.lit });
   }
   #use(id: string, values: object) { const project = this.#withPart(id, values); this.#show(project, this.edited ? {} : { saved: project }); }
   #pressed: { id: string; time: number } | null = null;

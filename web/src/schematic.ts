@@ -12,22 +12,23 @@ export type Part = Common & (
   /** Words on the drawing, with no ends. `from` is the left of the text, half way up. */
   | { type: 'text'; text: string; size: number }
   /** A supply or signal with one end. A square wave is `volts` ± `amplitude`. */
-  | { type: 'rail'; shape: RailShape; volts: number; amplitude: number; hertz: number; duty: number }
+  | { type: 'rail'; shape: RailShape; volts: number; amplitude: number; hertz: number; duty: number; tolerance?: number }
   /** A logic level that is changed by clicking on it. */
   | { type: 'input'; on: boolean; high: number; low: number }
-  | { type: 'resistor'; ohms: number }
+  /** A `tolerance` is a fraction, such as 0.01. Only the worst case uses it. */
+  | { type: 'resistor'; ohms: number; tolerance?: number }
   | { type: 'led'; colour: LedColour }
   /** An integrator, summer or other block. `from` is midway between its inputs and `to` is its output. */
   | { type: 'block'; block: BlockValues }
-  | { type: 'capacitor'; farads: number }
+  | { type: 'capacitor'; farads: number; tolerance?: number }
   /** `offBoard` is for a switch that joins the board by a cable, such as a sensor. */
   | { type: 'switch'; name: string; closed: boolean; momentary: boolean; offBoard?: boolean }
   | { type: 'transistor'; pnp: boolean; beta: number; mirror: boolean }
   /** The threshold is positive for either channel. `ohms` is in series with the drain. */
   | { type: 'mosfet'; pChannel: boolean; threshold: number; k: number; ohms: number; mirror: boolean }
   | { type: 'pot'; name: string; ohms: number; position: number }
-  /** An inverter is an AND with one input and an inverted output. `pitch` is the distance from the centre to the first input. */
-  | { type: 'gate'; kind: 'and' | 'or' | 'xor'; invert: boolean; inputs: number; pitch: number; high: number }
+  /** An inverter is an AND with one input and an inverted output. `pitch` is the distance from the centre to the first input. A `delay` is in seconds from an input to the output. */
+  | { type: 'gate'; kind: 'and' | 'or' | 'xor'; invert: boolean; inputs: number; pitch: number; high: number; delay?: number }
   | { type: 'timer'; pitch: number; resetPin: boolean; groundPin: boolean }
   /** A 74HC138: `from` is input A0, and the rest is at fixed distances. The output that A2, A1 and A0 choose is low while E is high. */
   | { type: 'decoder'; high: number }
@@ -35,6 +36,14 @@ export type Part = Common & (
   | { type: 'driver'; limit: number; high: number }
   /** Half of an MCP6002: `from` is midway between the inputs and `to` is the output. It runs from ground and `high`. The inverting input is on the left of the line from start to end, or on the right with `mirror`. */
   | { type: 'opamp'; high: number; mirror: boolean }
+  /**
+   * Drawn like an op amp, with a logic level at its output. The output changes `delay` seconds after the inputs have passed
+   * each other by half of `hysteresis` and then by `overdrive`, the volts that a data sheet gives its delay for. `offset`
+   * is the largest input offset, either way. A run has none, and the worst case takes the end that is worse.
+   */
+  | { type: 'comparator'; high: number; mirror: boolean; delay: number; hysteresis: number; offset: number; overdrive: number }
+  /** From anode to cathode. The light drives `amps` out of the anode, or up to `most` in the worst case, and `dark` amperes are left when it is off. */
+  | { type: 'photodiode'; name: string; lit: boolean; amps: number; most: number; dark: number }
   | { type: 'motor'; henries: number; ohms: number; torque: number; emf: number; inertia: number; friction: number }
 );
 export type PartType = Part['type'];
@@ -45,13 +54,13 @@ export type Schematic = { parts: Part[]; step?: number };
 
 export const PART_NAMES: Record<PartType, string> = {
   wire: 'Wire', ground: 'Ground', output: 'Output', diode: 'Diode', led: 'LED', block: 'Block', label: 'Label', rail: 'Supply', input: 'Logic input', resistor: 'Resistor',
-  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor', decoder: 'Decoder', driver: 'Motor driver', opamp: 'Op amp', text: 'Text',
+  capacitor: 'Capacitor', switch: 'Switch', transistor: 'Transistor', mosfet: 'MOSFET', pot: 'Potentiometer', gate: 'Logic gate', timer: '555 timer', motor: 'DC motor', decoder: 'Decoder', driver: 'Motor driver', opamp: 'Op amp', comparator: 'Comparator', photodiode: 'Photodiode', text: 'Text',
 };
 
 /** What the id of a part starts with. */
 export const PREFIX: Record<PartType, string> = {
   wire: 'W', ground: 'GND', output: 'OUT', diode: 'D', led: 'D', block: 'B', label: 'N', rail: 'V', input: 'IN', resistor: 'R', capacitor: 'C',
-  switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M', decoder: 'U', driver: 'U', opamp: 'U', text: 'T',
+  switch: 'S', transistor: 'Q', mosfet: 'Q', pot: 'RV', gate: 'G', timer: 'U', motor: 'M', decoder: 'U', driver: 'U', opamp: 'U', comparator: 'U', photodiode: 'PD', text: 'T',
 };
 /** Models of the MOSFETs that the board uses, from the typical values in the data sheets of the AO3400A and AO3401A. */
 export const MOSFETS = { n: { threshold: 1.05, k: 95, ohms: 0.016 }, p: { threshold: 0.9, k: 36, ohms: 0.039 } } as const;
@@ -61,6 +70,18 @@ export const MOSFETS = { n: { threshold: 1.05, k: 95, ohms: 0.016 }, p: { thresh
  * supply, and its resistance is what the short-circuit current of 23 mA at 5.5 V gives.
  */
 export const opAmpModel = (high: number) => ({ gain: 4e5, bandwidth: 1e6, slew: 0.6e6, maxOut: high - 0.05, minOut: 0.05, offset: 0, outputOhms: 240 });
+
+/**
+ * TLV3201 from the Texas Instruments data sheet (SBOS561C): the largest delay over temperature, given for 20 mV of
+ * overdrive, and the largest offset over temperature. The hysteresis is typical, because there is no limit for it.
+ */
+export const TLV3201 = { delay: 55e-9, hysteresis: 1.2e-3, offset: 4e-3, overdrive: 20e-3 } as const;
+/**
+ * The photodiode of a TCND5000 sensor as a diode (Vishay document 83795): 1 V at 50 mA and 1 nA in the dark, both typical.
+ * The emission coefficient of 2 is an estimate, the most that a junction usually has. It decides how far a strong light
+ * lifts the anode above the cathode.
+ */
+export const PHOTODIODE = { saturation: 1e-9, emission: 2, ohms: 1.7 } as const;
 
 /**
  * LEDs of the KENTO KT-0603 family that the board uses. `volts` is the forward voltage at 5 mA, the middle of the range that
@@ -113,14 +134,14 @@ export const DECODER = { width: 96, height: 112 } as const;
 export const DRIVER = { width: 112, height: 64, above: 32 } as const;
 /** Resistance of each transistor of the DRV8876: typical value from the data sheet. */
 export const DRIVER_OHMS = 0.35;
-/** The ends of a part. A block lists its inputs then its output. An op amp lists its non-inverting input, its inverting input and its output. A motor driver lists enable, direction, motor supply and outputs 1 and 2. A decoder lists A0, A1, A2, E and then outputs 0 to 7. A gate lists its inputs then its output, a transistor its collector, base and emitter, a MOSFET its drain, gate and source, and a timer pins 1 to 8. */
+/** The ends of a part. A block lists its inputs then its output. An op amp or a comparator lists its non-inverting input, its inverting input and its output. A motor driver lists enable, direction, motor supply and outputs 1 and 2. A decoder lists A0, A1, A2, E and then outputs 0 to 7. A gate lists its inputs then its output, a transistor its collector, base and emitter, a MOSFET its drain, gate and source, and a timer pins 1 to 8. */
 export function ends(p: Part): At[] {
   switch (p.type) {
     case 'ground': case 'label': case 'rail': case 'input': case 'output': return [p.from];
     case 'text': return [];
     case 'block': { const { inputs } = BLOCKS[p.block.type], [x, y] = p.from; return [...(inputs === 2 ? [-1, 1].map((k): At => [x, y + k * BLOCK_PORTS.spread]) : inputs ? [p.from] : []), p.to]; }
     case 'gate': return [...(p.inputs === 1 ? [p.from] : inputOffsets(p).map((across) => offset(p, 0, across))), p.to];
-    case 'opamp': { const side = p.mirror ? -16 : 16; return [offset(p, 0, -side), offset(p, 0, side), p.to]; }
+    case 'opamp': case 'comparator': { const side = p.mirror ? -16 : 16; return [offset(p, 0, -side), offset(p, 0, side), p.to]; }
     case 'transistor': case 'mosfet': {
       const reversed = p.type === 'mosfet' ? p.pChannel : p.pnp;
       const length = lengthOf(p), [dx, dy] = [p.to[0] - p.from[0], p.to[1] - p.from[1]];
@@ -215,6 +236,10 @@ export const railWave = (p: PartOf<'rail'>): Wave => (p.shape === 'constant' ? {
     : { kind: 'square', offset: p.volts - p.amplitude, amplitude: 2 * p.amplitude, hertz: p.hertz, duty: p.duty });
 export const potOhms = (p: PartOf<'pot'>) => [Math.max(1, p.ohms * p.position), Math.max(1, p.ohms * (1 - p.position))] as const;
 
+/** The element that stands for the light on a photodiode. */
+export const lightOf = (id: string) => `${id}.light`;
+export const photocurrent = (p: PartOf<'photodiode'>) => (p.lit ? p.amps : p.dark);
+
 /** Seconds. A large circuit takes a longer step, so that it can run as fast as a small one. */
 const STEP = 5e-6;
 export const LONG_STEP = 10e-6, LARGE = 100;
@@ -241,12 +266,20 @@ export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Cir
         break;
       }
       case 'gate':
-        elements.push({ id, type: 'gate', kind: p.kind, invert: p.invert, out: n.at(-1)!, inputs: n.slice(0, -1), high: p.high });
+        elements.push({ id, type: 'gate', kind: p.kind, invert: p.invert, out: n.at(-1)!, inputs: n.slice(0, -1), high: p.high, ...(p.delay && { delay: p.delay }) });
         terminals.push({ point: p.to, element: id, k: 0 });
         break;
       case 'opamp':
         elements.push({ id, type: 'opamp', plus: n[0], minus: n[1], out: n[2], model: opAmpModel(p.high) });
         terminals.push({ point: p.to, element: id, k: 2 });
+        break;
+      case 'comparator':
+        elements.push({ id, type: 'comparator', plus: n[0], minus: n[1], out: n[2], high: p.high, delay: p.delay, hysteresis: p.hysteresis + 2 * p.overdrive });
+        terminals.push({ point: p.to, element: id, k: 0 });
+        break;
+      case 'photodiode':
+        add({ id, type: 'diode', nodes: two, model: PHOTODIODE });
+        add({ id: lightOf(id), type: 'current', nodes: [n[1], n[0]], wave: { kind: 'dc', offset: photocurrent(p) } }, [points[1], points[0]]);
         break;
       case 'decoder': {
         // Three inverters, and a NAND for each output.
@@ -283,8 +316,8 @@ export function schematicCircuit(s: Schematic, nets = netsOf(s)): { circuit: Cir
       default: break; // wires, labels, grounds and outputs only join nets, and `blockElements` makes blocks
     }
   }
-  // The input of an op amp or a block that nothing drives has no voltage of its own. It reads 0 V.
-  const reads = (p: Part, i: number) => (p.type === 'opamp' && i < 2) || (p.type === 'block' && blockInput(p, i)), used = s.parts.filter((p) => !['wire', 'label', 'output'].includes(p.type));
+  // The input of an op amp, a comparator or a block that nothing drives has no voltage of its own. It reads 0 V.
+  const reads = (p: Part, i: number) => ((p.type === 'opamp' || p.type === 'comparator') && i < 2) || (p.type === 'block' && blockInput(p, i)), used = s.parts.filter((p) => !['wire', 'label', 'output'].includes(p.type));
   const netsWhere = (keep: (p: Part, i: number) => boolean) => new Set(used.flatMap((p) => ends(p).filter((_, i) => keep(p, i)).map((e) => nets.at(e)!)));
   const driven = netsWhere((p, i) => !reads(p, i));
   for (const n of netsWhere(reads)) if (n !== 'gnd' && !driven.has(n)) elements.push({ id: `open ${n}`, type: 'resistor', nodes: [n, 'gnd'], ohms: 1 });
@@ -397,7 +430,7 @@ export function partAt({ parts }: Schematic, p: Point): Part | undefined {
     if (q.type === 'driver') { const [x, y] = q.from; return p.x > x + 8 && p.x < x + DRIVER.width - 8 && p.y > y - 16 && p.y < y + DRIVER.height + 16 ? 0 : Infinity; }
     if (q.type === 'timer') { const [x, y] = q.from, w = 4 * q.pitch; return p.x > x + 8 && p.x < x + w - 8 && p.y > y - 8 && p.y < y + w + 8 ? 0 : Infinity; }
     if (q.type === 'pot') { const [a, b] = ends(q); return toSegment(p, a, b) - 6; }
-    const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'opamp' || q.type === 'motor' || q.type === 'transistor' || q.type === 'mosfet' ? 10 : 6;
+    const slack = q.type === 'wire' ? 0 : q.type === 'input' ? 8 : q.type === 'gate' || q.type === 'opamp' || q.type === 'comparator' || q.type === 'photodiode' || q.type === 'motor' || q.type === 'transistor' || q.type === 'mosfet' ? 10 : 6;
     return toSegment(p, q.from, q.to) - slack;
   };
   const nearest = (list: Part[]) => list.map((q) => [q, reach(q)] as const).filter(([, d]) => d < 5).sort((a, b) => a[1] - b[1])[0]?.[0];
@@ -406,13 +439,13 @@ export function partAt({ parts }: Schematic, p: Point): Part | undefined {
 
 /** Where a part is probed: its output if it has one, or else its first end that is not grounded. */
 export function probeNet(p: Part, nets: Nets): string | undefined {
-  const points = ends(p), first = p.type === 'gate' || p.type === 'opamp' || p.type === 'block' ? points.at(-1)! : p.type === 'timer' ? points[2] : p.type === 'decoder' ? points[4] : p.type === 'driver' ? points[3] : undefined;
+  const points = ends(p), first = p.type === 'gate' || p.type === 'opamp' || p.type === 'comparator' || p.type === 'block' ? points.at(-1)! : p.type === 'timer' ? points[2] : p.type === 'decoder' ? points[4] : p.type === 'driver' ? points[3] : undefined;
   return (first ? [first] : points).map((e) => nets.at(e)).find((n) => n && n !== 'gnd');
 }
 
 /** What a person would call a part: its own name, the label on its net, or its id. */
 export function titleOf(p: Part, nets: Nets): string {
-  if ((p.type === 'switch' || p.type === 'pot' || p.type === 'label') && p.name) return p.name;
+  if ((p.type === 'switch' || p.type === 'pot' || p.type === 'label' || p.type === 'photodiode') && p.name) return p.name;
   if (p.type === 'text') return p.text;
   if (p.type === 'block') return p.block.name;
   if (p.type === 'switch' && p.momentary) return 'Push button';
@@ -424,8 +457,8 @@ export const pinName = (p: Part, i: number): string => (p.type === 'timer' ? ['g
   : p.type === 'decoder' ? ['input A0', 'input A1', 'input A2', 'enable'][i] ?? `output ${i - 4}`
   : p.type === 'driver' ? ['enable', 'direction', 'motor supply', 'output 1', 'output 2'][i]
   : p.type === 'block' ? (!blockInput(p, i) ? 'output' : BLOCKS[p.block.type].inputs === 2 ? `input ${'AB'[i]}` : 'input')
-  : p.type === 'led' || p.type === 'diode' ? ['anode', 'cathode'][i]
-  : p.type === 'opamp' ? ['input +', 'input −', 'output'][i]
+  : p.type === 'led' || p.type === 'diode' || p.type === 'photodiode' ? ['anode', 'cathode'][i]
+  : p.type === 'opamp' || p.type === 'comparator' ? ['input +', 'input −', 'output'][i]
   : p.type === 'transistor' ? ['collector', 'base', 'emitter'][i] : p.type === 'mosfet' ? ['drain', 'gate', 'source'][i]
     : p.type === 'gate' ? (i === p.inputs ? 'output' : `input ${i + 1}`) : p.type === 'pot' && i === 2 ? 'wiper' : `end ${i + 1}`);
 /** Name of a net for the scope. */
@@ -436,7 +469,7 @@ export function netTitle(s: Schematic, net: string): string {
   if (block) return titleOf(block, nets);
   if (at('output')) return 'Output';
   if (at('rail')) return 'Supply';
-  const order: PartType[] = ['timer', 'opamp', 'transistor', 'mosfet', 'gate', 'decoder', 'driver', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
+  const order: PartType[] = ['timer', 'opamp', 'comparator', 'transistor', 'mosfet', 'gate', 'decoder', 'driver', 'motor'], rank = (p: Part) => { const i = order.indexOf(p.type); return i < 0 ? order.length : i; };
   const touching = [...s.parts].sort((a, b) => rank(a) - rank(b)).flatMap((p) => (p.type === 'wire' ? [] : ends(p).map((e, i) => [p, e, i] as const))).find(([, e]) => nets.at(e) === net);
   if (!touching) return net;
   const [p, , i] = touching;

@@ -22,12 +22,12 @@ export function toNgspice(sim, { stop, step, options = 'reltol=1e-6 abstol=1e-13
       case 'resistor': lines.push(`R${i} ${node(e.nodes[0])} ${node(e.nodes[1])} ${e.ohms}`); break;
       case 'switch': lines.push(`R${i} ${node(e.nodes[0])} ${node(e.nodes[1])} ${e.closed ? 0.1 : 1e9}`); break;
       case 'capacitor': lines.push(`C${i} ${node(e.nodes[0])} ${node(e.nodes[1])} ${e.farads} ic=${sim.state(e.id)}`); break;
-      case 'voltage': {
+      case 'voltage': case 'current': {
         const w = e.wave, off = w.offset ?? 0, amp = w.amplitude ?? 0, period = 1 / (w.hertz || 1);
         const wave = w.kind === 'dc' ? `DC ${off}`
           : w.kind === 'sine' ? `SIN(${off} ${amp} ${w.hertz} 0 0 ${((w.phase ?? 0) * 180) / Math.PI})`
             : `PULSE(${off + amp} ${off} ${(w.duty ?? 0.5) * period} 1n 1n ${(1 - (w.duty ?? 0.5)) * period} ${period})`;
-        lines.push(`V${i} ${node(e.nodes[0])} ${node(e.nodes[1])} ${wave}`);
+        lines.push(`${e.type === 'voltage' ? 'V' : 'I'}${i} ${node(e.nodes[0])} ${node(e.nodes[1])} ${wave}`);
         break;
       }
       case 'inductor': lines.push(`L${i} ${node(e.nodes[0])} ${node(e.nodes[1])} ${e.henries} ic=${sim.state(e.id)}`); break;

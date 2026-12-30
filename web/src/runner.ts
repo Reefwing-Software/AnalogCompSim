@@ -1,10 +1,10 @@
 // Runs a project on the live engine twice, as ideal equations and as components, and records the results.
-import type { Engine, Level, Simulation } from '../../engine/js/engine.mjs';
+import type { Engine, Level, PrimitiveElement, Simulation } from '../../engine/js/engine.mjs';
 import { STEP, blockElements, blockNoise, nodeOf, toCircuit } from './circuit';
 import { USUAL, withNoise } from './conditions';
 import { NOISE_DENSITY } from './parts';
 import type { Project } from './project';
-import { LARGE, LONG_STEP, type Nets, type Part, type Terminal, blockNets, blockTerminals, blocksOf, carryNets, ends, hasSource, netsOf, potOhms, schematicCircuit, wireCurrents } from './schematic';
+import { LARGE, LONG_STEP, type Nets, type Part, type Terminal, blockNets, blockTerminals, blocksOf, carryNets, ends, hasSource, lightOf, netsOf, photocurrent, potOhms, schematicCircuit, wireCurrents } from './schematic';
 
 /** Seconds of circuit time between recorded points. */
 export const SAMPLE = 50e-6;
@@ -171,6 +171,13 @@ export class Runner implements Run {
   }
 }
 
+/** Starts an element from where it is in another simulation. */
+export function resume(e: PrimitiveElement, was: Simulation) {
+  if (e.type === 'capacitor' || e.type === 'motor' || e.type === 'integral') e.initial = was.state(e.id);
+  if (e.type === 'motor') e.initialSpeed = was.state(e.id, 1);
+  if (e.type === 'timer' || e.type === 'comparator' || (e.type === 'gate' && e.delay)) e.initial = was.state(e.id) > 0;
+}
+
 /** What a drawing of a circuit shows of its run. */
 export type Readings = Pick<SchematicRunner, 'project' | 'voltage' | 'current' | 'speed' | 'wires'>;
 /** The readings of a circuit, for a drawing of it with an edit that is not finished. */
@@ -206,6 +213,8 @@ export class SchematicRunner implements Run {
   get time() { return this.rows.at(-1)?.t ?? 0; }
   get project() { return this.#project; }
   get nets() { return this.#nets; }
+  /** The simulation of the components, or null if the circuit cannot be solved. */
+  get simulation() { return this.#sims?.component ?? null; }
 
   restart() {
     this.rows = [];
@@ -240,11 +249,12 @@ export class SchematicRunner implements Run {
     });
   }
   #operate(from: Part, to: Part): boolean {
-    const rest = (p: Part) => JSON.stringify({ ...p, on: 0, closed: 0, position: 0 });
+    const rest = (p: Part) => JSON.stringify({ ...p, on: 0, closed: 0, position: 0, lit: 0 });
     if (from.id !== to.id || rest(from) !== rest(to)) return false;
     for (const sim of new Set(LEVELS.map((level) => this.#sims![level]))) {
       if (to.type === 'input') sim.set(to.id, 'value', to.on ? to.high : to.low);
       else if (to.type === 'switch') sim.set(to.id, 'closed', to.closed ? 1 : 0);
+      else if (to.type === 'photodiode') sim.set(lightOf(to.id), 'value', photocurrent(to));
       else if (to.type === 'pot') potOhms(to).forEach((ohms, i) => sim.set(`${to.id}.${'ab'[i]}`, 'value', ohms));
     }
     return true;
@@ -289,12 +299,7 @@ export class SchematicRunner implements Run {
         const drawn = circuit.elements.map((e) => ({ ...e })), elements = [...withNoise(drawn, level === 'ideal' ? USUAL : conditions, () => NOISE_DENSITY.MCP6002), ...(level === 'ideal' ? inside[k] : withNoise(inside[k], conditions, blockNoise(blocks)))];
         const was = before?.[level], known = new Set(was?.circuit.elements.map((e) => `${e.type} ${e.id}`));
         if (was)
-          for (const e of elements) {
-            if (!known.has(`${e.type} ${e.id}`) || fresh.has(e.id.split('.')[0])) continue; // added since, or starting again
-            if (e.type === 'capacitor' || e.type === 'motor' || e.type === 'integral') e.initial = was.state(e.id);
-            if (e.type === 'motor') e.initialSpeed = was.state(e.id, 1);
-            if (e.type === 'timer') e.initial = was.state(e.id) > 0;
-          }
+          for (const e of elements) if (known.has(`${e.type} ${e.id}`) && !fresh.has(e.id.split('.')[0])) resume(e, was); // unless added since, or starting again
         made.push(this.#engine.simulate({ ...circuit, step, elements, startTime, seed: this.#project.partSet + 1 }));
       });
       const sims = { ideal: made[0], component: made.at(-1)! };

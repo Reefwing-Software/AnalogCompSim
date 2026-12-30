@@ -80,7 +80,7 @@ export function without(p: Project, ids: string[]): Project {
 function drives(p: Part): number[] {
   switch (p.type) {
     case 'rail': case 'input': case 'ground': return [0];
-    case 'gate': case 'opamp': case 'block': return [ends(p).length - 1];
+    case 'gate': case 'opamp': case 'comparator': case 'block': return [ends(p).length - 1];
     case 'timer': return [2];
     case 'decoder': return [4, 5, 6, 7, 8, 9, 10, 11];
     case 'driver': return [3, 4];
@@ -88,7 +88,7 @@ function drives(p: Part): number[] {
   }
 }
 /** Whether an end only reads its net. */
-const reads = (p: Part, i: number) => p.type === 'output' || (p.type === 'mosfet' && i === 1) || (p.type === 'timer' && i !== 6 && i !== 2) || (['gate', 'opamp', 'block', 'decoder', 'driver'].includes(p.type) && !drives(p).includes(i));
+const reads = (p: Part, i: number) => p.type === 'output' || (p.type === 'mosfet' && i === 1) || (p.type === 'timer' && i !== 6 && i !== 2) || (['gate', 'opamp', 'comparator', 'block', 'decoder', 'driver'].includes(p.type) && !drives(p).includes(i));
 /**
  * The names of labels that bring in a signal from parts that are not chosen, such as a supply elsewhere in the circuit.
  * If nothing drives the net directly, as at a capacitor, the signal is made by whatever is joined to it.

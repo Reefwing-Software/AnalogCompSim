@@ -280,6 +280,31 @@ test('shows and saves a truth table', async ({ page }) => {
   expect((await readFile(await (await download).path(), 'utf8')).split('\n')[0]).toContain('D3,D2,D1,D0');
 });
 
+test('times an answer with typical and worst parts, and saves the traces', async ({ page }) => {
+  await example(page, 'Reflex shield, revision 2');
+  await page.getByRole('button', { name: 'Delay', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delay' }), find = dialog.getByRole('button', { name: 'Find the worst case' });
+  await expect(dialog.getByLabel('Change')).toHaveValue(/.+/);
+  // The motors are off until START is pressed, so their enables have nothing to answer.
+  await expect(dialog.getByLabel('Time')).toHaveValue('EN_L');
+  await find.click();
+  await expect(dialog.getByRole('alert')).toContainText('EN_L does not change for good');
+  await dialog.getByLabel('Time').selectOption('FLOOR_FL');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await find.click();
+  await expect(dialog.getByRole('status')).toContainText('results of a simulation', { timeout: 30_000 });
+  const delays = (await dialog.locator('dd').allTextContents()).map(parseFloat);
+  expect(delays).toHaveLength(4);
+  const [typical, worst, soonest, random] = delays;
+  expect(soonest).toBeLessThan(typical);
+  expect(typical).toBeLessThan(worst);
+  expect(random).toBeLessThan(worst);
+  await expect(dialog.getByRole('img')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Save as CSV' }).click();
+  expect((await readFile(await (await download).path(), 'utf8')).split('\n')[0]).toContain('FLOOR_FL (V) simulated worst case');
+});
+
 test('opens a Falstad file, and names a part it does not have', async ({ page }) => {
   const open = (text: string) => page.getByLabel('Project file').setInputFiles({ name: 'my_divider.txt', mimeType: 'text/plain', buffer: Buffer.from(text) });
   const divider = '$ 1 0.000005 10 50 5 43\nR 0 0 0 -32 0 0 40 5 0 0 0.5\nr 0 0 0 64 0 1000\nr 0 64 0 128 0 1000\ng 0 128 0 144 0 0\n';

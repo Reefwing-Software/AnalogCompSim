@@ -2,7 +2,7 @@
 import { engineering } from './circuit';
 import { FONT, Flow, type Pen, disc, dots, drawBlock, label, line, voltageColour, volts } from './draw';
 import type { Readings, SchematicRunner } from './runner';
-import { DECODER, DRIVER, LEDS, type Part, type PartOf, type Schematic, blockInput, blockOf, blocksOf, endUsed, ends, inputOffsets, lengthOf, textBox } from './schematic';
+import { DECODER, DRIVER, LEDS, type Part, type PartOf, type Schematic, blockInput, blockOf, blocksOf, endUsed, ends, inputOffsets, lengthOf, photocurrent, textBox } from './schematic';
 import type { Theme } from './theme';
 
 type XY = readonly [number, number];
@@ -166,6 +166,20 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: 
       moving(12);
       break;
     }
+    case 'photodiode': {
+      along(() => {
+        const a = leads(12);
+        g.fillStyle = t.fill; g.strokeStyle = t.ink;
+        g.beginPath(); g.moveTo(a, -7); g.lineTo(a + 11, 0); g.lineTo(a, 7); g.closePath(); g.fill(); g.stroke();
+        stroke(colours[1], [a + 12, -7], [a + 12, 7]);
+        // Two arrows for the light, which are bright while it is on.
+        g.lineWidth = p.lit ? 2 : 1.2; g.strokeStyle = p.lit ? t.select : t.dim;
+        for (const k of [0, 6]) { line(g, [[a - 2 + k, -18], [a + 3 + k, -11]]); line(g, [[a - 0.6 + k, -11.8], [a + 3 + k, -11], [a + 3 + k, -14.6]]); }
+        g.lineWidth = STROKE;
+      });
+      beside(p.name || p.id, 12);
+      break;
+    }
     case 'switch':
       along(() => { const a = leads(26); stroke(colours[0], [a, 0], p.closed ? [a + 26, 0] : [a + 23, -12]); g.fillStyle = colours[0]; disc(g, a, 0, 2.8); g.fillStyle = colours[1]; disc(g, a + 26, 0, 2.8); });
       moving(26);
@@ -220,7 +234,7 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: 
       break;
     }
     case 'gate': drawGate(g, p, t, colours, along, length); break;
-    case 'opamp': {
+    case 'opamp': case 'comparator': {
       const a = (length - 44) / 2, h = 26, side = p.mirror ? -1 : 1;
       along(() => {
         stroke(colours[0], [0, side * 16], [a, side * 16]); stroke(colours[1], [0, -side * 16], [a, -side * 16]); stroke(colours[2], [a + 44, 0], [length, 0]);
@@ -229,6 +243,8 @@ function drawPart(g: Pen, p: Exclude<Part, { type: 'wire' }>, run: Readings, t: 
         g.lineWidth = 1.4;
         for (const v of [-side, side]) line(g, [[a + 5, v * 14], [a + 12, v * 14]]);
         line(g, [[a + 8.5, side * 14 - 3.5], [a + 8.5, side * 14 + 3.5]]);
+        // A step, for an output that is high or low.
+        if (p.type === 'comparator') line(g, [[a + 11, 4], [a + 18, 4], [a + 18, -4], [a + 25, -4]]);
         g.lineWidth = STROKE;
       });
       break;
@@ -317,7 +333,8 @@ export function reading(p: Part, run: SchematicRunner): string {
     case 'mosfet': return `${volts(v[0] - v[2])} from drain to source, ${engineering(run.current(p.id), 'A')} into the drain, ${engineering(Math.abs((v[0] - v[2]) * run.current(p.id)), 'W')} of heat.`;
     case 'gate': return `Output ${volts(v.at(-1)!)}.`;
     case 'block': return `Output ${volts(v.at(-1)!)}.`;
-    case 'opamp': return `Output ${volts(v[2])}, with ${volts(v[0] - v[1])} between its inputs.`;
+    case 'photodiode': return `${volts(v[0] - v[1])} from anode to cathode. The light ${p.lit ? 'is on and' : 'is off, and'} drives ${engineering(photocurrent(p), 'A')}.`;
+    case 'opamp': case 'comparator': return `Output ${volts(v[2])}, with ${volts(v[0] - v[1])} between its inputs.`;
     case 'decoder': { const low = v.slice(4).findIndex((u) => u < p.high / 2); return low < 0 ? 'Every output is high.' : `Output ${low} is low.`; }
     case 'driver': return v[0] < p.high / 2 ? 'Braking.' : `${v[1] > p.high / 2 ? 'Forward' : 'Reverse'}, ${volts(v[3] - v[4])} across the motor.`;
     case 'timer': return `Output ${volts(v[2])}.`;
