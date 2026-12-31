@@ -676,14 +676,15 @@ test('keeps circuits in the browser, and opens and deletes them', async ({ page 
   await expect(state).toHaveText('Edited');
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(state).toHaveText('Saved');
-  await menu(page, 'File', 'Save a copy');
-  await expect(page.getByLabel('Circuit name')).toHaveValue('My oscillator copy');
+  await example(page, 'Leaky integrator');
+  await page.keyboard.press('Control+s');
+  await expect(state).toHaveText('Saved');
 
   await example(page, 'Reflex bus');
   await expect(state).toHaveText('Not saved');
   await page.keyboard.press('Control+o');
   await expect(gallery.locator('.card')).toHaveCount(2);
-  await gallery.getByRole('button', { name: 'Delete My oscillator copy' }).click();
+  await gallery.getByRole('button', { name: 'Delete Leaky integrator' }).click();
   await expect(gallery.locator('.card')).toHaveCount(1);
   await gallery.locator('.card button').first().click();
   await expect(page.getByLabel('Circuit name')).toHaveValue('My oscillator');
@@ -713,17 +714,17 @@ test('says what Save and Save as file did, for an opened file without changes an
   await expect(said).toBeEmpty({ timeout: 10_000 });
 });
 
-test('says so when Save a copy worked and when Save could not', async ({ page }) => {
+test('says so when Save could not', async ({ page }) => {
   const said = page.locator('#messages').getByRole('status');
-  await menu(page, 'File', 'Save a copy');
-  await expect(said).toHaveText('Saved Damped oscillator copy in this browser. To find it, use File, Open.');
+  await menu(page, 'File', /^Save (Ctrl|⌘)/);
+  await expect(said).toContainText('Saved Damped oscillator in this browser.');
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('', 'QuotaExceededError'); }; });
   await menu(page, 'File', /^Save (Ctrl|⌘)/);
   await expect(page.getByRole('alert')).toContainText('There is no room to keep the circuit in this browser. Use File, Save as file.');
   await expect(said).toBeEmpty();
 });
 
-test('Save as file asks where, if the browser can', async ({ page }) => {
+test('Save as file and Save a copy ask where, if the browser can', async ({ page }) => {
   const said = page.locator('#messages').getByRole('status'), downloads: string[] = [];
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
   const answer = (how: 'choose' | 'cancel' | 'refuse' | 'fail') => page.evaluate((h) => {
@@ -742,7 +743,15 @@ test('Save as file asks where, if the browser can', async ({ page }) => {
   await answer('choose');
   await menu(page, 'File', /^Save as file/);
   await expect(said).toHaveText('Saved mine.acsim.');
-  expect(JSON.parse(await page.evaluate(() => (window as typeof window & { written?: string }).written!)).name).toBe('Damped oscillator');
+  const written = async () => JSON.parse(await page.evaluate(() => (window as typeof window & { written?: string }).written!)).name;
+  expect(await written()).toBe('Damped oscillator');
+  // A copy asks too. It leaves the original open and as it was.
+  await menu(page, 'File', 'Save a copy');
+  await expect(said).toHaveText('Saved mine.acsim. The original stays open.');
+  expect(await written()).toBe('Damped oscillator copy');
+  expect(await page.evaluate(() => (window as typeof window & { asked?: object }).asked)).toMatchObject({ suggestedName: 'damped-oscillator-copy.acsim', startIn: 'downloads' });
+  await expect(page.getByLabel('Circuit name')).toHaveValue('Damped oscillator');
+  await expect(page.locator('.state')).toHaveText('Not saved');
   await answer('fail');
   await menu(page, 'File', /^Save as file/);
   await expect(page.getByRole('alert')).toContainText('The file was not saved.');
@@ -751,6 +760,9 @@ test('Save as file asks where, if the browser can', async ({ page }) => {
   await answer('refuse');
   await menu(page, 'File', /^Save as file/);
   await expect.poll(() => downloads).toEqual(['damped-oscillator.acsim']);
+  await menu(page, 'File', 'Save a copy');
+  await expect.poll(() => downloads).toEqual(['damped-oscillator.acsim', 'damped-oscillator-copy.acsim']);
+  await expect(said).toHaveText("Sent damped-oscillator-copy.acsim to your browser's downloads. The original stays open.");
 });
 
 test('opens the gallery again at once after it closes', async ({ page }) => {

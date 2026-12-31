@@ -371,33 +371,33 @@ export class Editor {
   }
   #failed(notice: string) { this.set({ notice, done: null }); }
   get edited() { return this.state.project !== this.state.saved; }
-  /** Saves to the file the circuit came from, or else keeps it in this browser or app. A copy gets a name and a place of its own. */
-  save(copy = false) {
-    const { file, project: current } = this.state;
-    if (file && !copy) {
-      desktop!.write(file, serialise(current)).then(
-        () => { if (this.state.file === file) { this.set({ saved: current }); this.#tell(`Saved to ${baseName(file)}.`); } },
+  /** Saves to the file the circuit came from, or else keeps it in this browser or app. */
+  save() {
+    const { file, project } = this.state;
+    if (file) {
+      desktop!.write(file, serialise(project)).then(
+        () => { if (this.state.file === file) { this.set({ saved: project }); this.#tell(`Saved to ${baseName(file)}.`); } },
         () => this.#failed(`${baseName(file)} could not be saved. Use File, Save as file.`),
       );
       return;
     }
-    const project = copy ? { ...this.state.project, name: `${this.state.project.name.slice(0, 35)} copy` } : this.state.project;
     try {
-      const doc = keep(project, copy ? null : this.state.doc);
-      if (copy) this.change(project);
+      const doc = keep(project, this.state.doc);
       this.set({ doc, file: null, saved: project });
       setHome({ doc, file: null });
       this.#remember('kept', doc, project.name);
       this.#tell(`Saved ${project.name} ${HERE}. To find it, use File, Open.`);
     } catch { this.#failed(`There is no room to keep the circuit ${HERE}. Use File, Save as file.`); }
   }
-  /** Saves a file that anyone can open. Returns its name, or null if it was not saved. In the desktop app, Save goes to that file from then on, unless it is a file to share. */
-  async download(follow = true): Promise<string | null> {
-    const { project } = this.state, name = `${fileName(project)}${EXTENSION}`, text = serialise(project);
+  /** Saves a file that anyone can open. Returns its name, or null if it was not saved. In the desktop app, Save goes to that file from then on, unless it is a file to share or a copy. A copy gets a name of its own, and the original stays open. */
+  async download(what: 'circuit' | 'copy' | 'share' = 'circuit'): Promise<string | null> {
+    const { project: open } = this.state, project = what === 'copy' ? { ...open, name: `${open.name.slice(0, 35)} copy` } : open;
+    const follow = what === 'circuit', tell = (text: string) => { if (what !== 'share') this.#tell(what === 'copy' ? `${text} The original stays open.` : text); };
+    const name = `${fileName(project)}${EXTENSION}`, text = serialise(project);
     try {
       if (!desktop) {
         const to = await saveFileAs(name, new Blob([text], { type: 'application/json' }));
-        if (to && follow) this.#tell(to.chosen ? `Saved ${to.name}.` : `Sent ${to.name} to your browser's downloads.`);
+        if (to) tell(to.chosen ? `Saved ${to.name}.` : `Sent ${to.name} to your browser's downloads.`);
         return to && to.name;
       }
       const path = await desktop.save(name, new TextEncoder().encode(text));
@@ -406,7 +406,7 @@ export class Editor {
         setHome({ doc: null, file: path });
       }
       if (path) this.#remember('file', path, baseName(path));
-      if (path && follow) this.#tell(`Saved to ${baseName(path)}.`);
+      if (path) tell(`Saved to ${baseName(path)}.`);
       return path && baseName(path);
     } catch { this.#failed('The file was not saved.'); return null; }
   }
