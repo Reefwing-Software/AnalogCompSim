@@ -753,6 +753,20 @@ test('Save as file asks where, if the browser can', async ({ page }) => {
   await expect.poll(() => downloads).toEqual(['damped-oscillator.acsim']);
 });
 
+test('opens the gallery again at once after it closes', async ({ page }) => {
+  const gallery = page.getByRole('dialog', { name: 'Open a circuit' });
+  await page.keyboard.press('Control+o');
+  await expect(gallery).toBeVisible();
+  // The browser reports the closing of a dialog a moment later. A shortcut pressed before that must still count.
+  await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('dialog .card button')!.click();
+    await Promise.resolve();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, bubbles: true }));
+    await new Promise((done) => setTimeout(done, 200));
+  });
+  await expect(gallery).toBeVisible();
+});
+
 test('lists the circuits opened last, the supplied ones included', async ({ page }) => {
   const name = page.getByLabel('Circuit name'), list = page.getByRole('menu', { name: 'Open recent' });
   const items = async () => { await menu(page, 'File', 'Open recent'); return list.getByRole('menuitem').allTextContents(); };
