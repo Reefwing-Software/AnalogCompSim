@@ -5,8 +5,9 @@ param([Parameter(Mandatory)][string[]]$Path, [string]$Publisher = 'Kintarla Pty 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Security.Cryptography.Pkcs, System.Reflection.Metadata
 
-# Electron ships this library with Microsoft's own signature, which stays.
-$others = @{ 'd3dcompiler_47.dll' = 'Microsoft Corporation' }
+# Electron ships this library with Microsoft's own signature, which stays. Windows can also know it from its own list
+# of signed files, and then it reports the second name.
+$others = @{ 'd3dcompiler_47.dll' = 'Microsoft Corporation', 'Microsoft Windows' }
 
 # The hash of the RFC 3161 timestamp in the signature, or nothing if there is no such timestamp.
 function Get-TimestampHash([string]$file) {
@@ -30,11 +31,12 @@ $bad = 0
 foreach ($file in $files) {
   $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
   $signer = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) }
-  $expected = $others[$file.Name] ?? $Publisher
+  $ours = !$others.ContainsKey($file.Name)
+  $expected = $ours ? @($Publisher) : $others[$file.Name]
   $problem =
     if ($signature.Status -ne 'Valid') { "$($signature.Status)" }
-    elseif ($signer -ne $expected) { "signed by $signer" }
-    elseif ($expected -ne $Publisher) { } # Windows may know Microsoft's files from its own list, so the rest is for ours
+    elseif ($signer -notin $expected) { "signed by $signer" }
+    elseif (!$ours) { }
     elseif ($signature.SignatureType -ne 'Authenticode') { 'the signature is not in the file' }
     elseif (!$signature.TimeStamperCertificate) { 'no timestamp' }
     elseif ((Get-TimestampHash $file.FullName) -ne '2.16.840.1.101.3.4.2.1') { 'the timestamp is not RFC 3161 with SHA-256' }
