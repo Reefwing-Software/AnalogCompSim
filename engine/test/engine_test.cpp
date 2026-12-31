@@ -327,6 +327,45 @@ int main() {
             isTrue(kind == GateKind::And ? "AND, all rows" : kind == GateKind::Or ? "OR, all rows" : "XOR, all rows", ok);
         }
 
+    begin("A motor bridge that reverses at once");
+    {
+        // Two upper transistors that limit the current and two lower ones, steered by gates without a delay. While the
+        // solution is still being found, both upper ones can be on at their limit, so that nothing holds the voltage of the
+        // motor. The leads are short, which makes the leakage look like nothing beside them.
+        Circuit c;
+        const Node supply = c.addNode(), command = c.addNode(), opposite = c.addNode();
+        const Node ends[2] = {c.addNode(), c.addNode()};
+        c.addVoltage(supply, 0, dc(6));
+        const Element direction = c.addVoltage(command, 0, dc(5));
+        c.addGate(GateKind::And, true, opposite, {command});
+        MosfetModel upper, lower;
+        upper.pChannel = true; upper.threshold = 4; upper.k = 3; upper.ohms = 1e-5;  // 1.5 A at 5 V
+        lower.threshold = 1; lower.k = 1; lower.ohms = 1e-5;
+        for (int k = 0; k < 2; ++k) {
+            const Node gate = c.addNode(), on = k ? opposite : command, off = k ? command : opposite;
+            c.addSum(gate, {{supply, 1}, {on, -1}});
+            c.addMosfet(ends[k], gate, supply, upper);
+            c.addMosfet(ends[k], off, 0, lower);
+        }
+        MotorModel m;
+        m.henries = 1e-3; m.ohms = 2; m.torque = m.emf = 0.03; m.inertia = 2e-6; m.friction = 3e-4;
+        const Element motor = c.addMotor(ends[0], ends[1], m);
+        c.setStep(10e-6);
+        isTrue("starts", c.reset());
+        double most = 0;
+        for (const double way : {1.0, -1.0, 1.0, -1.0}) {
+            c.set(direction, Param::Value, way > 0 ? 5 : 0);
+            bool ok = true;
+            for (int i = 0; i < 20000 && ok; ++i) { ok = c.run(1); most = std::max(most, std::fabs(c.current(motor))); }
+            isTrue(way > 0 ? "runs forward" : "runs in reverse", ok);
+            const double amps = c.current(motor), speed = c.state(motor, 1);
+            near("steady current, A", amps, m.friction * speed / m.torque, 1e-6);
+            near("the motor takes what the bridge gives it, V", c.voltage(ends[0]) - c.voltage(ends[1]), m.ohms * amps + m.emf * speed, 1e-5);
+            isTrue("it turns the way it is told", speed * way > 50);
+        }
+        near("largest current, A", most, 1.5, 0.01);
+    }
+
     begin("Gates with a delay");
     {
         // Three gates in a row after a step in the middle of a time step 500 times longer than a delay.
@@ -542,6 +581,14 @@ int main() {
         d.addVoltage(x, 0, dc(5));
         d.addResistor(x, 0, 1e3);
         isTrue("an unconnected node is allowed", d.reset() && d.run(10) && d.voltage(y) == 0);
+        // The solver lends conductance to a matrix that it cannot solve, but not to the answer.
+        Circuit e;
+        const Node p = e.addNode(), q = e.addNode(), r = e.addNode(), diode = e.addNode();
+        e.addVoltage(diode, 0, dc(5));
+        e.addDiode(diode, 0);
+        e.addResistor(p, q, 1e-8);
+        e.addResistor(q, r, 1e-8);
+        isTrue("parts that nothing holds beside a diode", !e.reset() && e.error().find("no unique solution") != std::string::npos);
     }
 
     if (failures) std::printf("%d check(s) failed\n", failures); else std::printf("all checks passed\n");
