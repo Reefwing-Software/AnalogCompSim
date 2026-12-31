@@ -38,7 +38,7 @@ npm run package    # make the installers for this system, in build/desktop
 - The app loads nothing from the network and has no update check. Links open in your usual browser. `npm run test:package` starts the packaged app and fails if it tries to reach a server.
 - Packages made this way carry no developer's signature, so macOS and Windows warn before the first start. On a Mac, try to open the app once, then choose **Open Anyway** in **System Settings**, **Privacy & Security**. On Windows, choose **More info**, **Run anyway**.
 
-`npm run test:desktop` tests the app. Its code is in `desktop/`, with the steps for [signing the Mac version](desktop/SIGNING.md).
+`npm run test:desktop` tests the app. Its code is in `desktop/`, with the steps for [signing the Mac and Windows versions](desktop/SIGNING.md).
 
 ## Saving and sharing
 
