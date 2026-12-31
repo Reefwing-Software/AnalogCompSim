@@ -1,5 +1,5 @@
-# Checks every program and library in the given folders (Windows, PowerShell 7): a valid signature that is embedded
-# in the file, the right publisher, and an RFC 3161 timestamp made with SHA-256.
+# Checks every program and library in the given folders (Windows, PowerShell 7): a valid signature from the right
+# publisher and, for our own files, that it is embedded and has an RFC 3161 timestamp made with SHA-256.
 # Run after a signed build: desktop/test/signed.ps1 build/desktop
 param([Parameter(Mandatory)][string[]]$Path, [string]$Publisher = 'Kintarla Pty Ltd')
 $ErrorActionPreference = 'Stop'
@@ -33,10 +33,11 @@ foreach ($file in $files) {
   $expected = $others[$file.Name] ?? $Publisher
   $problem =
     if ($signature.Status -ne 'Valid') { "$($signature.Status)" }
-    elseif ($signature.SignatureType -ne 'Authenticode') { 'the signature is not in the file' }
     elseif ($signer -ne $expected) { "signed by $signer" }
+    elseif ($expected -ne $Publisher) { } # Windows may know Microsoft's files from its own list, so the rest is for ours
+    elseif ($signature.SignatureType -ne 'Authenticode') { 'the signature is not in the file' }
     elseif (!$signature.TimeStamperCertificate) { 'no timestamp' }
-    elseif ($expected -eq $Publisher -and (Get-TimestampHash $file.FullName) -ne '2.16.840.1.101.3.4.2.1') { 'the timestamp is not RFC 3161 with SHA-256' }
+    elseif ((Get-TimestampHash $file.FullName) -ne '2.16.840.1.101.3.4.2.1') { 'the timestamp is not RFC 3161 with SHA-256' }
   if ($problem) { ++$bad; Write-Host "BAD  $($file.FullName): $problem" } else { Write-Host "ok   $($file.FullName): $signer" }
 }
 if ($bad) { throw "$bad of $($files.Count) files failed." }
