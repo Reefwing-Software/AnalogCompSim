@@ -48,6 +48,10 @@ npm run package    # make the installers for this system, in build/desktop
 
 The side panels and the scope can be dragged to another size. As the parts list widens, more parts fit on each row, and dragged almost shut it becomes a strip of icons. A double click on an edge brings back the usual size, and **F** hides every panel. Beside the traces, the scope lists the peak-to-peak voltage, mean and frequency of each signal over the time shown.
 
+## Use it from an AI assistant
+
+A prototype [MCP server](mcp/README.md) lets an assistant such as Claude Desktop or Claude Code build circuits, simulate them, check its own work from the measurements and export them to EasyEDA. It runs on your computer and uses one folder that you choose. What the assistant reads goes to the AI service that you use.
+
 ## Multipliers
 
 A multiplier gives $A B / 10$ V, so two inputs of 10 V give 10 V. It makes nonlinear equations possible. Two block diagrams in the gallery (**File**, **Open**) use it:

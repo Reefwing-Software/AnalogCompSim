@@ -17,6 +17,7 @@
     "dev": "vite --config vite.config.ts",
     "build:engine": "sh engine/build-wasm.sh",
     "build:demo": "node demo/build.mjs",
+    "build:mcp": "vite build --config mcp/vite.config.ts",
     "build": "tsc && vite build --config vite.config.ts",
     "test": "node --test engine/test/*.test.mjs && vitest run --config vite.config.ts",
     "test:e2e": "playwright test",
@@ -27,6 +28,8 @@
     "test:package": "node desktop/test/packaged.mjs"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
@@ -37,7 +40,8 @@
     "electron-builder": "^26.18.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
   },
   "dependencies": {
     "@fontsource-variable/ibm-plex-sans": "^6.0.1",

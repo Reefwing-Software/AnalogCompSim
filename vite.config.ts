@@ -8,5 +8,5 @@ export default defineConfig({
   build: { outDir: '../dist', emptyOutDir: true },
   server: { fs: { allow: ['..'] } },
   // Tests simulate seconds of a circuit, which takes a busy machine longer than the usual limit of 5 s.
-  test: { include: ['test/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
+  test: { include: ['test/**/*.test.ts', '../mcp/test/**/*.test.ts'], environment: 'node', testTimeout: 30_000 },
 });
