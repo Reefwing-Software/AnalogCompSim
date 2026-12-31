@@ -571,20 +571,23 @@ bool Circuit::solve(Mode mode) {
     if (luRate_ != key) luValid_ = false;
     // The very short steps around a delayed output turn rounding in the voltage of a large capacitor into a current.
     const double ampTol = kAmpTol + (events_ && mode == Mode::Step ? kRounding * largestFarads_ * rate_ : 0.0);
+    const char* const singular = "The circuit has no unique solution. Look for a loop of voltage sources or two outputs joined together.";
     double previous = 0.0;
+    bool helped = false;
     for (int iteration = 0; iteration < kMaxIterations; ++iteration) {
         assemble(mode);
         ++iterations_;
-        bool helped = false;
+        helped = false;
         if (!luValid_) {
             bool factored = lu_.factor(values_);
-            if (!factored && events_) {
-                // On the way to a bridge that a delayed gate has just reversed, every transistor can be off for an
-                // iteration. A little conductance in the matrix alone gets past that. It is never the last iteration.
+            if (!factored) {
+                // On the way to a bridge that has just reversed, every transistor can be off or saturated for an iteration,
+                // so nothing holds the voltage of the motor. A little conductance in the matrix alone gets past that. It is
+                // never the last iteration, so it is not in the result.
                 for (int n = 0; n < nodes_ - 1; ++n) values_[static_cast<size_t>(slots_[static_cast<size_t>(n)])] += kFloatingHelp;
                 factored = helped = lu_.factor(values_);
             }
-            if (!factored) return fail("The circuit has no unique solution. Look for a loop of voltage sources or two outputs joined together.");
+            if (!factored) return fail(singular);
             luValid_ = true;
             luRate_ = key;
             ++factorisations_;
@@ -605,7 +608,7 @@ bool Circuit::solve(Mode mode) {
         previous = worst;
     }
     luValid_ = false;
-    return fail("The circuit did not converge.");
+    return fail(helped ? singular : "The circuit did not converge.");
 }
 
 void Circuit::finishStage() {

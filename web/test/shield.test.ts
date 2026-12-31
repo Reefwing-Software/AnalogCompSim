@@ -100,6 +100,34 @@ describe('Reflex shield with motor drivers', () => {
       sim.dispose();
     }
   }, 60_000);
+  test('a freeze that turns into a turn moves the motors, whenever it happens', () => {
+    // Enable rises and both directions change together, so every motor bridge starts and steers at once.
+    for (const steps of [1, 44, 131]) {
+      const nerves = [nerve('freeze', 'left'), nerve('avoid', 'right'), nerve('approach', 'left'), nerve('approach', 'right')], { sim, touch, wait, motion } = shield(title, nerves);
+      touch(1, true); touch(3, true);
+      wait(steps * sim.step);
+      nerves[0] = nerve('avoid', 'left'); nerves[2] = nerve('approach', 'right');
+      nerves.forEach((n, i) => code(n).forEach((level, k) => sim.set(parts.find((p) => p.type === 'switch' && p.name === `D${3 - k}_${i + 1}`)!.id, 'closed', 1 - level)));
+      wait(30e-3);
+      expect(motion().motion).toBe('turn right');
+      motors.forEach((id, k) => expect(sim.state(id, 1) * (k < 2 ? 1 : -1), WHEELS[k]).toBeGreaterThan(3));
+      sim.dispose();
+    }
+  }, 60_000);
+  test('it keeps running, within the current limit, when its switches change at random faster than anyone can press them', () => {
+    const switches = parts.filter((p) => p.type === 'switch');
+    let seed = 1;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, some = (n: number) => Math.floor(random() * n);
+    for (let round = 0; round < 16; ++round) {
+      const { sim, wait } = shield(title, []), closed = new Map(switches.map((p) => [p.id, p.closed]));
+      for (let k = 0; k < 40; ++k) {
+        for (let n = some(8); n >= 0; --n) { const { id } = switches[some(switches.length)]; closed.set(id, !closed.get(id)); sim.set(id, 'closed', closed.get(id) ? 1 : 0); }
+        wait((1 + some(60)) * sim.step);
+        for (const id of motors) expect(Math.abs(sim.current(id)), `round ${round}, change ${k}`).toBeLessThan(1.55);
+      }
+      sim.dispose();
+    }
+  }, 60_000);
   test('the motor model gives the current, speed and torque of its data sheet', () => {
     const speed = (160 * 2 * Math.PI) / 60, free = (MOTOR.friction * speed) / MOTOR.torque;
     expect(free).toBeCloseTo(0.17, 2);
