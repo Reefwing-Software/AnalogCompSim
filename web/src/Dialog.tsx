@@ -3,7 +3,10 @@ import { Icon } from './Icon';
 
 /** A dialog with a title and a close button. `close` shuts it from inside. */
 export function Dialog({ title, className = '', onClose, children }: { title: string; className?: string; onClose: () => void; children: (close: () => void) => ReactNode }) {
-  const dialog = useRef<HTMLDialogElement>(null), close = () => dialog.current!.close();
+  const dialog = useRef<HTMLDialogElement>(null), close = () => {
+    dialog.current!.close();
+    onClose(); // the browser's own close event comes later, and a shortcut pressed before it would be lost
+  };
   useEffect(() => {
     dialog.current!.showModal();
     dialog.current!.querySelector<HTMLElement>('input, button.main')?.focus();

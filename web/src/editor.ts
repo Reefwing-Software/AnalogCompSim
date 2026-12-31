@@ -5,7 +5,7 @@ import { HERE, baseName, desktop } from './desktop';
 import { Flow, type Selection } from './draw';
 import { advanceSchematic } from './drawSchematic';
 import { looksLikeFalstad, openFalstad } from './falstad';
-import { saveFile } from './figure';
+import { saveFileAs } from './figure';
 import { type Box, diagramBox } from './geometry';
 import { BLOCKS, type Block, type BlockType, MAX_PROBES, type Project, emptyCircuit, emptyProject, fileName, isEmpty, newBlock, parseProject, serialise } from './project';
 import { type Conditions, USUAL } from './conditions';
@@ -59,6 +59,8 @@ export type State = {
   problem: string | null;
   /** Something to tell the user, such as a file that could not be opened. */
   notice: string | null;
+  /** What Save just did, shown for a few seconds. The number tells one save from the next. */
+  done: { text: string; id: number } | null;
   /** Changes when the view should be fitted to the diagram. */
   fit: number;
 };
@@ -83,6 +85,7 @@ export class Editor {
   #listeners = new Set<() => void>();
   #lastKey: string | null = null;
   #lastTime = 0;
+  #quiet: ReturnType<typeof setTimeout> | undefined;
   /** Where Save went before and after each circuit was opened, so that undoing the opening cannot save one circuit over another. */
   #opened: { from: Project; to: Project; before: Home; after: Home }[] = [];
 
@@ -91,7 +94,7 @@ export class Editor {
     this.run = makeRun(engine, project);
     this.state = {
       project, selection: null, open: null, playing, held: false, compare: 'both', xy: false, window: 0.04, speed: 2e-3,
-      undo: [], redo: [], wiring: false, hand: false, space: false, wheel: preference<{ wheel: State['wheel'] }>('mouse', { wheel: 'zoom' }).wheel === 'move' ? 'move' : 'zoom', doc: null, file: null, saved: null, recent: recentCircuits(), problem: this.run.error, notice: null, fit: 0,
+      undo: [], redo: [], wiring: false, hand: false, space: false, wheel: preference<{ wheel: State['wheel'] }>('mouse', { wheel: 'zoom' }).wheel === 'move' ? 'move' : 'zoom', doc: null, file: null, saved: null, recent: recentCircuits(), problem: this.run.error, notice: null, done: null, fit: 0,
     };
     const kept = keptCircuits().find((k) => k.id === currentId());
     if (kept) {
@@ -307,7 +310,7 @@ export class Editor {
     this.#ownView = !!own;
     const { project: from, doc: d, file: f, saved } = this.state, after = { doc, file, saved: doc || file ? project : null };
     this.#opened = [...this.#opened, { from, to: project, before: { doc: d, file: f, saved }, after }].slice(-HISTORY);
-    this.change(project, { selection: null, open: null, wiring: false, notice: null, ...view, ...after, fit: this.state.fit + 1 });
+    this.change(project, { selection: null, open: null, wiring: false, notice: null, done: null, ...view, ...after, fit: this.state.fit + 1 });
     setHome(after);
     const example = Object.keys(SUPPLIED).find((name) => SUPPLIED[name] === project);
     if (doc) this.#remember('kept', doc, project.name);
@@ -359,14 +362,22 @@ export class Editor {
       this.set({ file: path, saved: same ? project : null });
     } catch { setCurrentFile(null); /* it was moved or deleted, so the circuit counts as not saved */ }
   }
+  /** Says what a save did. Without this, saving a circuit that is already saved would look as if nothing happened. */
+  #tell(text: string) {
+    clearTimeout(this.#quiet);
+    const done = { text, id: (this.state.done?.id ?? 0) + 1 };
+    this.set({ notice: null, done });
+    this.#quiet = setTimeout(() => { if (this.state.done === done) this.set({ done: null }); }, 6000);
+  }
+  #failed(notice: string) { this.set({ notice, done: null }); }
   get edited() { return this.state.project !== this.state.saved; }
   /** Saves to the file the circuit came from, or else keeps it in this browser or app. A copy gets a name and a place of its own. */
   save(copy = false) {
     const { file, project: current } = this.state;
     if (file && !copy) {
       desktop!.write(file, serialise(current)).then(
-        () => { if (this.state.file === file) this.set({ saved: current, notice: null }); },
-        () => this.set({ notice: `${baseName(file)} could not be saved. Use File, Save as file.` }),
+        () => { if (this.state.file === file) { this.set({ saved: current }); this.#tell(`Saved to ${baseName(file)}.`); } },
+        () => this.#failed(`${baseName(file)} could not be saved. Use File, Save as file.`),
       );
       return;
     }
@@ -374,24 +385,30 @@ export class Editor {
     try {
       const doc = keep(project, copy ? null : this.state.doc);
       if (copy) this.change(project);
-      this.set({ doc, file: null, saved: project, notice: null });
+      this.set({ doc, file: null, saved: project });
       setHome({ doc, file: null });
       this.#remember('kept', doc, project.name);
-    } catch { this.set({ notice: `There is no room to keep the circuit ${HERE}. Use File, Save as file.` }); }
+      this.#tell(`Saved ${project.name} ${HERE}. To find it, use File, Open.`);
+    } catch { this.#failed(`There is no room to keep the circuit ${HERE}. Use File, Save as file.`); }
   }
   /** Saves a file that anyone can open. Returns its name, or null if it was not saved. In the desktop app, Save goes to that file from then on, unless it is a file to share. */
   async download(follow = true): Promise<string | null> {
     const { project } = this.state, name = `${fileName(project)}${EXTENSION}`, text = serialise(project);
     try {
-      if (!desktop) return await saveFile(name, new Blob([text], { type: 'application/json' }));
+      if (!desktop) {
+        const to = await saveFileAs(name, new Blob([text], { type: 'application/json' }));
+        if (to && follow) this.#tell(to.chosen ? `Saved ${to.name}.` : `Sent ${to.name} to your browser's downloads.`);
+        return to && to.name;
+      }
       const path = await desktop.save(name, new TextEncoder().encode(text));
       if (path && follow) {
-        this.set({ doc: null, file: path, saved: project, notice: null });
+        this.set({ doc: null, file: path, saved: project });
         setHome({ doc: null, file: path });
       }
       if (path) this.#remember('file', path, baseName(path));
+      if (path && follow) this.#tell(`Saved to ${baseName(path)}.`);
       return path && baseName(path);
-    } catch { this.set({ notice: 'The file was not saved.' }); return null; }
+    } catch { this.#failed('The file was not saved.'); return null; }
   }
 
   // ---- running and viewing

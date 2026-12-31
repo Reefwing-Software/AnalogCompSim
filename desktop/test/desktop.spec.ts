@@ -93,6 +93,9 @@ test('opens the file it was started with, and Save writes to it', async () => {
   await start(path);
   await expect(name()).toHaveValue('From a file');
   await expect(state()).toHaveText('Saved');
+  // Without changes nothing else shows that it was saved.
+  await menu('File', 'Save');
+  await expect(page.locator('#messages').getByRole('status')).toHaveText('Saved to one.acsim.');
   await rename('Changed');
   await expect(state()).toHaveText('Edited');
   await page.keyboard.press('ControlOrMeta+s');
@@ -132,6 +135,7 @@ test('saves a file where the user says, and nothing when they cancel', async () 
   await answer(path);
   await menu('File', 'Save as file');
   await expect(state()).toHaveText('Saved');
+  await expect(page.locator('#messages').getByRole('status')).toHaveText('Saved to mine.acsim.');
   expect(await nameIn(path)).toBe('Damped oscillator');
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())).toContain('Damped oscillator');
 

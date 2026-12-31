@@ -7,6 +7,8 @@ test.beforeEach(async ({ page }) => {
   failures.length = 0;
   page.on('pageerror', (e) => failures.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') failures.push(m.text()); });
+  // The browser's own save dialog cannot be answered from a test, so files are downloaded unless a test puts a stand-in here.
+  await page.addInitScript(() => { delete window.showSaveFilePicker; });
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
 });
@@ -686,6 +688,83 @@ test('keeps circuits in the browser, and opens and deletes them', async ({ page 
   await gallery.locator('.card button').first().click();
   await expect(page.getByLabel('Circuit name')).toHaveValue('My oscillator');
   await expect(state).toHaveText('Saved');
+});
+
+test('says what Save and Save as file did, for an opened file without changes and for a new circuit', async ({ page }) => {
+  const said = page.locator('#messages').getByRole('status');
+  await page.getByLabel('Project file').setInputFiles('web/e2e/light-sensor.acsim');
+  await expect(page.getByLabel('Circuit name')).toHaveValue('Light sensor');
+  await menu(page, 'File', /^Save (Ctrl|⌘)/);
+  await expect(said).toHaveText('Saved Light sensor in this browser. To find it, use File, Open.');
+  // A second save changes nothing else on the page, so it must answer again.
+  const first = await said.locator('p').elementHandle();
+  await menu(page, 'File', /^Save (Ctrl|⌘)/);
+  await expect.poll(() => first!.evaluate((p) => p.isConnected)).toBe(false);
+  await expect(said).toContainText('Saved Light sensor');
+  const download = page.waitForEvent('download');
+  await menu(page, 'File', /^Save as file/);
+  expect((await download).suggestedFilename()).toBe('light-sensor.acsim');
+  await expect(said).toHaveText("Sent light-sensor.acsim to your browser's downloads.");
+
+  await startNew(page, 'circuit');
+  await expect(said).toBeEmpty();
+  await menu(page, 'File', /^Save (Ctrl|⌘)/);
+  await expect(said).toHaveText('Saved Untitled in this browser. To find it, use File, Open.');
+  await expect(said).toBeEmpty({ timeout: 10_000 });
+});
+
+test('says so when Save a copy worked and when Save could not', async ({ page }) => {
+  const said = page.locator('#messages').getByRole('status');
+  await menu(page, 'File', 'Save a copy');
+  await expect(said).toHaveText('Saved Damped oscillator copy in this browser. To find it, use File, Open.');
+  await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException('', 'QuotaExceededError'); }; });
+  await menu(page, 'File', /^Save (Ctrl|⌘)/);
+  await expect(page.getByRole('alert')).toContainText('There is no room to keep the circuit in this browser. Use File, Save as file.');
+  await expect(said).toBeEmpty();
+});
+
+test('Save as file asks where, if the browser can', async ({ page }) => {
+  const said = page.locator('#messages').getByRole('status'), downloads: string[] = [];
+  page.on('download', (d) => downloads.push(d.suggestedFilename()));
+  const answer = (how: 'choose' | 'cancel' | 'refuse' | 'fail') => page.evaluate((h) => {
+    const w = window as typeof window & { asked?: unknown; written?: string };
+    w.showSaveFilePicker = async (options) => {
+      w.asked = options;
+      if (h === 'cancel') throw new DOMException('', 'AbortError');
+      if (h === 'refuse') throw new DOMException('', 'SecurityError');
+      return { name: 'mine.acsim', createWritable: async () => { if (h === 'fail') throw new DOMException('', 'NotAllowedError'); return { write: async (b: Blob) => { w.written = await b.text(); }, close: async () => {} }; } } as unknown as FileSystemFileHandle;
+    };
+  }, how);
+  await answer('cancel');
+  await menu(page, 'File', /^Save as file/);
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { asked?: object }).asked)).toMatchObject({ suggestedName: 'damped-oscillator.acsim', startIn: 'downloads' });
+  await expect(said).toBeEmpty();
+  await answer('choose');
+  await menu(page, 'File', /^Save as file/);
+  await expect(said).toHaveText('Saved mine.acsim.');
+  expect(JSON.parse(await page.evaluate(() => (window as typeof window & { written?: string }).written!)).name).toBe('Damped oscillator');
+  await answer('fail');
+  await menu(page, 'File', /^Save as file/);
+  await expect(page.getByRole('alert')).toContainText('The file was not saved.');
+  await expect(said).toBeEmpty();
+  expect(downloads).toEqual([]);
+  await answer('refuse');
+  await menu(page, 'File', /^Save as file/);
+  await expect.poll(() => downloads).toEqual(['damped-oscillator.acsim']);
+});
+
+test('opens the gallery again at once after it closes', async ({ page }) => {
+  const gallery = page.getByRole('dialog', { name: 'Open a circuit' });
+  await page.keyboard.press('Control+o');
+  await expect(gallery).toBeVisible();
+  // The browser reports the closing of a dialog a moment later. A shortcut pressed before that must still count.
+  await page.evaluate(async () => {
+    document.querySelector<HTMLElement>('dialog .card button')!.click();
+    await Promise.resolve();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, bubbles: true }));
+    await new Promise((done) => setTimeout(done, 200));
+  });
+  await expect(gallery).toBeVisible();
 });
 
 test('lists the circuits opened last, the supplied ones included', async ({ page }) => {
