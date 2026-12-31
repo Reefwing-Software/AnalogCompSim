@@ -136,7 +136,8 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
 }
 
 declare global {
-  interface Window { /** A host page can take over saving, for example where links cannot start a download. */ acsSaveFile?: (name: string, blob: Blob) => Promise<void> }
+  interface Window { /** A host page can take over saving, for example where links cannot start a download. */ acsSaveFile?: (name: string, blob: Blob) => Promise<void>;
+    /** Only some browsers have it, such as Chrome and Edge. */ showSaveFilePicker?: (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle> }
 }
 /** Saves a file. Gives the name it got, or null if the user cancelled. */
 export async function saveFile(name: string, blob: Blob): Promise<string | null> {
@@ -148,4 +149,21 @@ export async function saveFile(name: string, blob: Blob): Promise<string | null>
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
   return name;
+}
+/** Saves a circuit from a web page, and asks where if the browser can. `chosen` is false for a plain download. Gives null if the user cancelled. */
+export async function saveFileAs(name: string, blob: Blob): Promise<{ name: string; chosen: boolean } | null> {
+  let to: FileSystemFileHandle | undefined;
+  if (window.showSaveFilePicker && !window.acsSaveFile) {
+    try {
+      to = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'AnalogCompSim circuit', accept: { [blob.type]: [name.slice(name.lastIndexOf('.'))] } }] });
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') return null;
+      // The browser does not let this page ask, for example inside another page. A download still works.
+    }
+  }
+  if (!to) { const saved = await saveFile(name, blob); return saved === null ? null : { name: saved, chosen: false }; }
+  const out = await to.createWritable();
+  await out.write(blob);
+  await out.close();
+  return { name: to.name, chosen: true };
 }

@@ -268,6 +268,7 @@ export function Stage({ editor }: { editor: Editor }) {
       <div id="messages">
         {s.problem && !isEmpty(s.project) && <p role="alert" className="warn">This {s.project.schematic ? 'circuit' : 'diagram'} cannot run. {s.project.schematic && !blocksOf(s.project.schematic).length ? s.problem : explain(s.problem)}</p>}
         {s.notice && <p role="alert" className="warn">{s.notice} <button onClick={() => editor.set({ notice: null })}>Close</button></p>}
+        <div role="status">{s.done && <p key={s.done.id}>{s.done.text}</p>}</div>
         {isEmpty(s.project) && <p>Choose a block or a part on the left to begin.</p>}
       </div>
       <div id="bar" ref={bar}>
