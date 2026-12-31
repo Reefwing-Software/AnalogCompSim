@@ -38,6 +38,7 @@ Set `noise` on a resistor (in A/√Hz) or an op amp (in V/√Hz at its input) to
 - **555 timers:** a step in which a timer switches is halved until the moment is known to 1/256 of a step.
 - **Gates and comparators with a delay:** a step in which an input passes its threshold is halved until the moment is known to 1/64 of the shortest delay in the circuit, or 1/256 of a step if that is less. The output changes at exactly that moment plus the delay, and a step ends there. So a gate of a few nanoseconds keeps its delay beside a filter of many microseconds. Circuits without such parts take the same steps as before.
 - **Op amps that switch:** a step in which an op amp suddenly leaves its present slope is halved, down to a quarter of its unity-gain time constant. In a long step, a comparator with positive feedback has more than one solution, and the iteration could switch it before its input reached the threshold.
+- **Motor bridges:** when a bridge reverses, the solver can pass a point where nothing holds the voltage of the motor. It then lends every node 1 µS for that one iteration. The answer comes from an iteration without it, so the result does not contain it.
 
 If a step does not converge, it is halved, up to 14 times, before an error is reported. The step size is otherwise fixed and there is no automatic error control. Effects shorter than a step, such as an op amp settling after an edge, are damped rather than drawn accurately.
 
