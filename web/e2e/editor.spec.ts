@@ -737,7 +737,7 @@ test('Save as file asks where, if the browser can', async ({ page }) => {
   }, how);
   await answer('cancel');
   await menu(page, 'File', /^Save as file/);
-  await expect.poll(() => page.evaluate(() => (window as typeof window & { asked?: { suggestedName: string } }).asked?.suggestedName)).toBe('damped-oscillator.acsim');
+  await expect.poll(() => page.evaluate(() => (window as typeof window & { asked?: object }).asked)).toMatchObject({ suggestedName: 'damped-oscillator.acsim', startIn: 'downloads' });
   await expect(said).toBeEmpty();
   await answer('choose');
   await menu(page, 'File', /^Save as file/);

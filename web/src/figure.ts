@@ -137,7 +137,7 @@ export async function makeFigure(engine: Engine, project: Project, preset: Prese
 
 declare global {
   interface Window { /** A host page can take over saving, for example where links cannot start a download. */ acsSaveFile?: (name: string, blob: Blob) => Promise<void>;
-    /** Only some browsers have it, such as Chrome and Edge. */ showSaveFilePicker?: (options: { suggestedName: string; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle> }
+    /** Only some browsers have it, such as Chrome and Edge. */ showSaveFilePicker?: (options: { suggestedName: string; startIn: 'downloads'; types: { description: string; accept: Record<string, string[]> }[] }) => Promise<FileSystemFileHandle> }
 }
 /** Saves a file. Gives the name it got, or null if the user cancelled. */
 export async function saveFile(name: string, blob: Blob): Promise<string | null> {
@@ -155,7 +155,7 @@ export async function saveFileAs(name: string, blob: Blob): Promise<{ name: stri
   let to: FileSystemFileHandle | undefined;
   if (window.showSaveFilePicker && !window.acsSaveFile) {
     try {
-      to = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'AnalogCompSim circuit', accept: { [blob.type]: [name.slice(name.lastIndexOf('.'))] } }] });
+      to = await window.showSaveFilePicker({ suggestedName: name, startIn: 'downloads', types: [{ description: 'AnalogCompSim circuit', accept: { [blob.type]: [name.slice(name.lastIndexOf('.'))] } }] });
     } catch (error) {
       if ((error as Error).name === 'AbortError') return null;
       // The browser does not let this page ask, for example inside another page. A download still works.
