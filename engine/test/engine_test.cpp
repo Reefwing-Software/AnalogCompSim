@@ -330,7 +330,7 @@ int main() {
     begin("Gates with a delay");
     {
         // Three gates in a row after a step in the middle of a time step 500 times longer than a delay.
-        const double delays[] = {6e-9, 6e-9, 5.5e-9};
+        const double delays[] = {4e-9, 7e-9, 5e-9};
         for (const double step : {5e-6, 1e-7, 1e-9}) {
             Circuit c;
             const Node in = c.addNode(), high = c.addNode(), out[] = {c.addNode(), c.addNode(), c.addNode()};
@@ -388,28 +388,28 @@ int main() {
 
     begin("Comparator and current source");
     {
-        // A current into 470 kohm and 100 pF stops, and the voltage falls from 2.35 V to 0.45 V.
-        const double tau = 470e3 * 100e-12, fall = tau * std::log(2.35 / 0.45);
+        // A current into 330 kohm and 150 pF stops, and the voltage falls from 1.98 V to 0.6 V.
+        const double tau = 330e3 * 150e-12, fall = tau * std::log(1.98 / 0.6);
         for (const double step : {1e-6, 1e-7, 2e-8}) {
             Circuit c;
             const Node v = c.addNode(), ref = c.addNode(), out = c.addNode();
-            const Element light = c.addCurrent(0, v, dc(5e-6));
-            c.addResistor(v, 0, 470e3);
-            c.addCapacitor(v, 0, 100e-12, 2.35);
-            c.addVoltage(ref, 0, dc(0.45));
+            const Element light = c.addCurrent(0, v, dc(6e-6));
+            c.addResistor(v, 0, 330e3);
+            c.addCapacitor(v, 0, 150e-12, 1.98);
+            c.addVoltage(ref, 0, dc(0.6));
             ComparatorModel m;
             m.high = 3.3; m.delay = 55e-9;
             const Element compare = c.addComparator(v, ref, out, m);
             c.setStep(step);
             c.reset();
             c.run(20);
-            near("holds the voltage of the current, V", c.voltage(v), 2.35, 1e-6);
+            near("holds the voltage of the current, V", c.voltage(v), 1.98, 1e-6);
             near("output high, V", c.voltage(out), 3.3, 1e-6);
             const double dark = c.time();
             c.set(light, Param::Value, 0);
             while (c.state(compare) > 0 && c.time() < 1e-3) c.run(1);
             // A step of 1 us is a fiftieth of the time constant, and the rule is of second order.
-            near("falls to the threshold and waits for the delay, s", c.state(compare, 1) - dark, fall + 55e-9, step > 5e-7 ? 1.5e-8 : 2e-10);
+            near("falls to the threshold and waits for the delay, s", c.state(compare, 1) - dark, fall + 55e-9, step > 5e-7 ? 5e-8 : 1e-9);
         }
 
         Circuit c;

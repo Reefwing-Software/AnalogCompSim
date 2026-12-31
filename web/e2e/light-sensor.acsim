@@ -1,0 +1,301 @@
+{
+  "format": "analogcompsim",
+  "version": 1,
+  "name": "Light sensor",
+  "blocks": [],
+  "wires": [],
+  "probes": [
+    "SENSE",
+    "EDGE"
+  ],
+  "partSet": 0,
+  "schematic": {
+    "parts": [
+      {
+        "id": "V1",
+        "type": "rail",
+        "shape": "constant",
+        "volts": 3.3,
+        "amplitude": 0,
+        "hertz": 1,
+        "duty": 0.5,
+        "tolerance": 0.03,
+        "from": [
+          0,
+          -64
+        ],
+        "to": [
+          0,
+          -96
+        ]
+      },
+      {
+        "id": "PD1",
+        "type": "photodiode",
+        "name": "LIGHT",
+        "lit": true,
+        "amps": 0.000006,
+        "most": 0.00001,
+        "dark": 2e-8,
+        "from": [
+          0,
+          0
+        ],
+        "to": [
+          0,
+          -64
+        ]
+      },
+      {
+        "id": "W1",
+        "type": "wire",
+        "from": [
+          0,
+          0
+        ],
+        "to": [
+          80,
+          0
+        ]
+      },
+      {
+        "id": "W2",
+        "type": "wire",
+        "from": [
+          80,
+          0
+        ],
+        "to": [
+          160,
+          0
+        ]
+      },
+      {
+        "id": "N1",
+        "type": "label",
+        "name": "SENSE",
+        "from": [
+          80,
+          0
+        ],
+        "to": [
+          80,
+          -32
+        ]
+      },
+      {
+        "id": "R1",
+        "type": "resistor",
+        "ohms": 220000,
+        "from": [
+          0,
+          0
+        ],
+        "to": [
+          0,
+          64
+        ]
+      },
+      {
+        "id": "C1",
+        "type": "capacitor",
+        "farads": 2.2e-10,
+        "from": [
+          80,
+          0
+        ],
+        "to": [
+          80,
+          64
+        ]
+      },
+      {
+        "id": "GND1",
+        "type": "ground",
+        "from": [
+          0,
+          64
+        ],
+        "to": [
+          0,
+          88
+        ]
+      },
+      {
+        "id": "GND2",
+        "type": "ground",
+        "from": [
+          80,
+          64
+        ],
+        "to": [
+          80,
+          88
+        ]
+      },
+      {
+        "id": "U1",
+        "type": "comparator",
+        "high": 3.3,
+        "mirror": true,
+        "delay": 5.5e-8,
+        "hysteresis": 0.0012,
+        "offset": 0.004,
+        "overdrive": 0.02,
+        "from": [
+          160,
+          16
+        ],
+        "to": [
+          256,
+          16
+        ]
+      },
+      {
+        "id": "R2",
+        "type": "resistor",
+        "ohms": 56000,
+        "from": [
+          160,
+          32
+        ],
+        "to": [
+          96,
+          32
+        ]
+      },
+      {
+        "id": "V2",
+        "type": "rail",
+        "shape": "constant",
+        "volts": 3.3,
+        "amplitude": 0,
+        "hertz": 1,
+        "duty": 0.5,
+        "tolerance": 0.03,
+        "from": [
+          96,
+          32
+        ],
+        "to": [
+          96,
+          0
+        ]
+      },
+      {
+        "id": "R3",
+        "type": "resistor",
+        "ohms": 12000,
+        "from": [
+          160,
+          32
+        ],
+        "to": [
+          160,
+          96
+        ]
+      },
+      {
+        "id": "GND3",
+        "type": "ground",
+        "from": [
+          160,
+          96
+        ],
+        "to": [
+          160,
+          120
+        ]
+      },
+      {
+        "id": "G1",
+        "type": "gate",
+        "kind": "and",
+        "invert": true,
+        "inputs": 1,
+        "pitch": 16,
+        "high": 3.3,
+        "delay": 6e-9,
+        "from": [
+          256,
+          16
+        ],
+        "to": [
+          352,
+          16
+        ]
+      },
+      {
+        "id": "N2",
+        "type": "label",
+        "name": "EDGE",
+        "from": [
+          352,
+          16
+        ],
+        "to": [
+          352,
+          -16
+        ]
+      },
+      {
+        "id": "G2",
+        "type": "gate",
+        "kind": "and",
+        "invert": false,
+        "inputs": 2,
+        "pitch": 16,
+        "high": 3.3,
+        "delay": 6e-9,
+        "from": [
+          416,
+          32
+        ],
+        "to": [
+          512,
+          32
+        ]
+      },
+      {
+        "id": "W3",
+        "type": "wire",
+        "from": [
+          352,
+          16
+        ],
+        "to": [
+          416,
+          16
+        ]
+      },
+      {
+        "id": "IN1",
+        "type": "input",
+        "on": false,
+        "high": 3.3,
+        "low": 0,
+        "from": [
+          416,
+          48
+        ],
+        "to": [
+          384,
+          48
+        ]
+      },
+      {
+        "id": "N3",
+        "type": "label",
+        "name": "HELD",
+        "from": [
+          512,
+          32
+        ],
+        "to": [
+          544,
+          32
+        ]
+      }
+    ]
+  }
+}

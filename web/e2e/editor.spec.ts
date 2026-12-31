@@ -281,15 +281,16 @@ test('shows and saves a truth table', async ({ page }) => {
 });
 
 test('times an answer with typical and worst parts, and saves the traces', async ({ page }) => {
-  await example(page, 'Reflex shield, revision 2');
+  // A photodiode, a comparator and two gates. The second gate is held low, so it has no answer to give.
+  await page.getByLabel('Project file').setInputFiles({ name: 'light-sensor.acsim', mimeType: 'application/json', buffer: await readFile(new URL('./light-sensor.acsim', import.meta.url)) });
+  await expect(inspector(page).getByRole('heading', { name: 'Light sensor' })).toBeVisible();
   await page.getByRole('button', { name: 'Delay', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Delay' }), find = dialog.getByRole('button', { name: 'Find the worst case' });
-  await expect(dialog.getByLabel('Change')).toHaveValue(/.+/);
-  // The motors are off until START is pressed, so their enables have nothing to answer.
-  await expect(dialog.getByLabel('Time')).toHaveValue('EN_L');
+  await dialog.getByLabel('Change').selectOption({ label: 'LIGHT' });
+  await dialog.getByLabel('Time').selectOption('HELD');
   await find.click();
-  await expect(dialog.getByRole('alert')).toContainText('EN_L does not change for good');
-  await dialog.getByLabel('Time').selectOption('FLOOR_FL');
+  await expect(dialog.getByRole('alert')).toContainText('HELD does not change for good');
+  await dialog.getByLabel('Time').selectOption('EDGE');
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await find.click();
   await expect(dialog.getByRole('status')).toContainText('results of a simulation', { timeout: 30_000 });
@@ -302,7 +303,7 @@ test('times an answer with typical and worst parts, and saves the traces', async
   await expect(dialog.getByRole('img')).toBeVisible();
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Save as CSV' }).click();
-  expect((await readFile(await (await download).path(), 'utf8')).split('\n')[0]).toContain('FLOOR_FL (V) simulated worst case');
+  expect((await readFile(await (await download).path(), 'utf8')).split('\n')[0]).toContain('EDGE (V) simulated worst case');
 });
 
 test('opens a Falstad file, and names a part it does not have', async ({ page }) => {

@@ -8,6 +8,7 @@ import { boardProblem } from '../src/circuitBoard';
 import { type Question, answers, causesOf, delayAt, delayCsv, noDelay, typicalDelay, worstCaseNow } from '../src/delay';
 import { drawing } from '../src/neurons';
 import { emptyProject, parseProject, serialise } from '../src/project';
+import { REFLEXES } from '../src/reflexes';
 import { makeRun, SchematicRunner } from '../src/runner';
 import { type Part, type Schematic, TLV3201, netsOf, schematicCircuit } from '../src/schematic';
 import { noTable } from '../src/truth';
@@ -18,7 +19,7 @@ const input = (id: string, on: boolean, at: [number, number], high = 5): Part =>
 const rail = (id: string, volts: number, at: [number, number], tolerance?: number): Part => ({ id, type: 'rail', shape: 'constant', volts, amplitude: 0, hertz: 1, duty: 0.5, from: at, to: [at[0], at[1] - 32], ...(tolerance && { tolerance }) });
 
 /** A photodiode into a resistor and a capacitor, with a comparator and one gate after it. The light keeps clear of the supply. */
-const VALUES = { ohms: 470e3, farads: 120e-12, up: 63.4e3, down: 10e3, volts: 3.3, amps: 4e-6, most: 6e-6, dark: 20e-9 };
+const VALUES = { ohms: 220e3, farads: 220e-12, up: 56e3, down: 12e3, volts: 3.3, amps: 6e-6, most: 10e-6, dark: 20e-9 };
 const TOLERANCES = { ohms: 0.01, farads: 0.05, up: 0.02, down: 0.02, volts: 0.03, offset: TLV3201.offset };
 const GATE = 6e-9;
 function sensor(): Schematic {
@@ -68,7 +69,7 @@ describe('the delay of a sensor', () => {
     expect(found.ends.every((e) => e.adds > 0)).toBe(true);
   }, 60_000);
 
-  test('does not depend on the step, and keeps a gate of 6 ns exact beside a filter of 56 µs', () => {
+  test('does not depend on the step, and keeps a gate of 6 ns exact beside a filter of 48 µs', () => {
     const exact = typicalDelay(engine, question()).delay;
     for (const step of [1e-6, 200e-9, 50e-9]) expect(Math.abs(delayAt(engine, question(), new Map(), step) - exact), `${step}`).toBeLessThan(step > 5e-7 ? 20e-9 : 0.5e-9);
     const { path, delay } = typicalDelay(engine, question());
@@ -202,3 +203,19 @@ test('the light goes on and off while the circuit runs, and an edit does not dis
   expect(netsOf(project.schematic).names).toContain('SENSE');
   run.dispose();
 });
+
+test('motors change direction at any moment behind gates with delays, and their drivers keep to the limit', () => {
+  // The gates of a driver answer within nanoseconds, while its motor still carries amperes the other way.
+  const { parts } = REFLEXES['Reflex shield with motor drivers'].schematic!, limit = parts.find((p) => p.type === 'driver')!.limit;
+  const switches = parts.filter((p) => p.type === 'switch').map((p) => p.id), motors = parts.filter((p) => p.type === 'motor').map((p) => p.id);
+  const sim = engine.simulate(schematicCircuit({ parts: parts.map((p, i): Part => (p.type === 'gate' ? { ...p, delay: 8e-9 * (1 + (i % 5) / 10) } : p)) }).circuit);
+  let seed = 55433, most = 0;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let n = 0; n < 80; ++n) {
+    for (const id of switches) if (random() < 0.3) sim.set(id, 'closed', random() < 0.5 ? 1 : 0);
+    sim.run({ samples: 1, stride: Math.round((0.2e-3 + 2e-3 * random()) / sim.step) });
+    for (const m of motors) most = Math.max(most, Math.abs(sim.state(m)));
+  }
+  expect(most).toBeGreaterThan(0.5 * limit);
+  expect(most).toBeLessThan(1.05 * limit);
+}, 30_000);
