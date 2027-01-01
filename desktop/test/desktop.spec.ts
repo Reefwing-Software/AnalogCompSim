@@ -139,6 +139,17 @@ test('saves a file where the user says, and nothing when they cancel', async () 
   expect(await nameIn(path)).toBe('Damped oscillator');
   expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())).toContain('Damped oscillator');
 
+  // A copy goes to a file of its own, and Save still goes to the first one.
+  const copy = join(folder, 'copy.acsim');
+  await answer(copy);
+  await menu('File', 'Save a copy');
+  await expect(page.locator('#messages').getByRole('status')).toHaveText('Saved to copy.acsim. The original stays open.');
+  expect(await nameIn(copy)).toBe('Damped oscillator copy');
+  await rename('Changed');
+  await menu('File', 'Save');
+  await expect.poll(() => nameIn(path)).toBe('Changed');
+  expect(await nameIn(copy)).toBe('Damped oscillator copy');
+
   await answer(join(folder, 'parts.csv'));
   await menu('File', 'Export', 'Bill of materials…');
   await page.getByRole('dialog', { name: 'Export BOM' }).getByRole('button', { name: 'CSV' }).click();

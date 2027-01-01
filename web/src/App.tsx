@@ -198,7 +198,8 @@ export function App({ editor }: { editor: Editor }) {
   const menus: { label: string; name: string; items: Item[] }[] = [
     { label: 'File', name: 'File', items: [
       { text: 'New block diagram', run: () => editor.clear() }, { text: 'New circuit', run: () => editor.clearCircuit() }, { text: 'Open…', key: 'Ctrl+O', run: () => setDialog('open') }, { text: 'Open a file…', run: () => file.current!.click() }, { text: 'Open recent', items: recentItems(editor) }, '-',
-      { text: 'Save', key: 'Ctrl+S', run: () => editor.save() }, { text: 'Save a copy', run: () => editor.save(true) }, { text: 'Save as file', key: 'Ctrl+Shift+S', run: () => void editor.download() }, '-',
+      { text: 'Save', key: 'Ctrl+S', run: () => editor.save() }, ...(desktop ? [{ text: 'Save a copy', run: () => void editor.download('copy') }] : []), // on the web it would do the same as Save as file
+      { text: 'Save as file', key: 'Ctrl+Shift+S', run: () => void editor.download() }, '-',
       { text: 'Share…', run: () => setDialog('share') },
     ] },
     { label: 'Edit', name: 'Edit', items: [
