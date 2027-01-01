@@ -43,7 +43,8 @@ npm run package    # make the installers for this system, in build/desktop
 ## Saving and sharing
 
 - **Save** (Ctrl+S or ⌘S) keeps the circuit in the browser, or in the desktop app writes to the file it came from. **File**, **Open** shows your circuits and the examples in a gallery, and **Open recent** lists the last ten that you opened.
-- **Save as file** (Ctrl+Shift+S or ⇧⌘S) writes an `.acsim` file. **Save a copy** writes one with "copy" added to the name, and the original stays open. The desktop app, Chrome and Edge ask where to put it. In Chrome and Edge the dialog starts in your Downloads folder. Other browsers download it.
+- **Save as file** (Ctrl+Shift+S or ⇧⌘S) writes an `.acsim` file. The desktop app, Chrome and Edge ask where to put it. In Chrome and Edge the dialog starts in your Downloads folder. Other browsers download it.
+- **Save a copy**, in the desktop app only, writes a file with "copy" added to the name. **Save** still goes to the original.
 - **Share** makes one `.acsim` file that holds the whole circuit as JSON. To open it, drop it on the window or choose **File**, **Open a file**. Project files saved earlier as `.json` still open. Nothing is uploaded.
 - **Export** makes pictures and animations, the EasyEDA schematic and the bill of materials.
 

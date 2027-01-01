@@ -724,7 +724,7 @@ test('says so when Save could not', async ({ page }) => {
   await expect(said).toBeEmpty();
 });
 
-test('Save as file and Save a copy ask where, if the browser can', async ({ page }) => {
+test('Save as file asks where, if the browser can', async ({ page }) => {
   const said = page.locator('#messages').getByRole('status'), downloads: string[] = [];
   page.on('download', (d) => downloads.push(d.suggestedFilename()));
   const answer = (how: 'choose' | 'cancel' | 'refuse' | 'fail') => page.evaluate((h) => {
@@ -743,15 +743,7 @@ test('Save as file and Save a copy ask where, if the browser can', async ({ page
   await answer('choose');
   await menu(page, 'File', /^Save as file/);
   await expect(said).toHaveText('Saved mine.acsim.');
-  const written = async () => JSON.parse(await page.evaluate(() => (window as typeof window & { written?: string }).written!)).name;
-  expect(await written()).toBe('Damped oscillator');
-  // A copy asks too. It leaves the original open and as it was.
-  await menu(page, 'File', 'Save a copy');
-  await expect(said).toHaveText('Saved mine.acsim. The original stays open.');
-  expect(await written()).toBe('Damped oscillator copy');
-  expect(await page.evaluate(() => (window as typeof window & { asked?: object }).asked)).toMatchObject({ suggestedName: 'damped-oscillator-copy.acsim', startIn: 'downloads' });
-  await expect(page.getByLabel('Circuit name')).toHaveValue('Damped oscillator');
-  await expect(page.locator('.state')).toHaveText('Not saved');
+  expect(JSON.parse(await page.evaluate(() => (window as typeof window & { written?: string }).written!)).name).toBe('Damped oscillator');
   await answer('fail');
   await menu(page, 'File', /^Save as file/);
   await expect(page.getByRole('alert')).toContainText('The file was not saved.');
@@ -760,9 +752,9 @@ test('Save as file and Save a copy ask where, if the browser can', async ({ page
   await answer('refuse');
   await menu(page, 'File', /^Save as file/);
   await expect.poll(() => downloads).toEqual(['damped-oscillator.acsim']);
-  await menu(page, 'File', 'Save a copy');
-  await expect.poll(() => downloads).toEqual(['damped-oscillator.acsim', 'damped-oscillator-copy.acsim']);
-  await expect(said).toHaveText("Sent damped-oscillator-copy.acsim to your browser's downloads. The original stays open.");
+  // Save a copy would do the same here, so only the desktop app has it.
+  await page.getByRole('banner').getByRole('button', { name: 'File', exact: true }).click();
+  await expect(page.getByRole('menu', { name: 'File' }).getByRole('menuitem', { name: /^Save/ })).toHaveText([/^Save(Ctrl|⌘)/, /^Save as file/]);
 });
 
 test('opens the gallery again at once after it closes', async ({ page }) => {
