@@ -1,0 +1,71 @@
+# Builds a signed Windows version. Start it by hand under Actions, on main. It releases nothing.
+# The Azure setup and the secrets it needs are described in desktop/SIGNING.md.
+name: Signed Windows version
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  page:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends emscripten
+      - run: npm ci
+      - run: npm run build:engine
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: dist
+
+  windows:
+    needs: page
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write # lets this job prove to Azure that it runs on main of this repository
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: page
+          path: dist
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      # The proof from GitHub expires after a few minutes, which can be before the first file is ready to sign.
+      # Azure's own token lasts longer, and the signing tool finds it here.
+      - run: az account get-access-token --scope https://codesigning.azure.net/.default --output none
+      - name: Package and sign
+        run: npm run package
+        env:
+          SIGN_WINDOWS: 'true'
+      - name: Install it
+        shell: pwsh
+        run: |
+          $installer = (Get-Item build/desktop/*.exe).FullName
+          $run = Start-Process $installer -ArgumentList '/S', "/D=$env:RUNNER_TEMP\AnalogCompSim" -Wait -PassThru
+          if ($run.ExitCode) { throw "The installer ended with code $($run.ExitCode)." }
+      - name: Check the signatures of the installer, the packaged files and the installed files
+        shell: pwsh
+        run: desktop/test/signed.ps1 build/desktop, "$env:RUNNER_TEMP\AnalogCompSim"
+      - run: npm run test:package -- "$RUNNER_TEMP/AnalogCompSim/AnalogCompSim.exe"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-windows
+          path: build/desktop/*.exe
+          if-no-files-found: error
+          compression-level: 0

@@ -1,6 +1,6 @@
 // Packages for macOS, Windows and Linux. Run: npm run package
-// SIGN_MAC=true signs and notarizes the Mac version. See desktop/SIGNING.md.
-const signed = process.env.SIGN_MAC === 'true';
+// SIGN_MAC=true signs and notarizes the Mac version, SIGN_WINDOWS=true signs the Windows version. See desktop/SIGNING.md.
+const signed = process.env.SIGN_MAC === 'true', signedWindows = process.env.SIGN_WINDOWS === 'true';
 
 export default {
   appId: 'au.com.reefwing.analogcompsim',
@@ -22,7 +22,25 @@ export default {
     // '-' is a signature without a certificate. Macs with Apple silicon refuse to run a program with none at all.
     ...(signed ? { hardenedRuntime: true, notarize: true, forceCodeSigning: true } : { identity: '-', hardenedRuntime: false, notarize: false }),
   },
-  win: { icon: 'desktop/icons/icon.png', target: [{ target: 'nsis', arch: ['x64'] }] },
+  win: {
+    icon: 'desktop/icons/icon.png',
+    target: [{ target: 'nsis', arch: ['x64'] }],
+    ...(signedWindows ? {
+      forceCodeSigning: true,
+      // Every .exe is signed. These are the libraries of Electron that come without a signature. d3dcompiler_47.dll keeps Microsoft's.
+      signExts: ['dxcompiler.dll', 'electron_wer.dll', 'ffmpeg.dll', 'vk_swiftshader.dll', 'vulkan-1.dll'],
+      azureSignOptions: {
+        publisherName: 'Kintarla Pty Ltd',
+        endpoint: 'https://jpe.codesigning.azure.net',
+        codeSigningAccountName: 'Kintarla',
+        certificateProfileName: 'Kintarla-Public',
+        fileDigest: 'SHA256',
+        // The certificates last three days. The timestamp keeps a signature valid after that.
+        timestampRfc3161: 'http://timestamp.acs.microsoft.com',
+        timestampDigest: 'SHA256',
+      },
+    } : {}),
+  },
   nsis: { oneClick: false, allowToChangeInstallationDirectory: true, perMachine: false },
   linux: {
     syncDesktopName: true,
